@@ -22,3 +22,16 @@ A trustworthy, loss-aware gear event stream is an alternative to a timestamp on 
 Exercise normal Park → non-Park, lost transition, disconnect, heartbeat starvation while a cache keeps reporting P, generation restart, application focus loss, and rejected old-edit callbacks. A new session with stale or ambiguous state remains locked. A qualifying new baseline, healthy producer stream and new controller event can enable the fixture's manual UI. Use synthetic/off-target inputs only; do not shift or drive a car to exercise a developer failure case.
 
 This branch changes no installed app, grants or gear source. Hardware qualification is separate from these portable tests.
+
+## Result: event-based host bench
+
+The [guarded test fixture](../tests/native_park_events/test_park_transition.cpp) passed 4,410 assertions with strict GCC and with UBSan. It never treats a cache refresh as a producer heartbeat. The bound is tied to a challenged live source and ordered transition stream; there is no per-reading speed or acquisition timestamp. Loss, dropped transition, missed controller reset, stale challenges, restart and focus/stream generation changes all close permission. No old press may survive a loss/reopen. The stock Manager controller reset can be dropped, so the real design cannot depend on an ordinary queued reset message ([pause order](https://github.com/NBTFoundry/manager/blob/v0.42.0/src/process/app_pause.cpp#L16-L40), [queue delivery](https://github.com/NBTFoundry/manager/blob/v0.42.0/src/most/controller_feed.cpp#L224-L264)).
+
+Host repeat command:
+```sh
+c++ -DME_HOST_PARK_TRANSITION_TEST=1 -std=c++11 -Wall -Wextra -Werror -pedantic -O2 \
+  tests/native_park_events/test_park_transition.cpp -o /tmp/me-park-events
+/tmp/me-park-events
+```
+
+This fixture is deliberately excluded from the app and rejects ARM/QNX compilation. A physical head unit still needs the genuine ordered delivery/loss/foreground guarantees rather than the bench's synthetic witnesses. The native manual editor is not enabled and no package was signed.
