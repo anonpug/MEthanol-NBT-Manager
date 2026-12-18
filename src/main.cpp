@@ -12,9 +12,12 @@
 #if defined(ME_HOST_PREVIEW)
 #include <stdio.h>
 #include "settings_ui.hpp"
+typedef methanol::Preview PlannerView;  // desktop QA harness with synthetic data
 #else
 #include <errno.h>
 #include <time.h>
+#include "app_ui.hpp"
+typedef methanol::LiveUi PlannerView;  // manual planner for the head unit
 #endif
 
 #include "nbt/app/clock.hpp"
@@ -121,14 +124,16 @@ int main(int argc, char** argv) {
 
   nbt::ui::Page page;
   methanol::Dashboard dashboard = {"--", "--", "--", "--", "--", "--", "--", 0, -1, true};
-#if !defined(ME_HOST_PREVIEW)
-  dashboard.accent = methanol::theme::from_id(lifecycle.settings().get("accent"));
-#endif
   nbt::ui::Custom dashboard_view = {methanol::draw_dashboard, NULL, &dashboard, 1};
   bool needs_frame = false;
-#if defined(ME_HOST_PREVIEW)
-  methanol::Preview preview;
+  PlannerView preview;
   bool settings_visible = false;
+#if !defined(ME_HOST_PREVIEW)
+  // Start from the Manager's accent setting; the in-app Appearance page can
+  // still change it afterwards.
+  uint32_t manager_accent = methanol::theme::from_id(lifecycle.settings().get("accent"));
+  preview.model().set_accent_rgb(manager_accent);
+#endif
   preview.update_dashboard(dashboard);
   // The custom canvas extends above/below the SDK's built-in body rectangle.
   // Invalidate the full frame only when an input changes visible state.
@@ -136,7 +141,6 @@ int main(int argc, char** argv) {
     preview.render(page);
     needs_frame = true;
   };
-#endif
   page.custom = &dashboard_view;
   page.backdrop = nbt::ui::kBackdropDim;
 
@@ -172,7 +176,7 @@ int main(int argc, char** argv) {
 #if defined(ME_HOST_PREVIEW)
     lifecycle.tick(now, "Desktop preview", &changed);
 #else
-    lifecycle.tick(now, "Locked", &changed);
+    lifecycle.tick(now, "Manual planner", &changed);
 #endif
     // The runner may have stopped or the heartbeat pipe closed during tick.
     if (lifecycle.stopping()) break;
@@ -186,8 +190,10 @@ int main(int argc, char** argv) {
 #if !defined(ME_HOST_PREVIEW)
     if (changed) {
       const uint32_t accent = methanol::theme::from_id(lifecycle.settings().get("accent"));
-      if (dashboard.accent != accent) {
-        dashboard.accent = accent;
+      if (accent != manager_accent && preview.model().set_accent_rgb(accent)) {
+        manager_accent = accent;
+        if (settings_visible) draw_settings();
+        else preview.update_dashboard(dashboard);
         needs_frame = true;
       }
     }
@@ -198,7 +204,6 @@ int main(int argc, char** argv) {
     resize.resized = false;
 #endif
     for (nbt::ui::NavEvent event; window.next(now, &event);) {
-#if defined(ME_HOST_PREVIEW)
       using namespace nbt::ui;
       if (settings_visible && preview.edit(event)) {
         draw_settings();
@@ -225,7 +230,7 @@ int main(int argc, char** argv) {
         settings_visible = !settings_visible;
         page = Page();
         if (settings_visible) {
-          if (shortcut) preview.open(event.key == kNavUp ? methanol::Preview::Live : methanol::Preview::Plan);
+          if (shortcut) preview.open(event.key == kNavUp ? PlannerView::Live : PlannerView::Plan);
           else if (!open_custom) preview.open();
           draw_settings();
         } else {
@@ -248,12 +253,11 @@ int main(int argc, char** argv) {
           draw_settings();
         }
       }
-#endif
 #if defined(ME_HOST_PREVIEW)
       const bool leave = event.key == nbt::ui::kNavQuit;
 #else
-      // No subpage is open in the locked dashboard. A short BACK returns to
-      // iDrive normally; the SDK's long hold remains available as a fallback.
+      // Settings handle their own BACK above. On the dashboard, a short BACK
+      // returns to iDrive; the SDK's long hold remains available as a fallback.
       const bool leave = event.key == nbt::ui::kNavBack || event.key == nbt::ui::kNavQuit;
 #endif
       if (leave) {

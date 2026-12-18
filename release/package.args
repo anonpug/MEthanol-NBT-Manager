@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 # Unsigned description for Manager's tools/package.py (one argument per line).
-# This locked development module is not an installable release.
+# Manual-entry planner. Editing is not gated on gear (owner's choice).
 --app
 methanol
 --compat
@@ -16,4 +16,6 @@ accent|Accent color|orange|orange,blue,green,lavender,rose
 --setting
 debug_log|Debug log|off|off,on
 --text
-MEthanol development dashboard. Fuel inputs and planner controls are locked.
+MEthanol manual ethanol blend planner. All fuel inputs are entered by hand.
+--text
+No vehicle data is read. Editing is not gated on gear or speed.
