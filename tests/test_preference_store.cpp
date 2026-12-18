@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: MPL-2.0
+#include "preference_store.hpp"
+#include "workspace.hpp"
+
+#include <assert.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+using methanol::Workspace;
+using namespace methanol::preference_store;
+
+namespace {
+
+enum Fault { None, ShortAndInterrupted, NoSpace, SyncBefore, RenameFailed, SyncAfter };
+Fault fault = None;
+bool watching = false;
+unsigned writes = 0, syncs = 0, renames = 0;
+int staged_fd = -1;
+const char kFile[] = "methanol-preferences.bin";
+
+void record(Fault inject) {
+  fault = inject;
+  watching = true;
+  writes = syncs = renames = 0;
+  staged_fd = -1;
+}
+
+int rename_probe() {
+  if (!watching) return 0;
+  assert(syncs == 1 && ++renames == 1);
+  if (fault == RenameFailed) { errno = EIO; return -1; }
+  return 0;
+}
+
+void output(const char* path, const unsigned char* bytes, size_t n) {
+  const int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+  assert(fd >= 0 && write(fd, bytes, n) == static_cast<ssize_t>(n) && !close(fd));
+}
+
+void contents(const char* path, const char* expected) {
+  char buf[24] = {};
+  const int fd = open(path, O_RDONLY);
+  assert(fd >= 0);
+  const ssize_t n = read(fd, buf, sizeof(buf) - 1);
+  assert(n >= 0 && !close(fd) && !strcmp(buf, expected));
+}
+
+void no_staged_entries(const char* dir) {
+  DIR* list = opendir(dir);
+  assert(list);
+  for (struct dirent* e; (e = readdir(list));)
+    assert(strncmp(e->d_name, ".methanol-prefs-", strlen(".methanol-prefs-")));
+  assert(!closedir(list));
+}
+
+Workspace disk_state() {
+  Workspace loaded;
+  assert(load(Launch::UserApp, loaded).status == Status::Ok);
+  return loaded;
+}
+
+}  // namespace
+
+extern "C" ssize_t __real_write(int fd, const void* data, size_t length);
+extern "C" ssize_t __wrap_write(int fd, const void* data, size_t length) {
+  if (!watching) return __real_write(fd, data, length);
+  ++writes;
+  if (fault == ShortAndInterrupted && writes == 1) { errno = EINTR; return -1; }
+  if (fault == ShortAndInterrupted && length > 6) return __real_write(fd, data, 6);
+  if (fault == NoSpace) {
+    if (writes == 1 && length > 3) return __real_write(fd, data, 3);
+    errno = ENOSPC; return -1;
+  }
+  return __real_write(fd, data, length);
+}
+
+extern "C" int __real_fsync(int);
+extern "C" int __wrap_fsync(int fd) {
+  if (!watching) return __real_fsync(fd);
+  assert(writes && ++syncs <= 2);
+  struct stat st;
+  assert(!fstat(fd, &st));
+  if (syncs == 1) {
+    assert(!renames && S_ISREG(st.st_mode));
+    staged_fd = fd;
+    if (fault == SyncBefore) { errno = EIO; return -1; }
+  } else {
+    assert(renames == 1);
+#if defined(ME_PREFS_MANAGER_QNX6)
+    assert(S_ISREG(st.st_mode) && fd == staged_fd);
+#else
+    assert(S_ISDIR(st.st_mode) && fd != staged_fd);
+#endif
+    if (fault == SyncAfter) { errno = EIO; return -1; }
+  }
+  return __real_fsync(fd);
+}
+
+#if defined(ME_PREFS_MANAGER_QNX6)
+extern "C" int __real_rename(const char*, const char*);
+extern "C" int __wrap_rename(const char* from, const char* to) {
+  if (rename_probe()) return -1;
+  return __real_rename(from, to);
+}
+#else
+extern "C" int __real_renameat(int, const char*, int, const char*);
+extern "C" int __wrap_renameat(int oldfd, const char* from, int newfd, const char* to) {
+  if (rename_probe()) return -1;
+  assert(oldfd == newfd);
+  return __real_renameat(oldfd, from, newfd, to);
+}
+#endif
+
+int main() {
+  char dir[] = "/tmp/MEthanol-pref-test.XXXXXX";
+  assert(mkdtemp(dir));
+  char file[128], reserved[128], bad_dir[128];
+  assert(snprintf(file, sizeof(file), "%s/%s", dir, kFile) > 0);
+  assert(snprintf(reserved, sizeof(reserved), "%s/settings", dir) > 0);
+  assert(snprintf(bad_dir, sizeof(bad_dir), "%s/.", dir) > 0);
+  const unsigned char manager_settings[] = "NBTVALUES1\n";
+  output(reserved, manager_settings, sizeof(manager_settings) - 1);
+
+  Workspace preferences;
+  preferences.state.prefs.capacity = 60;
+  preferences.state.prefs.units = 1;
+  preferences.state.prefs.history_count = 2;
+  preferences.state.prefs.history[0] = {9000, 6000, 31000, 0, ME_FILL_MATCHED};
+  preferences.state.prefs.history[1] = {8000, 5000, 30000, 30200, ME_FILL_VERIFIED};
+  preferences.state.active_confirmed = 1;
+  preferences.state.pump_confirmed = 1;
+  preferences.state.tank_confirmed = 1;
+  preferences.state.verifying = 1;
+  Workspace startup;
+  assert(!setenv("NBT_DATA_DIR", dir, 1));
+  assert(!setenv("NBT_ROLE", "app", 1) && !setenv("NBT_LAUNCH", "check", 1));
+  record(None);
+  assert(load(Launch::UserApp, startup).status == Status::Disabled);
+  assert(save(Launch::UserApp, preferences).status == Status::Disabled);
+  assert(writes == 0 && syncs == 0 && renames == 0);
+  assert(access(file, F_OK) == -1 && errno == ENOENT);
+  assert(!unsetenv("NBT_LAUNCH"));
+  assert(save(Launch::UserApp, preferences).status == Status::Disabled);
+  assert(!setenv("NBT_LAUNCH", "user", 1) && !setenv("NBT_ROLE", "service", 1));
+  assert(save(Launch::UserApp, preferences).status == Status::Disabled);
+  assert(!setenv("NBT_ROLE", "app", 1));
+  assert(save(Launch::Disabled, preferences).status == Status::Disabled);
+  assert(!setenv("NBT_DATA_DIR", bad_dir, 1));
+  assert(save(Launch::UserApp, preferences).status == Status::InvalidDirectory);
+  assert(!setenv("NBT_DATA_DIR", dir, 1));
+  assert(load(Launch::UserApp, startup).status == Status::Missing);
+  assert(save(Launch::UserApp, preferences).status == Status::Ok);
+  assert(writes > 0 && syncs == 2 && renames == 1);
+  watching = false;
+  assert(load(Launch::UserApp, startup).status == Status::Ok);
+  assert(startup.prefs().capacity == 60 && !startup.gallons());
+  assert(startup.prefs().history[0].status == ME_FILL_UNVERIFIED);
+  assert(startup.prefs().history[1].status == ME_FILL_VERIFIED);
+  assert(startup.prefs().history[1].measured_mp == 30200);
+  assert(!startup.state.active_confirmed && !startup.state.pump_confirmed &&
+         !startup.state.tank_confirmed && !startup.state.verifying);
+  assert(preferences.prefs().history[0].status == ME_FILL_MATCHED);
+  struct stat st;
+  assert(!stat(file, &st) && S_ISREG(st.st_mode) && (st.st_mode & 0777) == 0600);
+  assert(load(Launch::UserApp, preferences).status == Status::AlreadyRunning);
+
+  // Existing versioned files with pending history are read but not reactivated.
+  unsigned char encoded[Workspace::PreferenceBytes];
+  assert(preferences.encode(encoded, sizeof(encoded)));
+  output(file, encoded, sizeof(encoded));
+  assert(disk_state().prefs().history[0].status == ME_FILL_UNVERIFIED);
+  unsigned char old_bare[ME_PREF_BYTES];
+  assert(me_encode_prefs(&preferences.prefs(), old_bare));
+  output(file, old_bare, sizeof(old_bare));
+  assert(disk_state().prefs().history[0].status == ME_FILL_UNVERIFIED);
+  output(file, encoded, 12);
+  assert(load(Launch::UserApp, startup).status == Status::InvalidPreferences);
+  assert(startup.prefs().capacity == 60);
+  encoded[Workspace::PreferenceBytes - 1] ^= 0xff;
+  output(file, encoded, sizeof(encoded));
+  assert(load(Launch::UserApp, startup).status == Status::InvalidPreferences);
+  assert(!chmod(file, 0644));
+  assert(load(Launch::UserApp, startup).status == Status::UnsafeFile);
+  assert(save(Launch::UserApp, preferences).status == Status::UnsafeFile);
+  assert(!chmod(file, 0600));
+  assert(save(Launch::UserApp, preferences).status == Status::Ok);
+
+  preferences.state.prefs.capacity = 62;
+  const Fault pre_commit_faults[] = {NoSpace, SyncBefore, RenameFailed};
+  for (Fault inject : pre_commit_faults) {
+    record(inject);
+    const Result failure = save(Launch::UserApp, preferences);
+    watching = false;
+    assert(failure.status == Status::IoError);
+    assert(failure.error == (inject == NoSpace ? ENOSPC : EIO));
+    assert(disk_state().prefs().capacity == 60);
+    no_staged_entries(dir);
+  }
+  record(SyncAfter);
+  const Result uncertain = save(Launch::UserApp, preferences);
+  watching = false;
+  assert(uncertain.status == Status::CommitUncertain && uncertain.error == EIO);
+  assert(disk_state().prefs().capacity == 62);  // rename committed; durability uncertain
+
+  preferences.state.prefs.capacity = 64;
+  record(ShortAndInterrupted);
+  assert(save(Launch::UserApp, preferences).status == Status::Ok);
+  watching = false;
+  assert(writes > 2 && syncs == 2 && renames == 1);
+  assert(disk_state().prefs().capacity == 64);
+  contents(reserved, "NBTVALUES1\n");
+  no_staged_entries(dir);
+  assert(!unlink(file) && !unlink(reserved) && !rmdir(dir));
+  puts("MEthanol preference storage tests passed");
+}
