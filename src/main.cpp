@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
-/* My App: the least an NBT Manager application does, on the NBT App SDK. It
- * opens its window and shows a page in NBT Manager's look (the SDK's UI kit:
- * the manager's theme, language and controls), sends its heartbeat and
- * status, follows its settings and stops when asked or on a long BACK hold.
- * Keep the order of main(); put the application where the comments say. */
+/* MEthanol's NBT Manager entry point. Check launches render the same first
+ * dashboard as user launches without opening a screen or accepting input. */
 #include <string.h>
 
 #include "core/methanol_mix.h"
@@ -19,10 +16,14 @@
 #include "nbt/app/clock.hpp"
 #include "nbt/app/lifecycle.hpp"
 #include "nbt/app/log.hpp"
-#include "nbt/ui/kit_text.hpp"
 #include "nbt/ui/window.hpp"
 
 namespace {
+
+bool close_to(double actual, double expected) {
+  // Both comparisons also reject NaN and infinity.
+  return actual >= expected - 0.000001 && actual <= expected + 0.000001;
+}
 
 bool planner_selfcheck() {
   // Synthetic smoke-test only; not a vehicle input or displayed fuel plan.
@@ -30,8 +31,29 @@ bool planner_selfcheck() {
   me_result result = {};
   const me_status status = me_calculate(&in, &result);
   const double lhs = result.gas * in.gas_pct + result.flex * in.flex_pct;
-  return status == ME_OK && result.gas > 0 && result.flex > 0 &&
-         lhs > 799.99 && lhs < 800.01;
+  return status == ME_OK && close_to(result.gas, 12.0) && close_to(result.flex, 8.0) &&
+         close_to(result.gas + result.flex, 20.0) && close_to(lhs, 800.0);
+}
+
+// A required full repaint must actually produce pixels. Window::show alone
+// cannot answer "is this frame healthy?": it returns false on unchanged
+// pages and *all* offscreen frames as well as on real rendering failures.
+bool render_frame(nbt::ui::Window& window, nbt::ui::Page& page, uint64_t now, bool force) {
+  nbt::ui::PageRenderer& renderer = window.renderer();
+  if (force) renderer.invalidate();
+  if (!window.has_window()) {
+    nbt::ui::Area changed = {};
+    return renderer.render(page, window.frame(), &changed) && (!force || !changed.empty());
+  }
+  if (window.show(page, now)) return true;
+  if (force) return false;  // invalidation requires a full, visible frame
+  // Most idle ticks: no pixels changed. Ask the renderer for the unambiguous
+  // result. If this second attempt recovered a failed draw, present it too.
+  nbt::ui::Area recovered = {};
+  if (!renderer.render(page, window.frame(), &recovered)) return false;
+  if (recovered.empty()) return true;
+  renderer.invalidate();
+  return window.show(page, now);
 }
 
 void apply_settings(const nbt::app::Lifecycle& lifecycle) {
@@ -46,7 +68,10 @@ int main(int argc, char** argv) {
   nbt::app::log_init("methanol");
   nbt::app::Lifecycle lifecycle;
   const int started = lifecycle.init(argc, argv);
-  if (started != 0) return started;
+  if (started != 0) {
+    nbt::app::log_info("startup: manager bridge initialization failed (%d)", started);
+    return started;
+  }
   nbt::app::log_install_crash_handlers();
   apply_settings(lifecycle);
 
@@ -54,18 +79,15 @@ int main(int argc, char** argv) {
    * update) has no screen and no input, and draws off screen. */
   nbt::ui::Window window;
   const nbt::ui::WindowConfig look = {"MEthanol (development)", 0, 0, false, NULL, 0};
-  if (!window.open(lifecycle, look)) return 1;
+  if (!window.open(lifecycle, look)) {
+    nbt::app::log_info("startup: could not open dashboard framebuffer");
+    return 1;
+  }
+  if (!planner_selfcheck()) {
+    nbt::app::log_info("startup: blend arithmetic self-check failed");
+    return 1;
+  }
 
-  /* 3. Load here what the application needs, also in a health check, so the
-   * check covers it; then ready, within 5 seconds of the start. */
-  nbt::app::log_info("ready, %dx%d, caps %s", window.width(), window.height(), lifecycle.bridge_caps());
-  if (!planner_selfcheck()) return 1;
-  if (!lifecycle.send_ready()) return 1;
-
-  /* 4. The loop: input as actions, the application, the heartbeat with the
-   * status line and the settings, the page drawn where it changed, then sleep
-   * until input comes. A page (nbt/ui/page.hpp) holds a title, lines, a
-   * list, a wait, a dialog: the SDK's docs/ui.md and the examples show them. */
   nbt::ui::Page page;
   methanol::Dashboard dashboard = {"--", "--", "--", "--", "--", "--", "--", 0, -1, true};
   nbt::ui::Custom dashboard_view = {methanol::draw_dashboard, NULL, &dashboard, 1};
@@ -82,6 +104,22 @@ int main(int argc, char** argv) {
 #endif
   page.custom = &dashboard_view;
   page.backdrop = nbt::ui::kBackdropDim;
+
+  // The manager treats READY (and later heartbeats) as a successful launch.
+  // Test the real locked dashboard, not an empty page or a placeholder frame.
+  if (lifecycle.stopping()) return 0;
+  if (!render_frame(window, page, nbt::app::monotonic_ms(), true)) {
+    nbt::app::log_info("startup: first dashboard frame failed (%dx%d)", window.width(), window.height());
+    return 1;
+  }
+  if (!window.has_window()) nbt::app::log_info("first frame %08x", window.frame().digest());
+  if (lifecycle.stopping()) return 0;
+  if (!lifecycle.send_ready()) {
+    nbt::app::log_info("startup: manager did not accept READY");
+    return 1;
+  }
+  nbt::app::log_info("ready, %dx%d, caps %s", window.width(), window.height(), lifecycle.bridge_caps());
+
   while (!lifecycle.stopping()) {
     const uint64_t now = nbt::app::monotonic_ms();
     window.poll(now);
@@ -144,11 +182,20 @@ int main(int argc, char** argv) {
       }
 #endif
       if (action.kind == nbt::ui::Action::kQuit) {
-        nbt::app::log_info("BACK held: closing");
+        nbt::app::log_info("quit requested: closing");
         lifecycle.request_stop();
+        break;
       }
     }
 
+    if (lifecycle.stopping()) break;
+    // SHOW repaints the existing page; it never enables vehicle controls.
+    const bool show_requested = lifecycle.consume_show_requested();
+    if (!render_frame(window, page, now, show_requested)) {
+      nbt::app::log_info("dashboard repaint failed (%dx%d); stopping", window.width(), window.height());
+      return 1;
+    }
+    if (show_requested) nbt::app::log_debug("SHOW: dashboard repainted");
     bool changed = false;
 #if defined(ME_HOST_PREVIEW)
     lifecycle.tick(now, "Desktop preview", &changed);
@@ -156,13 +203,10 @@ int main(int argc, char** argv) {
     lifecycle.tick(now, "Locked", &changed);
 #endif
     if (changed) apply_settings(lifecycle);
-    (void)lifecycle.consume_show_requested();
-
-    window.show(page, now);
     window.wait(1000);
   }
 
-  /* 5. A clean end: status 0 when asked to stop. */
+  // A clean end: status 0 when asked to stop.
   window.close();
   lifecycle.close_fds();
   return 0;

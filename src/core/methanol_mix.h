@@ -13,10 +13,14 @@ typedef struct {
     double gas, flex, min_pct, max_pct;
 } me_result;
 typedef enum { ME_OK, ME_INVALID, ME_UNREACHABLE, ME_NO_ROOM, ME_ALREADY, ME_NEED_AMOUNT } me_status;
+/* Only ME_OK returns fuel to add. All other statuses leave gas and flex zero. */
 me_status me_calculate(const me_input *in, me_result *out);
-/* Compute the least positive addition that reaches the target band. If the
- * current blend is already in band, return ME_ALREADY (zero addition). Empty
- * tanks require a specified fill quantity. Never alter the requested target. */
+/* Both planners support planned == in. The planned output is the original
+ * request on failure, or the actual volume and target on success/ME_ALREADY.
+ * A separate input is never changed. Tolerance is in percentage points, 0..10. */
+/* Compute the least positive addition that reaches the target band; the
+ * requested final_volume is ignored. ME_ALREADY means zero addition; empty
+ * tanks need an explicit fill quantity instead of a minimum. */
 me_status me_minimum(const me_input *in, double tolerance, me_input *planned, me_result *out);
 /* Fixed-volume fill: prefer the exact target; if impossible, allow the nearest
  * reachable blend only when it is within the explicitly selected tolerance. */

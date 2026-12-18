@@ -1,60 +1,148 @@
 # SPDX-License-Identifier: MPL-2.0
 # Derived in part from NBTFoundry/template; see NOTICE.md.
 .DEFAULT_GOAL := test
+.DELETE_ON_ERROR:
 BUILD_DIR ?= build
 NBT_SDK_DIR ?= ../sdk
+PYTHON ?= python3
 CC ?= gcc
 CXX ?= g++
 C_WARN := -std=c99 -O2 -Wall -Wextra -Werror -pedantic
 CXX_WARN := -std=c++11 -O2 -Wall -Wextra -Werror -fno-exceptions -fno-rtti
 
-.PHONY: test clean host module
-test: $(BUILD_DIR)/test-planner $(BUILD_DIR)/test-workspace
-	$(BUILD_DIR)/test-planner
-	$(BUILD_DIR)/test-workspace
-	@echo "MEthanol planner tests passed"
+# Pass whole effective commands/flags to the input checker as individual
+# arguments. It fails on missing compilers, even when all products exist.
+q = '$(subst ','"'"',$(1))'
+check := $(PYTHON) tools/check_build.py
+test_c = $(CPPFLAGS) $(C_WARN) $(CFLAGS) -UNDEBUG -Isrc
+test_cxx = $(CPPFLAGS) $(CXX_WARN) $(CXXFLAGS) -UNDEBUG -Isrc
+test_link = $(LDFLAGS) $(LDLIBS) -lm
+test_objs := $(BUILD_DIR)/mix-test.o $(BUILD_DIR)/state-test.o
+test_bins := $(addprefix $(BUILD_DIR)/,test-planner test-workspace test-math-regressions test-state-regressions)
+test_stamp := $(BUILD_DIR)/.test-config
+dep = -MMD -MP -MF "$@.d" -MT "$@"
 
-$(BUILD_DIR)/test-planner: tests/test_planner.cpp src/planner.hpp $(BUILD_DIR)/mix-test.o
-	@mkdir -p $(dir $@)
-	$(CXX) $(CXX_WARN) -Isrc tests/test_planner.cpp $(BUILD_DIR)/mix-test.o -o $@
+.PHONY: test clean host module test-ui check-lifecycle prepare-build FORCE
+prepare-build:
+	@$(check) prepare $(call q,$(BUILD_DIR))
 
-$(BUILD_DIR)/mix-test.o: src/core/methanol_mix.c src/core/methanol_mix.h
-	@mkdir -p $(dir $@)
-	$(CC) $(C_WARN) -c $< -o $@
+FORCE:
 
-$(BUILD_DIR)/test-workspace: tests/test_workspace.cpp src/workspace.hpp src/core/methanol_state.h $(BUILD_DIR)/mix-test.o $(BUILD_DIR)/state-test.o
-	@mkdir -p $(dir $@)
-	$(CXX) $(CXX_WARN) -Isrc tests/test_workspace.cpp $(BUILD_DIR)/mix-test.o $(BUILD_DIR)/state-test.o -o $@
+test: $(test_bins)
+	@set -e; for suite in $(test_bins); do "$$suite"; done
+	@echo "All MEthanol portable test suites passed"
 
-$(BUILD_DIR)/state-test.o: src/core/methanol_state.c src/core/methanol_state.h src/core/methanol_mix.h
-	@mkdir -p $(dir $@)
-	$(CC) $(C_WARN) -c $< -o $@
+$(test_stamp): FORCE | prepare-build
+	@$(check) stamp "$@" --tool $(call q,$(CC)) --tool $(call q,$(CXX)) \
+		--value=$(call q,$(test_c)) --value=$(call q,$(test_cxx)) --value=$(call q,$(test_link))
 
-ifneq ($(filter host module,$(MAKECMDGOALS)),)
-NBT_SDK_BUILD_DIR := $(abspath $(BUILD_DIR))/sdk
+$(BUILD_DIR)/test-planner: tests/test_planner.cpp $(BUILD_DIR)/mix-test.o $(test_stamp)
+	$(CXX) $(test_cxx) $(dep) $< $(BUILD_DIR)/mix-test.o $(test_link) -o $@
+
+$(BUILD_DIR)/test-workspace: tests/test_workspace.cpp $(test_objs) $(test_stamp)
+	$(CXX) $(test_cxx) $(dep) $< $(test_objs) $(test_link) -o $@
+
+$(BUILD_DIR)/test-math-regressions: tests/test_math_regressions.c $(BUILD_DIR)/mix-test.o $(test_stamp)
+	$(CC) $(test_c) $(dep) $< $(BUILD_DIR)/mix-test.o $(test_link) -o $@
+
+$(BUILD_DIR)/test-state-regressions: tests/test_state_regressions.c $(test_objs) $(test_stamp)
+	$(CC) $(test_c) $(dep) $< $(test_objs) $(test_link) -o $@
+
+$(BUILD_DIR)/mix-test.o: src/core/methanol_mix.c $(test_stamp)
+	$(CC) $(test_c) $(dep) -c $< -o $@
+
+$(BUILD_DIR)/state-test.o: src/core/methanol_state.c $(test_stamp)
+	$(CC) $(test_c) $(dep) -c $< -o $@
+
+# Validate before including any SDK makefile. The portable tests above do
+# not read an SDK, require a network connection or call a vehicle.
+mod_goals := $(filter module $(addprefix $(BUILD_DIR)/,methanol.so main-mod.o mix-mod.o),$(MAKECMDGOALS))
+host_goals := $(filter host test-ui check-lifecycle $(addprefix $(BUILD_DIR)/,methanol-host main-host.o test-ui lifecycle-fixture),$(MAKECMDGOALS))
+ifneq ($(strip $(mod_goals) $(host_goals)),)
+NBT_TOOLCHAIN ?= $(abspath $(NBT_SDK_DIR))/toolchain/nbt-toolchain-1.3.0
+sdk_key := $(shell $(check) sdk-key $(call q,$(NBT_SDK_DIR)) \
+	$(if $(mod_goals),--toolchain $(call q,$(NBT_TOOLCHAIN))) \
+	$(if $(host_goals),--tool $(call q,$(CC)) --tool $(call q,$(CXX))))
+ifeq ($(strip $(sdk_key)),)
+$(error Could not verify NBT build inputs; see the diagnostic above)
+endif
+override NBT_SDK_BUILD_DIR := $(abspath $(BUILD_DIR))/sdk/$(sdk_key)
 include $(NBT_SDK_DIR)/nbt-sdk.mk
+nbt-sdk-mod nbt-sdk-host: | prepare-build
 APP_INC := $(NBT_SDK_INC) $(NBT_SDK_UI_INC) -Isrc
-MODULE_OBJECTS := $(BUILD_DIR)/main-mod.o $(BUILD_DIR)/mix-mod.o
+host_cxx = -DME_HOST_PREVIEW=1 $(APP_INC) $(CPPFLAGS) $(CXX_WARN) $(CXXFLAGS)
+host_link = $(LDFLAGS) $(NBT_SDK_HOST_LDLIBS) $(LDLIBS)
+host_stamp := $(BUILD_DIR)/.host-config
 
+$(host_stamp): FORCE | prepare-build
+	@$(check) stamp "$@" --tool $(call q,$(CXX)) --value=$(call q,$(sdk_key)) \
+		--value=$(call q,$(host_cxx)) --value=$(call q,$(host_link))
+
+# Host rendering is a developer test harness only, never part of the ARM .so.
 host: $(BUILD_DIR)/methanol-host
-$(BUILD_DIR)/main-host.o: src/main.cpp src/planner.hpp src/workspace.hpp src/core/methanol_mix.h src/core/methanol_state.h
-	@mkdir -p $(dir $@)
-	$(CXX) -DME_HOST_PREVIEW=1 $(APP_INC) $(CXX_WARN) -MMD -MP -c $< -o $@
-$(BUILD_DIR)/methanol-host: $(BUILD_DIR)/main-host.o $(BUILD_DIR)/mix-test.o $(BUILD_DIR)/state-test.o $(NBT_SDK_UI_HOST_LIBS)
-	$(CXX) $^ $(NBT_SDK_HOST_LDLIBS) -o $@
+$(BUILD_DIR)/main-host.o: src/main.cpp $(host_stamp)
+	$(CXX) $(host_cxx) $(dep) -c $< -o $@
+$(BUILD_DIR)/methanol-host: $(BUILD_DIR)/main-host.o $(test_objs) $(NBT_SDK_UI_HOST_LIBS) $(host_stamp)
+	$(CXX) $(BUILD_DIR)/main-host.o $(test_objs) $(NBT_SDK_UI_HOST_LIBS) $(host_link) -o $@
 
+# This displayless suite uses the same UI code as the SDK's own gallery.
+# Ask the SDK for just those archives/input objects, never the X11 Window
+# back end. Its own build directory avoids a parallel host/submake race.
+offscreen := $(NBT_SDK_BUILD_DIR)/offscreen
+offscreen_libs := $(addprefix $(offscreen)/lib/,libnbt-ui-host.a libnbt-ui-text-host.a libnbt-ui-fonts-host.a libnbt-lvgl-host.a)
+offscreen_objs := $(addprefix $(offscreen)/obj/host/src/,back_gesture.o readers/gamepad_input.o readers/gamepad_wire.o)
+offscreen_cxxflags = $(CXXFLAGS) -I$(NBT_SDK_ROOT)/third_party/OpenGL-Registry/api -I$(NBT_SDK_ROOT)/third_party/EGL-Registry/api
+
+.PHONY: me-ui-libs
+me-ui-libs: | prepare-build
+	+@$(MAKE) --no-print-directory -C "$(NBT_SDK_ROOT)" BUILD_DIR="$(offscreen)" \
+		CXXFLAGS=$(call q,$(offscreen_cxxflags)) $(offscreen_libs) $(offscreen_objs)
+$(offscreen_libs) $(offscreen_objs): me-ui-libs ;
+
+test-ui: $(BUILD_DIR)/test-ui
+	"$<"
+$(BUILD_DIR)/ui-test.o: src/core/methanol_ui.c $(test_stamp)
+	$(CC) $(test_c) $(dep) -c $< -o $@
+$(BUILD_DIR)/test-ui: tests/test_ui_regressions.cpp $(BUILD_DIR)/ui-test.o $(test_objs) $(offscreen_objs) $(offscreen_libs) $(host_stamp)
+	$(CXX) $(host_cxx) -UNDEBUG $(dep) $< $(BUILD_DIR)/ui-test.o $(test_objs) \
+		$(offscreen_objs) $(offscreen_libs) $(test_link) -o $@
+
+# Same main.cpp as ARM, with host SDK plumbing for tests and no simulated
+# vehicle inputs. This executable is never packaged or distributed.
+check-lifecycle: $(BUILD_DIR)/lifecycle-fixture
+	$(PYTHON) tests/test_lifecycle.py "$<"
+$(BUILD_DIR)/lifecycle-fixture: src/main.cpp $(BUILD_DIR)/mix-test.o $(NBT_SDK_UI_HOST_LIBS) $(host_stamp)
+	$(CXX) $(filter-out -DME_HOST_PREVIEW=1,$(host_cxx)) -UME_HOST_PREVIEW $(dep) $< \
+		$(BUILD_DIR)/mix-test.o $(NBT_SDK_UI_HOST_LIBS) $(host_link) -o $@
+
+ifneq ($(mod_goals),)
+# A module must use the pinned tools, not a path or command-line override
+# inherited from an unrelated build. Set NBT_TOOLCHAIN to move the whole kit.
+expected_tools := $(addprefix $(NBT_TOOLCHAIN)/bin/,clang clang++ llvm-ar ld.lld llvm-readelf)
+ifneq ($(NBT_MOD_CC) $(NBT_MOD_CXX) $(NBT_MOD_AR) $(NBT_MOD_LD) $(NBT_MOD_READELF),$(expected_tools))
+$(error Use the tools from NBT_TOOLCHAIN for an ARM module)
+endif
+module_c = $(NBT_MOD_CFLAGS) $(APP_INC) $(CPPFLAGS) $(C_WARN) $(CFLAGS)
+module_cxx = $(NBT_MOD_CXXFLAGS) $(APP_INC) $(CPPFLAGS) $(CXX_WARN) $(CXXFLAGS)
+module_objs := $(BUILD_DIR)/main-mod.o $(BUILD_DIR)/mix-mod.o
+module_stamp := $(BUILD_DIR)/.module-config
 module: $(BUILD_DIR)/methanol.so
-$(BUILD_DIR)/main-mod.o: src/main.cpp src/core/methanol_mix.h | nbt-sdk-mod
-	@mkdir -p $(dir $@)
-	$(NBT_MOD_CXX) $(NBT_MOD_CXXFLAGS) $(APP_INC) $(CXX_WARN) -MMD -MP -c $< -o $@
-$(BUILD_DIR)/mix-mod.o: src/core/methanol_mix.c src/core/methanol_mix.h | nbt-sdk-mod
-	@mkdir -p $(dir $@)
-	$(NBT_MOD_CC) $(NBT_MOD_CFLAGS) $(APP_INC) $(C_WARN) -MMD -MP -c $< -o $@
-$(BUILD_DIR)/methanol.so: $(MODULE_OBJECTS) $(NBT_SDK_MOD_DEPS)
-	$(call nbt_module_link,$@,$(MODULE_OBJECTS),MPL-2.0 AND MIT)
+
+$(module_stamp): FORCE | prepare-build
+	@$(check) stamp "$@" --value=$(call q,$(sdk_key)) \
+		--value=$(call q,$(module_c)) --value=$(call q,$(module_cxx)) \
+		--value=$(call q,$(NBT_MOD_LD) $(NBT_MOD_LDFLAGS) $(NBT_MOD_APP_LIBS) $(NBT_MOD_CHECK))
+
+$(BUILD_DIR)/main-mod.o: src/main.cpp $(module_stamp) | nbt-sdk-mod
+	$(NBT_MOD_CXX) $(module_cxx) $(dep) -c $< -o $@
+$(BUILD_DIR)/mix-mod.o: src/core/methanol_mix.c $(module_stamp) | nbt-sdk-mod
+	$(NBT_MOD_CC) $(module_c) $(dep) -c $< -o $@
+$(BUILD_DIR)/methanol.so: $(module_objs) $(NBT_SDK_MOD_DEPS) $(module_stamp)
+	$(call nbt_module_link,$@,$(module_objs),MPL-2.0 AND MIT)
+endif
 endif
 
 clean:
-	rm -rf -- "$(BUILD_DIR)"
+	@$(check) clean $(call q,$(BUILD_DIR))
 
 -include $(wildcard $(BUILD_DIR)/*.d)

@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: MPL-2.0
+// Optional development check; never compiled into the vehicle module.
+// The runner compiles this twice so the locked canvas cannot see synthetic inputs.
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <stdexcept>
+#include <string>
+#include <vector>
+#include "dashboard.hpp"
+#ifndef ME_QA_LOCKED_CANVAS
+#include "settings_ui.hpp"
+#endif
+
+namespace {
+using namespace nbt::ui;
+
+void require(bool ok, const std::string& why) {
+  if (!ok) throw std::runtime_error(why);
+}
+
+struct Canvas {
+  Page page;
+  PageRenderer renderer;
+  std::vector<unsigned char> pixels;
+  Frame frame;
+  std::string dir;
+
+  explicit Canvas(const char* output)
+      : pixels(1280 * 480 * 4), frame{pixels.data(), 1280, 480, 1280 * 4}, dir(output) {}
+
+  void capture(const char* name) {
+    renderer.invalidate();
+    renderer.animate(page, 0);
+    std::fill(pixels.begin(), pixels.end(), 0);
+    require(renderer.render(page, frame), "SDK renderer failed: " + std::string(name));
+    std::string path = dir + "/" + name + ".ppm";
+    FILE* out = std::fopen(path.c_str(), "wb");
+    require(out != NULL, "Cannot create " + path);
+    std::fprintf(out, "P6\n1280 480\n255\n");
+    unsigned char rgb[1280 * 3];
+    bool written = true;
+    for (size_t y = 0; written && y < frame.height; ++y) {
+      for (size_t x = 0; x < frame.width; ++x) {
+        const unsigned char* p = frame.pixels + y * frame.stride + x * 4;
+        rgb[x * 3] = p[2]; rgb[x * 3 + 1] = p[1]; rgb[x * 3 + 2] = p[0];
+      }
+      written = std::fwrite(rgb, 1, sizeof rgb, out) == sizeof rgb;
+    }
+    require(std::fclose(out) == 0 && written, "Incomplete image: " + path);
+    std::printf("%-24s %08x\n", name, frame.digest());
+  }
+
+  void dashboard(methanol::Dashboard& data, const char* name) {
+    Custom custom = {methanol::draw_dashboard, NULL, &data, 1};
+    page = Page();
+    page.custom = &custom;
+    page.backdrop = kBackdropDim;
+    capture(name);
+    page = Page();
+  }
+};
+
+#ifndef ME_QA_LOCKED_CANVAS
+using methanol::Preview;
+struct Journey : Canvas {
+  Preview preview;
+  explicit Journey(const char* output) : Canvas(output) {}
+  void model() { page = Page(); preview.render(page); }
+  void screen(Preview::Screen id) { preview.open(id); model(); }
+  void event(NavKey key) {
+    const NavEvent e = {key, 0, 0};
+    if (!preview.edit(e) && !preview.navigate(key)) {
+      const Action a = handle(page, e, renderer);
+      preview.focus(page.focus);
+      if (a.kind == Action::kChoose) preview.select(a.index);
+    }
+    model();
+  }
+  size_t find(const std::string& label) const {
+    for (size_t i = 0; i < page.item_count(); ++i) {
+      Item item = {}; page.items->get(i, item);
+      if (item.text && item.text == label) return i;
+    }
+    throw std::runtime_error("Missing action: " + label);
+  }
+  std::string value(const char* label) const {
+    Item item = {}; page.items->get(find(label), item);
+    return item.value ? item.value : "";
+  }
+  void focus(const char* label) {
+    const size_t target = find(label);
+    for (size_t i = 0; i <= page.item_count() && page.focus != target; ++i) event(kNavNext);
+    require(page.focus == target, "Rotary focus failed: " + std::string(label));
+  }
+  void choose(const char* label) { focus(label); event(kNavSelect); }
+  void photo(Preview::Screen id, const char* name) { screen(id); capture(name); }
+  void dashboard(const char* name) {
+    methanol::Dashboard d = {"--","--","--","--","--","--","--",0,-1,true};
+    preview.update_dashboard(d);
+    Canvas::dashboard(d, name);
+  }
+  void result() const {
+    require(value("Predicted blend") == "E30" && value("Saved measured blend") == "E33",
+            "History or Verify does not show the E30 prediction and the selected E33 reading");
+    const std::string delta = value("Measured minus predicted");
+    require(!delta.empty() && delta[0] == '+' && std::strtod(delta.c_str(), NULL) == 3.0,
+            "Expected a positive three-point delta, got " + delta);
+  }
+};
+
+void run(const char* output) {
+  Journey q(output);
+  q.dashboard("00-dashboard");
+  q.photo(Preview::Menu, "01-fuel-settings");
+  q.photo(Preview::Plan, "02-plan");
+  q.photo(Preview::Sources, "03-sources-confirmation");
+
+  q.screen(Preview::Profiles); q.choose("Save fuel profile 1");
+  q.photo(Preview::Profiles, "04-fuel-profiles");
+  q.photo(Preview::Vehicle, "05-vehicle-units");
+  q.screen(Preview::Targets); q.choose("Save target 1");
+  q.photo(Preview::Targets, "06-saved-targets");
+
+  q.screen(Preview::Plan); q.choose("Lock pre-refueling plan");
+  q.dashboard("12-plan-locked");
+  q.screen(Preview::Verify); q.choose("Start post-fill verification");
+  q.photo(Preview::Verify, "07-verify-fill");
+  require(q.value("Measured ethanol") == "--", "Verify reused the pre-fill reading");
+  q.choose("Measured ethanol");
+  bool changed = false;
+  for (unsigned i = 0; i <= 101; ++i) {
+    const std::string value = q.value("Measured ethanol");
+    const char* number = value.c_str() + (!value.empty() && value[0] == 'E' ? 1 : 0);
+    char* end = NULL;
+    const double read = std::strtod(number, &end);
+    require(end != number, "Editable value is not numeric: " + value);
+    if (read == 33) { changed = true; break; }
+    q.event(read < 33 ? kNavNext : kNavPrev);
+  }
+  require(changed, "Rotary edits failed to reach E33");
+  q.event(kNavSelect); q.choose("Confirm measured ethanol"); q.choose("Save verified reading");
+  q.photo(Preview::Verify, "13-verify-complete"); q.result();
+  q.photo(Preview::History, "08-refueling-history"); q.result();
+
+  q.screen(Preview::Sources); q.choose("Ethanol source");
+  q.screen(Preview::Live);
+  for (unsigned i = 0; i < 4; ++i) {
+    q.choose("New simulated sample");
+    require(q.page.focus == q.find("New simulated sample"), "Inserting a sample moved rotary focus");
+  }
+  require(q.value("Current reading") == "E20" && q.value("Sensor stabilization") == "Stable" &&
+          q.value("Sample 4") == "E20", "Live view lacks four distinct stable synthetic readings");
+  q.focus("Current reading"); q.capture("09-live-data");
+
+  q.photo(Preview::Appearance, "10-appearance"); q.choose("Blue");
+  q.photo(Preview::Appearance, "14-appearance-blue");
+  require(q.value("Blue") == "Selected", "Accent selection did not persist across a page switch");
+  q.dashboard("15-dashboard-blue");
+}
+#else
+void run(const char* output) {
+  Canvas target(output);
+  methanol::Dashboard d = {"--","--","--","--","--","--","--",0,-1,true};
+  target.dashboard(d, "11-target-locked");
+}
+#endif
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc != 2) return 2;
+  try { run(argv[1]); }
+  catch (const std::exception& ex) {
+    std::fprintf(stderr, "Gallery: %s\n", ex.what()); return 1;
+  }
+  return 0;
+}

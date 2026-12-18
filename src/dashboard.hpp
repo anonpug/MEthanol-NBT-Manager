@@ -16,14 +16,19 @@ struct Dashboard {
   const char* total;
   int ticks;
   int selected;
-  bool locked;
+  bool locked;  // The target has no verified vehicle context.
   uint32_t accent;
   int focus;
   const char* planned;
+  bool plan_locked;  // Frozen estimate; independent current readings may still change.
+  const char* info;
+  const char* flex_label;
+  const char* gas_label;
   Dashboard(const char* e, const char* r, const char* t, const char* c, const char* f,
             const char* g, const char* total_text, int marks, int picked, bool closed)
       : ethanol(e), remaining(r), target(t), capacity(c), flex(f), gas(g), total(total_text),
-        ticks(marks), selected(picked), locked(closed), accent(0xffae63), focus(-1), planned(NULL) {}
+        ticks(marks), selected(picked), locked(closed), accent(0xffae63), focus(-1), planned(NULL),
+        plan_locked(false), info(NULL), flex_label("FLEX FUEL"), gas_label("GASOLINE") {}
 };
 
 inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
@@ -74,6 +79,7 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
     for (int row = 0; row < 24; row += 2)
       rect(49 + 15 * i - row / 2, 14 + row, 11, 2, stripes[i], 0);
   text(100, 27, 440, "MEthanol", where.fonts.item, white, LV_TEXT_ALIGN_LEFT);
+  if (d.info) text(530, 27, 714, d.info, where.fonts.line, muted, LV_TEXT_ALIGN_RIGHT);
   rect(36, 51, 1208, 2, border, 0);
   text(36, 82, 384, "CURRENT ETHANOL", where.fonts.line, muted, LV_TEXT_ALIGN_CENTER);
   text(435, 82, 395, d.planned ? "REQUESTED BLEND" : "TARGET BLEND", where.fonts.line, muted, LV_TEXT_ALIGN_CENTER);
@@ -92,27 +98,30 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
   if (d.planned) text(475, 240, 315, d.planned, where.fonts.line, muted, LV_TEXT_ALIGN_CENTER);
   text(435, 308, 395, "TANK CAPACITY", where.fonts.line, muted, LV_TEXT_ALIGN_CENTER);
   text(435, 337, 395, d.capacity, where.fonts.line, white, LV_TEXT_ALIGN_CENTER);
-  text(870, 118, 347, "FLEX FUEL", where.fonts.line, muted, LV_TEXT_ALIGN_LEFT);
+  text(870, 118, 347, d.flex_label, where.fonts.line, muted, LV_TEXT_ALIGN_LEFT);
   text(870, 163, 347, d.flex, where.fonts.title, cyan, LV_TEXT_ALIGN_RIGHT);
   rect(870, 204, 348, 2, border, 0);
-  text(870, 226, 347, "GASOLINE", where.fonts.line, muted, LV_TEXT_ALIGN_LEFT);
+  text(870, 226, 347, d.gas_label, where.fonts.line, muted, LV_TEXT_ALIGN_LEFT);
   text(870, 264, 347, d.gas, where.fonts.title, white, LV_TEXT_ALIGN_RIGHT);
   text(870, 333, 200, "TOTAL ADD", where.fonts.line, muted, LV_TEXT_ALIGN_LEFT);
   text(1070, 333, 147, d.total, where.fonts.line, white, LV_TEXT_ALIGN_RIGHT);
   static const char* const presets[] = {"E30","E40","E50","E60","E85","Custom"};
   for (int i = 0; i < 6; ++i) {
     const int x = 36 + 203 * i;
-    outlined(x, 374, 192, 47, 0x23292e, i == d.selected ? selection : border, 2);
-    if (!d.locked && i == d.focus) {
+    const bool disabled = d.locked || d.plan_locked;
+    outlined(x, 374, 192, 47, 0x23292e, !disabled && i == d.selected ? selection : border, 2);
+    if (!disabled && i == d.focus) {
       rect(x + 4, 378, 184, 39, cyan, 4);
       rect(x + 7, 381, 178, 33, 0x23292e, 3);
     }
-    text(x, 398, 192, presets[i], where.fonts.item, d.locked ? muted : (i == d.selected ? d.accent : white), LV_TEXT_ALIGN_CENTER);
+    text(x, 398, 192, presets[i], where.fonts.item, disabled ? muted : (i == d.selected ? d.accent : white), LV_TEXT_ALIGN_CENTER);
   }
   rect(0, 433, 1280, 2, border, 0);
 #if defined(ME_HOST_PREVIEW)
-  text(36, 457, 690, "Desktop preview only", where.fonts.line, muted, LV_TEXT_ALIGN_LEFT);
-  text(740, 457, 504, "OPTION: FUEL SETTINGS", where.fonts.line, muted, LV_TEXT_ALIGN_RIGHT);
+  text(36, 457, 690, d.plan_locked ? "Desktop preview only  |  Plan locked" : "Desktop preview only",
+       where.fonts.line, d.plan_locked ? d.accent : muted, LV_TEXT_ALIGN_LEFT);
+  text(740, 457, 504, d.plan_locked ? "OPTION: VERIFY OR RESET" : "OPTION: FUEL SETTINGS",
+       where.fonts.line, muted, LV_TEXT_ALIGN_RIGHT);
 #else
   text(36, 457, 690, "Development build: controls locked", where.fonts.line, orange,
        LV_TEXT_ALIGN_LEFT);

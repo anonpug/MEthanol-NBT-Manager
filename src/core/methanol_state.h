@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 /* Internally liters, percentages 0..100. All time values monotonic milliseconds. */
-enum { ME_PROFILE_COUNT=3, ME_TARGET_COUNT=3, ME_HISTORY_COUNT=8, ME_TREND_COUNT=12 };
+enum { ME_PROFILE_COUNT=3, ME_TARGET_COUNT=3, ME_HISTORY_COUNT=8, ME_TREND_COUNT=12, ME_STABILITY_BUCKETS=12 };
 /* History contains estimates, never claims actual quantities without confirmation. */
 enum { ME_FILL_PLANNED=1, ME_FILL_MATCHED, ME_FILL_VERIFIED, ME_FILL_UNVERIFIED };
 typedef struct { uint32_t gas_ml, flex_ml, predicted_mp, measured_mp; unsigned status; } me_fill_record;
@@ -21,7 +21,15 @@ typedef struct {
 typedef struct { double value; uint64_t at; unsigned valid; } me_sample;
 typedef enum { ME_WAITING, ME_NOT_PARKED, ME_CONFIRM_ETHANOL, ME_CONFIRM_PUMP, ME_CONFIRM_TANK, ME_READY, ME_IMPOSSIBLE, ME_FULL, ME_BAD_INPUT, ME_LOCKED, ME_SET_CAPACITY, ME_ALREADY_IN_BAND, ME_CHOOSE_AMOUNT } me_phase;
 typedef struct { me_phase phase; me_input input; me_result result; unsigned has_ethanol, has_level, from_idrive; double ethanol, remaining; } me_view;
-typedef struct { me_prefs prefs; me_sample ethanol, level, idrive; unsigned confirmed_idrive; double manual_ethanol, manual_remaining, confirmed_ethanol, confirmed_level; unsigned manual_ethanol_set, manual_remaining_set, active_confirmed, pump_confirmed, tank_confirmed, visible, focused, parked, drive_view, blocked, locked; uint64_t opened, last_frame, verify_started, trend_at[ME_TREND_COUNT]; double trend[ME_TREND_COUNT]; unsigned trend_count, verifying; me_view snapshot; double capacity_pairs[3], capacity_last_pct; uint64_t capacity_at[3], capacity_level_at; unsigned capacity_count; } me_state;
+/* A one-second bucket preserves every sample's extrema, including high-rate input.
+ * At most 12 buckets are needed to cover a complete ten-second window. */
+typedef struct { uint64_t first, last; double low, high; unsigned count; } me_stability_bucket;
+typedef struct { uint64_t sequence, at; double value; unsigned valid; } me_event_stamp;
+typedef struct { uint64_t at; double value; unsigned seen, conflict; } me_obd_stamp;
+typedef struct { me_prefs prefs; me_sample ethanol, level, idrive; unsigned confirmed_idrive; double manual_ethanol, manual_remaining, confirmed_ethanol, confirmed_level; unsigned manual_ethanol_set, manual_remaining_set, active_confirmed, pump_confirmed, tank_confirmed, visible, focused, parked, drive_view, blocked, locked; uint64_t opened, last_frame, verify_started, trend_at[ME_TREND_COUNT]; double trend[ME_TREND_COUNT]; unsigned trend_count, verifying; me_view snapshot; double capacity_pairs[3], capacity_last_pct; uint64_t capacity_at[3], capacity_level_at; unsigned capacity_count;
+ me_stability_bucket stability[ME_STABILITY_BUCKETS]; unsigned stability_count; uint64_t stability_floor;
+ me_event_stamp idrive_event, capacity_event; me_obd_stamp ethanol_stamp, level_stamp;
+} me_state;
 void me_defaults(me_prefs *p);
 int me_prefs_valid(const me_prefs *p);
 void me_init(me_state *s);
@@ -38,10 +46,19 @@ void me_expire_live(me_state *s, uint64_t now);
  * Pair distinct fresh readings with OBD fuel-level percent while parked.
  * Suggestion is ephemeral and requires explicit acceptance. */
 int me_parse_fuel_liters(const char *payload,double *liters);
+/* A source update needs its producer's monotonic timestamp and nonzero sequence
+ * from the same observation, not a poll time/counter. Both must advance.
+ * Legacy unsequenced calls invalidate that source rather than refreshing it. */
+void me_idrive_fuel_event(me_state *s,uint64_t now,uint64_t producer_at,uint64_t sequence,const char *payload);
+void me_capacity_observe_event(me_state *s,uint64_t now,uint64_t producer_at,uint64_t sequence,const char *payload);
 void me_idrive_fuel(me_state *s,uint64_t now,const char *payload);
 void me_capacity_observe(me_state *s,uint64_t now,const char *payload);
 int me_capacity_suggest(const me_state *s,uint64_t now,double *liters);
 int me_capacity_accept(me_state *s,uint64_t now);
+/* Independent of any locked plan. Only the current source fields are populated. */
+me_view me_get_readings(const me_state *s,uint64_t now);
+/* Whole-percent display/confirmation quantizer: 0.5 rounds up; invalid = -1. */
+int me_ethanol_percent(double value);
 me_view me_get(const me_state *s, uint64_t now);
 int me_lock(me_state *s, uint64_t now);
 int me_reset(me_state *s, uint64_t now);

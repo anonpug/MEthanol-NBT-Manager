@@ -73,6 +73,19 @@ The dashboard keeps the original three-panel layout and six presets. **US gallon
 
 </details>
 
+**Saved verification example (synthetic inputs)**
+
+<img src="docs/assets/settings/13-verify-complete.png" alt="MEthanol Verify fill example showing predicted blend, saved measured blend, and difference" width="960">
+
+<details>
+<summary>What the current locked build shows</summary>
+
+<img src="docs/assets/target-locked.png" alt="Locked dashboard with blank readings; Park and zero speed not verified" width="960">
+
+*Off-car render of the locked layout, without simulated vehicle data.*
+
+</details>
+
 ## Compatibility
 
 | Target | Status |
@@ -85,7 +98,7 @@ MEthanol is intended to open in **NBT Manager’s App Manager**, not as an app u
 
 ## Build and test
 
-Run `make test` with Make, GCC and G++ to test the planner without an SDK or a vehicle. See the [developer guide](docs/DEVELOPMENT.md) for the pinned SDK, ARM build, and desktop controls. The [parity and release checklist](docs/PARITY.md) separates the preview from vehicle features that still need validation.
+Run `make test` with Make, GCC, G++ and Python 3 to test the planner without an SDK or a vehicle. See the [review fixes](docs/REVIEW-FIXES.md) for what changed and what still blocks installation. The [developer guide](docs/DEVELOPMENT.md) covers the pinned SDK, ARM build, and off-car checks. The [parity and release checklist](docs/PARITY.md) separates the preview from vehicle features that still need validation.
 
 ## Before a vehicle release
 
