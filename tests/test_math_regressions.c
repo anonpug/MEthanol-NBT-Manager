@@ -27,8 +27,11 @@ static void check_recipe(me_input p, me_result r) {
     CHECK(r.gas >= 0 && r.flex >= 0 && r.gas + r.flex > 0);
     CHECK(p.final_volume >= p.remaining && p.final_volume <= p.capacity);
     CHECK(near(total, p.final_volume, 1e-12L * p.capacity));
-    CHECK(near(((long double)p.remaining * p.current_pct +
-                (long double)r.gas * p.gas_pct + (long double)r.flex * p.flex_pct) / total,
+    /* Normalize the volumes first: on ARM long double has no wider exponent
+     * range than double, so weighting subnormal volumes first loses precision. */
+    CHECK(near(((long double)p.remaining / total) * p.current_pct +
+               ((long double)r.gas / total) * p.gas_pct +
+               ((long double)r.flex / total) * p.flex_pct,
                p.target_pct, 2e-11L));
 }
 typedef me_status (*planner)(const me_input *, double, me_input *, me_result *);

@@ -58,8 +58,10 @@ Dashboard dashboard(Preview& ui) {
 struct Dial {
     Preview& ui; Page page; PageRenderer renderer;
     std::vector<unsigned char> pixels; Frame frame;
-    explicit Dial(Preview& owner) : ui(owner), pixels(1280 * 480 * 4),
-        frame{pixels.data(), 1280, 480, 1280 * 4} { ui.open(Preview::Vehicle); draw(); }
+    explicit Dial(Preview& owner, size_t width = 1280, size_t height = 480)
+        : ui(owner), pixels(width * height * 4), frame{pixels.data(), width, height, width * 4} {
+        ui.open(Preview::Vehicle); draw();
+    }
     void draw() {
         page = Page(); ui.render(page);
         renderer.invalidate(); assert(renderer.render(page, frame));
@@ -160,6 +162,38 @@ void capacity_estimate_and_factory_review() {
     assert(same(drawn.label[ME_UI_STATUS], "Fuel exceeds set capacity. Check tank size."));
     assert(strstr(drawn.label[ME_UI_SOURCE], "CAPACITY MISMATCH"));
     assert(same(drawn.label[ME_UI_REMAINING], "--") && same(drawn.label[ME_UI_TOTAL], "--"));
+}
+void settings_source_words_fit() {
+    // Exercise the longest source values in the drawn UI, not just the model.
+    const size_t sizes[][2] = {{1280,480}, {1440,540}, {800,480}};
+    const char* states[] = {"Auto level: waiting", "Simulated OBD level", "Capacity mismatch"};
+    for (const auto& size : sizes) for (unsigned state = 0; state < 3; ++state) {
+        Workspace w = fixture(true, 30);
+        const uint64_t now = state ? 1200 : 4500;
+        if (state == 2)
+            me_idrive_fuel_event(&w.state, now, now, 1, "{\"fuel\":{\"tanklevel\":70,\"range\":100,\"reserve\":4}}");
+        Preview ui(w, now); Dial ctl(ui, size[0], size[1]);
+        const size_t index = find_row(ctl.page, "Level source");
+        assert(index < ctl.page.item_count() && ctl.is("Level source", states[state]));
+        for (size_t i = 0; i <= index && ctl.page.focus != index; ++i) ctl.key(kNavNext);
+        assert(ctl.page.focus == index);
+        lv_obj_t* const screen = ctl.renderer.surface().screen();
+        const lv_obj_t* name = NULL;
+        const lv_obj_t* status = NULL;
+        for (uint32_t i = 0; i < lv_obj_get_child_count(screen); ++i) {
+            lv_obj_t* const node = lv_obj_get_child(screen, i);
+            if (!lv_obj_check_type(node, &lv_label_class)) continue;
+            const char* const word = lv_label_get_text(node);
+            if (same(word, "Level source")) name = node;
+            if (same(word, states[state])) status = node;
+        }
+        assert(name && status); // LVGL uses ellipsis text when its measured label doesn't fit.
+        lv_area_t label_box = {}, value_box = {};
+        lv_obj_get_coords(name, &label_box); lv_obj_get_coords(status, &value_box);
+        const lv_font_t* font = lv_obj_get_style_text_font(status, LV_PART_MAIN);
+        assert(nbt::ui::draw::text_width(states[state], font) <= lv_obj_get_content_width(status));
+        assert(label_box.y1 == value_box.y1 && label_box.x2 < value_box.x1 - 2);
+    }
 }
 void locked_adjustment_and_current() {
     Workspace w = fixture(true, 53, 1);
@@ -355,6 +389,7 @@ void units_focus_and_renderer() {
 int main() {
     locked_adjustment_and_current(); verify_sources_and_result(); units_focus_and_renderer();
     capacity_estimate_and_factory_review(); appearance_through_rotary(); live_trace_order_and_expiry();
+    settings_source_words_fit();
     puts("MEthanol UI regressions passed");
     return 0;
 }

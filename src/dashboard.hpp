@@ -129,12 +129,16 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
     rect(x, y, w, h, stroke, 5);
     rect(x + edge, y + edge, w - 2 * edge, h - 2 * edge, fill, 4);
   };
-  const auto text = [&](int x, int y, int w, const char* value, const lv_font_t* font,
-                        uint32_t color, lv_text_align_t align) {
+  const auto text_px = [&](int x, int y, int32_t width_px, const char* value, const lv_font_t* font,
+                           uint32_t color, lv_text_align_t align) {
     lv_obj_t* label = draw::label(where.screen, value, font, color, offset_x + px(x),
-                                  offset_y + px(y) - lv_font_get_line_height(font) / 2, px(w));
+                                  offset_y + px(y) - lv_font_get_line_height(font) / 2, width_px);
     if (label) lv_obj_set_style_text_align(label, align, 0);
     else ok = false;
+  };
+  const auto text = [&](int x, int y, int w, const char* value, const lv_font_t* font,
+                        uint32_t color, lv_text_align_t align) {
+    text_px(x, y, px(w), value, font, color, align);
   };
 
   // Adapt the original 1280x480 native generator's canvas, panels and preset geometry.
@@ -149,7 +153,13 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
   };
   art(dash_art::logo, -1);
   text(100, 27, 440, "MEthanol", where.fonts.item, white, LV_TEXT_ALIGN_LEFT);
-  if (d.info) text(530, 27, 714, d.info, where.fonts.line, muted, LV_TEXT_ALIGN_RIGHT);
+  // Let the source/mode line use more of the empty space after the wordmark.
+  // Keep the previous pixel-rounded right edge, including at fractional scales.
+  if (d.info) {
+    const int start = 360;
+    const int32_t status_width = px(530) + px(714) - px(start);
+    text_px(start, 27, status_width, d.info, where.fonts.line, muted, LV_TEXT_ALIGN_RIGHT);
+  }
   // Always show the selected accent, even when the car dashboard is locked.
   // Measurement and locked-status colors retain their separate meanings.
   rect(36, 51, 128, 2, d.accent, 0);

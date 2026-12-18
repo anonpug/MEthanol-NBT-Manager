@@ -529,13 +529,17 @@ class Preview {
       const int ww = px(x+bw)-px(x), hh = px(y+bh)-px(y);
       if (ww && hh) ok = draw::box(w.screen, ox+px(x), oy+px(y), ww, hh, color, LV_OPA_COVER, px(3)) && ok;
     };
-    const auto label = [&](int x, int y, int lw, const char* text, uint32_t color,
-                           const lv_font_t* font, lv_text_align_t align) {
+    const auto label_at_pixels = [&](int x_px, int y, int width_px, const char* text, uint32_t color,
+                                      const lv_font_t* font, lv_text_align_t align) {
       if (!text || !text[0]) return;
-      lv_obj_t* node = draw::label(w.screen, text, font, color, ox+px(x),
-          oy+px(y)-lv_font_get_line_height(font)/2, px(lw));
+      lv_obj_t* node = draw::label(w.screen, text, font, color, ox+x_px,
+          oy+px(y)-lv_font_get_line_height(font)/2, width_px);
       if (node) lv_obj_set_style_text_align(node, align, 0);
       else ok = false;
+    };
+    const auto label = [&](int x, int y, int lw, const char* text, uint32_t color,
+                           const lv_font_t* font, lv_text_align_t align) {
+      label_at_pixels(px(x), y, px(lw), text, color, font, align);
     };
     const auto left = [&](int x, int y, int lw, const char* text, uint32_t color) {
       label(x, y, lw, text, color, w.fonts.line, LV_TEXT_ALIGN_LEFT);
@@ -616,10 +620,23 @@ class Preview {
       const bool swatch = id >= Accent && id < RestoreAccent;
       if (swatch) box(432, y - 7, 16, 14, theme::choice(id - Accent).rgb);
       const int text_x = swatch ? 462 : 430;
-      left(text_x, y, (item.value ? 969 : 1202) - text_x, item.text,
-           p.disabled_[i] ? muted : white);
+      int text_w = px((item.value ? 969 : 1202) - text_x);
+      int value_x = px(975), value_w = px(227);
+      if (item.value) {
+        // A long status may borrow unused label space, without shifting the
+        // right edge, squeezing the row's gutter or shortening a fitting label.
+        const int missing = draw::text_width(item.value, w.fonts.line) - value_w;
+        if (missing > 0) {
+          const int spare = text_w - draw::text_width(item.text, w.fonts.line);
+          const int borrowed = spare > 0 ? (spare < missing ? spare : missing) : 0;
+          text_w -= borrowed; value_x -= borrowed; value_w += borrowed;
+        }
+      }
+      label_at_pixels(px(text_x), y, text_w, item.text, p.disabled_[i] ? muted : white,
+                      w.fonts.line, LV_TEXT_ALIGN_LEFT);
       const bool selected = swatch && theme::choice(id - Accent).rgb == accent;
-      label(975, y, 227, item.value, selected ? accent : muted, w.fonts.line, LV_TEXT_ALIGN_RIGHT);
+      label_at_pixels(value_x, y, value_w, item.value, selected ? accent : muted,
+                      w.fonts.line, LV_TEXT_ALIGN_RIGHT);
       y += row_height;
     }
     box(0, 433, 1280, 2, stroke);

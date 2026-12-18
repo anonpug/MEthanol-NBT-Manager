@@ -13,7 +13,7 @@ MEthanol's target is BMW NBT Evo iDrive 6 through NBT Manager. The locked ARM bu
 
 ## ARM development module size
 
-Against the clean `961d1231` baseline, the locked ARM module went from **2,050,288 to 1,936,736 bytes** (5.5% smaller). The build uses size optimization for the app and omits nonloaded DWARF debug sections by default. The same pinned SDK, ABI note, verification symbols, unwind data, and fonts are retained. A separate diagnostic build can keep DWARF. This is not the size of a finished install package.
+Against the clean `961d1231` baseline, the locked ARM module went from **2,050,288 to 1,937,100 bytes** (5.5% smaller). The build uses size optimization for the app and omits nonloaded DWARF debug sections by default. The same pinned SDK, ABI note, verification symbols, unwind data, and fonts are retained. A separate diagnostic build can keep DWARF. This is not the size of a finished install package.
 
 ## Off-car rendering measurements
 
@@ -37,6 +37,12 @@ Use the documented [NBT Manager developer route](https://nbtfoundry.github.io/de
 2. For a parked test release, verify the installed Manager/runner combination, signing identity, and recovery route. Do not assume coexistence with existing M Apps from a format check.
 3. Verify a supported provider independently establishes Park and exact zero speed with known units, freshness, and loss-of-context behavior. Confirm that stale or missing readings, camera or parking aids, and focus loss leave all recipe edits locked.
 4. Verify opening, showing, changing the cosmetic accent, closing, and recovery on the actual display. Use manual fuel inputs first. Do not treat a reported fuel level as measured tank capacity.
+
+## Additional stability fixes
+
+Invalid readings cannot become valid by replaying the same producer timestamp. Chart recording no longer copies the history window for each sample and retained samples stay in order. The blend solver also accepts a representable minimum fill that was previously rejected by an overly strict numerical boundary. Builds reject floating-point options that would discard invalid-data checks.
+
+The blend suite, including 16,000 seeded cases and subnormal edge cases, also ran against the pinned ARM compiler's math object under Cortex-A9 user-mode emulation. This is a math check, not an iDrive or QNX simulation. Full-width source labels were checked on actual SDK frames; long labels can use spare space without moving the right-aligned values that already fit.
 
 ## Verification gates for an off-car candidate
 
