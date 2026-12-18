@@ -1,0 +1,139 @@
+# SPDX-License-Identifier: MPL-2.0
+"""Test the locked package contract without an SDK, signer, network or car."""
+from pathlib import Path
+import re
+import struct
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from check_package import check_declaration, check_payload, declaration, read_declaration  # noqa: E402
+
+DECLARATION = (ROOT / "release/package.args").read_text(encoding="utf-8")
+
+
+def elf(*, elf_type=3, machine=40, flags=0x05000200, offset=0x100, abi=(1, 1, 1), duplicate=False):
+    """Only the prefix scanned by Manager, not a loadable test executable."""
+    note = struct.pack("<III4sIII", 4, 12, 1, b"NBT\0", *abi)
+    if duplicate:
+        note *= 2
+    header = struct.pack("<16sHHIIIIIHHHHHH", b"\x7fELF\x01\x01\x01", elf_type, machine,
+                         1, 0, 52, 0, flags, 52, 32, 1, 0, 0, 0)
+    segment = struct.pack("<8I", 4, offset, 0, 0, len(note), len(note), 4, 4)
+    return (header + segment).ljust(offset, b"\x00") + note
+
+
+class DeclarationTest(unittest.TestCase):
+    def test_repository_declaration(self):
+        check_declaration(DECLARATION)
+        check_declaration(DECLARATION + "\n# Info: Café\n--text=\n--property\nLicense|MPL-2.0\n")
+
+    def test_release_accent_options_match_target_palette(self):
+        theme = (ROOT / "src/theme.hpp").read_text(encoding="utf-8")
+        palette = re.search(r"static const Accent palette\[\] = \{(.*?)\};", theme, re.S)
+        self.assertIsNotNone(palette)
+        choices = re.findall(r'\{\s*"([a-z0-9_-]+)",\s*"[^"]+",\s*(DefaultAccent|0x[0-9a-f]+)\s*\}',
+                             palette[1])
+        self.assertTrue(choices)
+        self.assertEqual(choices[0], ("orange", "DefaultAccent"))
+        accent, = (setting.split("|") for setting in declaration(DECLARATION)["setting"]
+                   if setting.startswith("accent|"))
+        self.assertEqual(accent[2], choices[0][0])
+        self.assertEqual(accent[3].split(","), [name for name, _ in choices])
+
+    def test_bridge_must_not_request_new_permissions(self):
+        for change in (
+            ("show,controller,runner", "show,controller"),
+            ("show,controller,runner", "show,runner"),
+            ("show,controller,runner", "show,controller,runner,car-data"),
+            ("show,controller,runner", "show,controller,show,runner"),
+            ("status,live-settings", "status,live-settings,diag"),
+            ("status,live-settings", "status,live-settings,runner"),
+            ("status,live-settings", "status"),
+            ("\n1.7\n", "\n1.6\n"),
+            ("\n1.7\n", "\n1.10\n"),  # upstream touch template is a different bridge
+            ("\nnbt_6.5_armv7\n", "\nqnx6.5-armv7le\n"),
+        ):
+            old, new = change
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                check_declaration(DECLARATION.replace(old, new))
+
+    def test_release_options_must_be_explicit_and_safe(self):
+        for trailer in ("--key\nsecret.pem\n", "--bridge-cds\nexample.field\n",
+                        "--bridge-net=tcp:1234\n", "--name\nUnknown content\n",
+                        "--bridge=1.7\n", "--compress\nnone\n", "@other.args\n",
+                        "--set\nabc\n", "--text\n--app\n"):
+            with self.subTest(trailer=trailer), self.assertRaises(ValueError):
+                check_declaration(DECLARATION + trailer)
+
+    def test_bad_settings_are_rejected(self):
+        orange = "accent|Accent color|orange|orange,blue,green,lavender,rose"
+        for setting in (
+            "accent|Accent color|blue|orange,blue,green,lavender,rose",
+            "accent|Accent color|orange|blue,green,lavender,rose",
+            "accent|Accent color|orange|orange,blue,blue,lavender,rose",
+            "accent|Accent color|orange|orange,blue,green,lavender,purple",
+            "accent|Accent color|orange|orange,blue,green,lavender,rose,gray,yellow",
+            "accent| Accent color|orange|orange,blue,green,lavender,rose",
+        ):
+            with self.subTest(setting=setting), self.assertRaisesRegex(ValueError, "setting"):
+                check_declaration(DECLARATION.replace(orange, setting))
+        with self.assertRaisesRegex(ValueError, "setting"):
+            check_declaration(DECLARATION + f"--setting\n{orange}\n")
+        with self.assertRaisesRegex(ValueError, "setting"):
+            check_declaration(DECLARATION.replace(f"--setting\n{orange}\n", ""))
+
+    def test_display_limits_and_combined_wire_budget(self):
+        for trailer, message in (
+            ("--property\nOne|a|b\n", "property"),
+            ("--text=" + "x" * 121 + "\n", "text lines"),
+            ("--text=non-ASCII: é\n", "text lines"),
+            (("--text=" + "x" * 120 + "\n") * 16, "2048-byte manifest"),
+        ):
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                check_declaration(DECLARATION + trailer)
+
+    def test_declaration_file_limits(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "package.args"
+            path.write_bytes(b"#" * 8193)
+            with self.assertRaisesRegex(ValueError, "8 KiB"):
+                read_declaration(path)
+
+
+class PayloadTest(unittest.TestCase):
+    def payload(self, data):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "methanol.so"
+            path.write_bytes(data)
+            check_payload(path)
+
+    def test_accept_arm_module_abi_1_1(self):
+        self.payload(elf())
+        self.payload(elf(offset=65536 - 28))  # final byte of Manager's read window
+
+    def test_module_must_fit_the_manager_limit(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "oversize.so"
+            with path.open("wb") as f:
+                f.write(elf())
+                f.seek(64 * 1024 * 1024)
+                f.write(b"\x00")
+            with self.assertRaisesRegex(ValueError, "64 MiB"):
+                check_payload(path)
+
+    def test_reject_wrong_payload_or_note(self):
+        for data in (
+            b"", b"x" * 128, elf(elf_type=2), elf(machine=62), elf(flags=0x05000400),
+            elf(abi=(1, 1, 2)), elf(abi=(1, 2, 1)), elf(abi=(2, 1, 1)),
+            elf(duplicate=True), elf()[:-1], elf(offset=65536 - 27),
+            elf().replace(b"NBT\0", b"GNU\0"), elf()[:52],
+        ):
+            with self.subTest(size=len(data), tail=data[-12:].hex()), self.assertRaises(ValueError):
+                self.payload(data)
+
+
+if __name__ == "__main__":
+    unittest.main()
