@@ -18,19 +18,23 @@ test_c = $(CPPFLAGS) -O2 $(C_WARN) $(CFLAGS) -UNDEBUG -Isrc
 test_cxx = $(CPPFLAGS) -O2 $(CXX_WARN) $(CXXFLAGS) -UNDEBUG -Isrc
 test_link = $(LDFLAGS) $(LDLIBS) -lm
 test_objs := $(BUILD_DIR)/mix-test.o $(BUILD_DIR)/state-test.o
-test_bins := $(addprefix $(BUILD_DIR)/,test-planner test-workspace test-math-regressions test-state-regressions)
+test_bins := $(addprefix $(BUILD_DIR)/,test-planner test-workspace test-math-regressions test-state-regressions test-target-context)
 test_stamp := $(BUILD_DIR)/.test-config
 dep = -MMD -MP -MF "$@.d" -MT "$@"
 
-.PHONY: test clean host module test-ui check-lifecycle prepare-build FORCE
+.PHONY: test clean host module test-ui test-package check-package check-lifecycle prepare-build FORCE
 prepare-build:
 	@$(check) prepare $(call q,$(BUILD_DIR))
 
 FORCE:
 
-test: $(test_bins)
+test: $(test_bins) test-package
 	@set -e; for suite in $(test_bins); do "$$suite"; done
 	@echo "All MEthanol portable test suites passed"
+
+# The declaration and ABI reader tests need neither an SDK nor a compiler.
+test-package:
+	$(PYTHON) -B -m unittest discover -s tests -p test_package_contract.py
 
 $(test_stamp): FORCE | prepare-build
 	@$(check) stamp "$@" --tool $(call q,$(CC)) --tool $(call q,$(CXX)) \
@@ -48,6 +52,9 @@ $(BUILD_DIR)/test-math-regressions: tests/test_math_regressions.c $(BUILD_DIR)/m
 $(BUILD_DIR)/test-state-regressions: tests/test_state_regressions.c $(test_objs) $(test_stamp)
 	$(CC) $(test_c) $(dep) $< $(test_objs) $(test_link) -o $@
 
+$(BUILD_DIR)/test-target-context: tests/test_target_context.cpp $(test_stamp)
+	$(CXX) $(test_cxx) $(dep) $< $(test_link) -o $@
+
 $(BUILD_DIR)/mix-test.o: src/core/methanol_mix.c $(test_stamp)
 	$(CC) $(test_c) $(dep) -c $< -o $@
 
@@ -56,7 +63,7 @@ $(BUILD_DIR)/state-test.o: src/core/methanol_state.c $(test_stamp)
 
 # Validate before including any SDK makefile. The portable tests above do
 # not read an SDK, require a network connection or call a vehicle.
-mod_goals := $(filter module $(addprefix $(BUILD_DIR)/,methanol.so methanol.so.map main-mod.o mix-mod.o),$(MAKECMDGOALS))
+mod_goals := $(filter module check-package $(addprefix $(BUILD_DIR)/,methanol.so methanol.so.map main-mod.o mix-mod.o),$(MAKECMDGOALS))
 host_goals := $(filter host test-ui check-lifecycle $(addprefix $(BUILD_DIR)/,methanol-host main-host.o test-ui lifecycle-fixture),$(MAKECMDGOALS))
 ifneq ($(strip $(mod_goals) $(host_goals)),)
 NBT_TOOLCHAIN ?= $(abspath $(NBT_SDK_DIR))/toolchain/nbt-toolchain-1.3.0
@@ -139,7 +146,16 @@ endif
 module_objs := $(BUILD_DIR)/main-mod.o $(BUILD_DIR)/mix-mod.o
 module_stamp := $(BUILD_DIR)/.module-config
 module_image := $(BUILD_DIR)/methanol.so
+module_license := MPL-2.0 AND MIT
 module: $(module_image) $(module_image).map
+
+# Even when make module is up to date, verify its actual ELF and link map.
+# This does not use Manager's signing tool or produce an installable package.
+check-package: module test-package
+	$(PYTHON) -B "$(NBT_SDK_ROOT)/tools/check_module.py" --readelf "$(NBT_MOD_READELF)" \
+		--objdump "$(NBT_TOOLCHAIN)/bin/llvm-objdump" --map "$(module_image).map" \
+		--app-license "$(module_license)" "$(module_image)"
+	$(PYTHON) -B tools/check_package.py "$(module_image)"
 
 $(module_stamp): FORCE | prepare-build
 	@$(check) stamp "$@" --value=$(call q,$(sdk_key)) \
@@ -152,7 +168,7 @@ $(BUILD_DIR)/mix-mod.o: src/core/methanol_mix.c $(module_stamp) | nbt-sdk-mod
 	$(NBT_MOD_CC) $(module_c) $(dep) -c $< -o $@
 # The SDK checker needs both files. If either one is lost, relink the pair.
 $(module_image) $(module_image).map &: $(module_objs) $(NBT_SDK_MOD_DEPS) $(module_stamp)
-	$(call nbt_module_link,$(module_image),$(module_objs),MPL-2.0 AND MIT)
+	$(call nbt_module_link,$(module_image),$(module_objs),$(module_license))
 endif
 endif
 
