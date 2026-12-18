@@ -41,3 +41,16 @@ Automatic tank size, live trends and post-fill verification remain separate task
 - Keep the previous owner-signed app package. Manager's update health check tests launch health, not physical controller behavior. Do not interpret app update recovery as a full head-unit recovery guarantee.
 
 The [preference storage adapter](preference-storage.md) is a separately tested source-only candidate. It is not in the signed update, retains no live edit authority, and has not been exercised on the head unit.
+
+## Parked transport check: confirmed on 2026-12-18
+
+On the same head unit and Manager 0.42.0, the separate owner-signed [Parked Check](../probes/parked/README.md) ran successfully. The owner shared the coarse output, not the raw data:
+
+| Scoped property | Parsed observation | Manager sequence |
+| --- | --- | --- |
+| `driving.gear` | Numeric token, unmapped | Advanced |
+| `driving.speedActual` | Zero token | Advanced |
+
+This is positive evidence for field delivery and accepted value shapes on the tested setup; it is not an authoritative Park or standstill reading. As noted in [the stationary bridge evidence](STATIONARY-BRIDGE.md), Manager can advance the sequence after repeating a cached value. Neither upstream measurement time nor the gear value or mapping was captured. No deliberate gear change or moving-car test was requested. Leave the editor locked. The next engineering work is to establish a documented, fresh stationary-context source, not to repeat this transport check.
+
+Probe source `f9fe25c8c1f6358f8bf5122d1dfa25eabf366665`; module SHA-256 `d4c75a2c007121c366a29852a3d9f6da20dd704ada2b5f7e3523604fbd7cc521`; signed probe SHA-256 `13aeb8e5aa32dc0bd1e3354101d241c6e5198a9687a07db0b031f3938c0c90af`.
