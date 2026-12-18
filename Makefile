@@ -33,8 +33,8 @@ test: $(test_bins) test-package
 	@echo "All MEthanol portable test suites passed"
 
 # The declaration and ABI reader tests need neither an SDK nor a compiler.
-test-package:
-	$(PYTHON) -B -m unittest discover -s tests -p test_package_contract.py
+test-package: tests/test_package_contract.py tools/check_package.py release/package.args src/theme.hpp
+	$(PYTHON) -B $<
 
 $(test_stamp): FORCE | prepare-build
 	@$(check) stamp "$@" --tool $(call q,$(CC)) --tool $(call q,$(CXX)) \
@@ -151,7 +151,7 @@ module: $(module_image) $(module_image).map
 
 # Even when make module is up to date, verify its actual ELF and link map.
 # This does not use Manager's signing tool or produce an installable package.
-check-package: module test-package
+check-package: test-package module
 	$(PYTHON) -B "$(NBT_SDK_ROOT)/tools/check_module.py" --readelf "$(NBT_MOD_READELF)" \
 		--objdump "$(NBT_TOOLCHAIN)/bin/llvm-objdump" --map "$(module_image).map" \
 		--app-license "$(module_license)" "$(module_image)"
