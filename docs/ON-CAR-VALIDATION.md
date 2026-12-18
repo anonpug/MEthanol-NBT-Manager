@@ -21,3 +21,11 @@
 [Manager 0.42.0's bridge](https://github.com/NBTFoundry/manager/blob/v0.42.0/docs/app-bridge.md) documents scoped, read-only car-data access. A subscribed latest value and its bridge sequence do not by themselves prove the producer time or continuous validity of the sensor value. A named gear field is not evidence of its raw Park encoding on this firmware. An internal diagnostic or phone guard is not an app entitlement. Do not use an internal guard, inferred raw code, or a poll timestamp to feed the editor gate.
 
 Automatic tank size, live trends and post-fill verification remain separate tasks. See [capacity evidence](CAPACITY.md).
+
+## Negative acceptance cases
+
+- Check no foreground, a single proof, replay/future timestamps, clock failure, expired age/skew, provider restarts, tiny nonzero speed and disconnected controller. Assert no apply, no actionable quantities, no revived authorization.
+- Open a draft, begin verification or finish a calculation, then revoke focus or stationary evidence. Clear the entire active session even if revoke and reacquire arrive in the same event batch. Reject the old input queue before translating operator actions. Require controls to be released, a newly rendered page and a new press against that page.
+- A fresh file cannot silently approve the core defaults for fuel composition. Require the driver to explicitly select or enter both composition values, see them before approval and reapprove whenever a relevant value changes. A restored PLANNED/MATCHED record may not resume verification or serve as a recipe.
+- Interrupt preference writes. Missing/invalid records must leave the app locked and avoid partially restored settings. Keep update health checks data-read-only and free of vehicle subscriptions, queued user actions and persistence.
+- On a parked car, exercise launch, short BACK, held BACK, controller release/reopen, native MENU and any available camera button that works in Park. Do not shift or drive for tests. See [the exact-version bridge evidence and gaps](STATIONARY-BRIDGE.md).
