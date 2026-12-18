@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MPL-2.0
+# Unsigned description for Manager's tools/package.py (one argument per line).
+# This locked development module is not an installable release.
+--app
+methanol
+--compat
+nbt_6.5_armv7
+--bridge
+1.7
+--bridge-uses
+show,controller,runner
+--bridge-optional
+status,live-settings
+--setting
+accent|Accent color|orange|orange,blue,green,lavender,rose
+--setting
+debug_log|Debug log|off|off,on
+--text
+MEthanol development dashboard. Fuel inputs and planner controls are locked.

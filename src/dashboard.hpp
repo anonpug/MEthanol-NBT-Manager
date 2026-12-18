@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #ifndef METHANOL_DASHBOARD_HPP
 #define METHANOL_DASHBOARD_HPP
-#include <math.h>
+#include "theme.hpp"
 #include "nbt/ui/draw.hpp"
 #include "nbt/ui/renderer.hpp"
 
@@ -27,9 +27,79 @@ struct Dashboard {
   Dashboard(const char* e, const char* r, const char* t, const char* c, const char* f,
             const char* g, const char* total_text, int marks, int picked, bool closed)
       : ethanol(e), remaining(r), target(t), capacity(c), flex(f), gas(g), total(total_text),
-        ticks(marks), selected(picked), locked(closed), accent(0xffae63), focus(-1), planned(NULL),
+        ticks(marks), selected(picked), locked(closed), accent(theme::DefaultAccent), focus(-1), planned(NULL),
         plan_locked(false), info(NULL), flex_label("FLEX FUEL"), gas_label("GASOLINE") {}
 };
+
+namespace dash_art {
+static const uint32_t border = 0x3f484f, cyan = 0x74cdef;
+struct Bounds { int x, y, w, h; };
+constexpr Bounds logo = {36, 14, 56, 24}, gauge = {120, 96, 216, 184};
+
+inline double scale_for(int32_t w, int32_t h) {
+  const double sx = w / 1280.0, sy = h / 480.0;
+  return sx < sy ? sx : sy;
+}
+
+// Two bounded paint objects replace the 36 logo slices and 126 gauge dots.
+// Use LVGL's native (anti-aliased) fill, not a bitmap or a second framebuffer.
+// Both fills respect the renderer's clips and keep their original stacking order.
+inline void paint(lv_event_t* e) {
+  lv_obj_t* obj = lv_event_get_current_target_obj(e);
+  lv_layer_t* layer = lv_event_get_layer(e);
+  const uint8_t* ticks = static_cast<const uint8_t*>(lv_event_get_user_data(e));  // null = logo
+  lv_display_t* display = lv_obj_get_display(obj);
+  const double scale = scale_for(lv_display_get_horizontal_resolution(display),
+                                 lv_display_get_vertical_resolution(display));
+  const auto px = [scale](double v) { return int32_t(v * scale + 0.5); };
+  lv_area_t area;
+  lv_obj_get_coords(obj, &area);
+  const Bounds& b = ticks ? gauge : logo;
+  const int32_t ox = area.x1 - px(b.x), oy = area.y1 - px(b.y);
+  lv_draw_fill_dsc_t fill;
+  lv_draw_fill_dsc_init(&fill);
+  fill.base.obj = obj;
+  const auto draw = [&](double x, double y, int w, int h) {
+    lv_area_t a = {ox + px(x), oy + px(y), ox + px(x + w) - 1, oy + px(y + h) - 1};
+    if (a.x2 >= a.x1 && a.y2 >= a.y1) lv_draw_fill(layer, &fill, &a);
+  };
+  if (!ticks) {
+    static const uint32_t stripes[] = {0x63b8ed, 0x18539a, 0xed3638};
+    for (int i = 0; i < 3; ++i) {
+      fill.color = lv_color_hex(stripes[i]);
+      for (int row = 0; row < 24; row += 2) draw(49 + 15 * i - row / 2, 14 + row, 11, 2);
+    }
+    return;
+  }
+  // Start at 135 degrees. Rotate once per mark by 270/41 degrees instead of
+  // evaluating two transcendental functions per mark on each dashboard redraw.
+  const double dc = 0.993402089759675, ds = 0.11468342539840043;
+  double c = -0.7071067811865476, s = 0.7071067811865476;
+  fill.radius = px(1);
+  for (int i = 0; i < 42; ++i) {
+    fill.color = lv_color_hex(i < *ticks ? cyan : border);
+    for (int r = 89; r <= 101; r += 6) draw(225.0 + r * c, 200.0 + r * s, 5, 5);
+    const double next_c = c * dc - s * ds;
+    s = s * dc + c * ds;
+    c = next_c;
+  }
+}
+
+inline bool add(lv_obj_t* screen, int x, int y, int w, int h, int marks) {
+  if (w < 1 || h < 1) return true;  // Scaled to nothing.
+  lv_obj_t* obj = nbt::ui::draw::box(screen, x, y, w, h, 0, LV_OPA_TRANSP, 0);
+  if (!obj) return false;
+  lv_obj_set_clickable(obj, false);
+  lv_obj_set_scrollable(obj, false);
+  // LVGL retains draw callbacks between refreshes. A stable, read-only count
+  // avoids borrowing Dashboard (which may be temporary) or allocating per draw.
+  static uint8_t counts[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
+      14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
+      31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42};
+  return lv_obj_add_event_cb(obj, paint, LV_EVENT_DRAW_MAIN,
+                             marks < 0 ? NULL : &counts[marks > 42 ? 42 : marks]) != NULL;
+}
+}  // namespace dash_art
 
 inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
   using namespace nbt::ui;
@@ -41,13 +111,12 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
   const int32_t width = lv_display_get_horizontal_resolution(display);
   const int32_t height = lv_display_get_vertical_resolution(display);
   if (width <= 0 || height <= 0) return -1;
-  const double scale_x = width / 1280.0, scale_y = height / 480.0;
-  const double scale = scale_x < scale_y ? scale_x : scale_y;
+  const double scale = dash_art::scale_for(width, height);
   const int32_t offset_x = (width - int32_t(1280 * scale)) / 2;
   const int32_t offset_y = (height - int32_t(480 * scale)) / 2;
-  const uint32_t bg = 0x0d1013, panel = 0x1a1f23, border = 0x3f484f, white = 0xeff3f7,
-                 muted = 0xa6b0b9, cyan = 0x74cdef, orange = 0xffa84c;
-  const uint32_t selection = d.accent == 0xffae63 ? orange : d.accent;
+  const uint32_t bg = 0x0d1013, panel = 0x1a1f23, border = dash_art::border, white = 0xeff3f7,
+                 muted = 0xa6b0b9, cyan = dash_art::cyan, orange = 0xffa84c;
+  const uint32_t selection = d.accent == theme::DefaultAccent ? orange : d.accent;
   bool ok = true;
   const auto px = [&](double value) -> int32_t { return int32_t(value * scale + 0.5); };
   const auto rect = [&](double x, double y, double w, double h, uint32_t color, int radius) {
@@ -74,23 +143,21 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
   outlined(435, 56, 395, 304, panel, border, 2);
   outlined(845, 56, 399, 304, panel, border, 2);
   outlined(475, 115, 315, 154, 0x22282c, border, 2);
-  static const uint32_t stripes[] = {0x63b8ed, 0x18539a, 0xed3638};
-  for (int i = 0; i < 3; ++i)
-    for (int row = 0; row < 24; row += 2)
-      rect(49 + 15 * i - row / 2, 14 + row, 11, 2, stripes[i], 0);
+  const auto art = [&](const dash_art::Bounds& b, int marks) {
+    ok = dash_art::add(where.screen, offset_x + px(b.x), offset_y + px(b.y),
+                       px(b.x + b.w) - px(b.x), px(b.y + b.h) - px(b.y), marks) && ok;
+  };
+  art(dash_art::logo, -1);
   text(100, 27, 440, "MEthanol", where.fonts.item, white, LV_TEXT_ALIGN_LEFT);
   if (d.info) text(530, 27, 714, d.info, where.fonts.line, muted, LV_TEXT_ALIGN_RIGHT);
-  rect(36, 51, 1208, 2, border, 0);
+  // Always show the selected accent, even when the car dashboard is locked.
+  // Measurement and locked-status colors retain their separate meanings.
+  rect(36, 51, 128, 2, d.accent, 0);
+  rect(164, 51, 1080, 2, border, 0);
   text(36, 82, 384, "CURRENT ETHANOL", where.fonts.line, muted, LV_TEXT_ALIGN_CENTER);
   text(435, 82, 395, d.planned ? "REQUESTED BLEND" : "TARGET BLEND", where.fonts.line, muted, LV_TEXT_ALIGN_CENTER);
   text(845, 82, 399, "ADD FUEL", where.fonts.line, muted, LV_TEXT_ALIGN_CENTER);
-  for (int i = 0; i < 42; ++i) {
-    const double a = (135.0 + i * 270.0 / 41.0) * 3.141592653589793 / 180.0;
-    const double c = cos(a), s = sin(a);
-    // A radial tick is three adjoining, scaled dots; keeps the native 42 marks.
-    for (int r = 89; r <= 101; r += 6)
-      rect(225.0 + r * c, 200.0 + r * s, 5, 5, i < d.ticks ? cyan : border, 1);
-  }
+  art(dash_art::gauge, d.ticks < 0 ? 0 : d.ticks);
   text(86, 202, 284, d.ethanol, where.fonts.title, white, LV_TEXT_ALIGN_CENTER);
   text(36, 293, 384, "EST. FUEL REMAINING", where.fonts.line, muted, LV_TEXT_ALIGN_CENTER);
   text(36, 327, 384, d.remaining, where.fonts.item, white, LV_TEXT_ALIGN_CENTER);

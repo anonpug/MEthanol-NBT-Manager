@@ -1,6 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 #ifndef METHANOL_MIX_H
 #define METHANOL_MIX_H
+/* Validation relies on ordered NaN comparisons and representable small
+ * volumes. A release environment must not silently discard these checks. */
+#if defined(__FAST_MATH__) || (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
+#error "MEthanol planner requires IEEE floating-point semantics; disable fast-math"
+#endif
 #ifdef __cplusplus
 extern "C" {
 #endif

@@ -22,6 +22,9 @@ class Preview {
               review_liters_(0), review_capacity_(0), review_opened_(0),
               history_(0), focus_(0), restore_action_(None), preset_focus_(0), notice_(NULL),
               rows_used_(0), categories_(true), view_{draw_settings, NULL, this, 1}, messages_count_(0) {}
+  // The SDK custom view and chart refer to member storage.
+  Preview(const Preview&) = delete;
+  Preview& operator=(const Preview&) = delete;
   Preview() : Preview(Workspace(), 1000) {
     // Deliberately isolated compile-time desktop fixture, not a trusted vehicle state.
     me_context(&model_.state, 1, 1, 1, 0, now_);
@@ -38,7 +41,8 @@ class Preview {
   void open(Screen screen = Menu) {
     if (screen != Menu) screen_ = screen;
     capacity_review_ = adjust_ = restore_action_ = None; shown_estimate_ = 0;
-    notice_ = NULL; focus_ = 0; categories_ = screen == Menu;
+    notice_ = NULL; categories_ = screen == Menu;
+    focus_ = categories_ ? 0 : entry_focus();
   }
   Screen screen() const { return screen_; }
   // Host QA clock only; advancing time never creates observations.
@@ -57,12 +61,13 @@ class Preview {
     using namespace nbt::ui;
     if (capacity_review_ != None && key == kNavLeft) { leave_capacity_review(); return true; }
     if (capacity_review_ != None && (key == kNavOption || key == kNavQuit)) leave_capacity_review();
-    if (key == kNavLeft && !categories_) { categories_ = true; return true; }
+    if (key == kNavLeft && !categories_) return up();
     if (!categories_) return false;
-    if (key == kNavRight || key == kNavSelect) { categories_ = false; focus_ = 0; return true; }
+    if (key == kNavRight || key == kNavSelect) { categories_ = false; focus_ = entry_focus(); return true; }
     if (key == kNavNext || key == kNavDown || key == kNavPrev || key == kNavUp) {
-      const int increment = key == kNavNext || key == kNavDown ? 1 : 8;
-      screen_ = static_cast<Screen>(Plan + (int(screen_) - Plan + increment) % 9);
+      constexpr int sections = Appearance - Plan + 1;
+      const int increment = key == kNavNext || key == kNavDown ? 1 : sections - 1;
+      screen_ = static_cast<Screen>(Plan + (int(screen_) - Plan + increment) % sections);
       focus_ = 0; notice_ = NULL;
       return true;
     }
@@ -72,8 +77,6 @@ class Preview {
   void render(nbt::ui::Page& page) {
     rows_.clear(); rows_used_ = 0;
     const me_prefs& p = model_.prefs();
-    const me_view v = model_.view(now_);
-    const me_view current = me_get_readings(&model_.state, now_);
     page.title = "";
     page.backdrop = nbt::ui::kBackdropDim;
     page.line_count = 0;
@@ -81,7 +84,8 @@ class Preview {
     if (notice_) page.add_line(notice_);
     switch (screen_) {
       case Menu: break;
-      case Plan:
+      case Plan: {
+        const me_view v = model_.view(now_);
         row("Full tank", Full, model_.mode() == Workspace::Mode::Full ? "Selected" : "");
         row("Partial fill", Partial, model_.mode() == Workspace::Mode::Partial ? "Selected" : "");
         row("Minimum fill", Minimum, model_.mode() == Workspace::Mode::Minimum ? "Selected" : "");
@@ -104,6 +108,7 @@ class Preview {
           page.add_line(summary_);
         }
         break;
+      }
       case Sources:
         row("Ethanol source", EthanolSource, p.ethanol_manual ? "Manual" : "Simulated live");
         row("Fuel level source", LevelSource, p.level_manual ? "Manual" : "Simulated live");
@@ -118,11 +123,12 @@ class Preview {
         metric("Flex fuel ethanol", Flex, p.flex, false);
         slots(p, true);
         break;
-      case Vehicle: vehicle_rows(page, current); break;
+      case Vehicle: vehicle_rows(page, me_get_readings(&model_.state, now_)); break;
       case Targets:
         slots(p, false);
         break;
       case Verify: {
+        const me_view current = me_get_readings(&model_.state, now_);
         const me_fill_record* record = p.history_count ? &p.history[0] : NULL;
         const bool verified = record && record->status == ME_FILL_VERIFIED;
         const bool measuring = model_.state.verifying != 0;
@@ -163,20 +169,28 @@ class Preview {
         row("Previous fill", Previous);
         row("Next fill", Next);
         break;
-      case Live:
+      case Live: {
+        const me_view current = me_get_readings(&model_.state, now_);
+        visible_trend_ = !p.ethanol_manual && current.has_ethanol ? model_.state.trend_count : 0;
         row("Current reading", None, current.has_ethanol ? percent(current.ethanol, scratch_) : "--");
         row("Ethanol source", None, p.ethanol_manual ? "Manual" : "Simulated live");
         row("Sensor stabilization", None, p.ethanol_manual ? "Manual source" :
             me_stable(&model_.state, now_) ? "Stable" : "Waiting");
-        for (unsigned i = 0; i < trend_count(); ++i) {
+        for (unsigned i = 0; i < visible_trend_; ++i) {
           snprintf(label_, sizeof(label_), "Sample %u", i + 1);
-          row(label_, None, percent(model_.state.trend[i], scratch_));
+          row(label_, None, percent(me_trend_value(&model_.state, i), scratch_));
         }
         row("New simulated sample", Sample);
         break;
+      }
       case Appearance:
-        for (unsigned i = 0; i < 5; ++i)
-          row(accent_name(i), Accent + i, model_.accent_rgb() == accent(i) ? "Selected" : "");
+        if (!notice_) page.add_line("Press a color to apply it.");
+        for (unsigned i = 0; i < theme::Count; ++i) {
+          const theme::Accent& a = theme::choice(i);
+          const bool selected = a.rgb == model_.accent_rgb();
+          row(a.label, Accent + i, selected ? "Selected" : a.rgb == theme::DefaultAccent ? "Default" : "");
+        }
+        row("Restore BMW Orange", RestoreAccent);
         break;
     }
     for (size_t i = 0; i < page.line_count; ++i) messages_[i] = page.lines[i];
@@ -228,10 +242,13 @@ class Preview {
                               "Unavailable for the selected source or plan";
       return;
     }
-    if (id >= Jump + Plan && id <= Jump + Appearance) { open(static_cast<Screen>(id - Jump)); return; }
-    if (id >= Accent && id < Accent + 5) {
-      // Literal RGB interface lives in the workspace; only local display state is touched.
-      outcome(model_.set_accent_rgb(accent(id - Accent))); return;
+    if (id >= Accent && id <= RestoreAccent) {
+      // Only an explicit press applies an appearance change. Focus never does.
+      const bool reset = id == RestoreAccent;
+      const uint32_t rgb = reset ? theme::DefaultAccent : theme::choice(id - Accent).rgb;
+      if (model_.set_accent_rgb(rgb)) notice_ = reset ? "BMW Orange restored." : "Accent applied.";
+      else notice_ = "Accent not changed.";
+      return;
     }
     if (id >= SaveProfile && id < SaveProfile + 3) { outcome(model_.save_profile(id - SaveProfile)); return; }
     if (id >= LoadProfile && id < LoadProfile + 3) { outcome(model_.load_profile(id - LoadProfile)); return; }
@@ -306,7 +323,7 @@ class Preview {
     if (key == kNavNext || key == kNavRight) { preset_focus_ = (preset_focus_ + 1) % 6; return true; }
     if (key != kNavSelect) return false;
     if (preset_focus_ == 5) {
-      open(Plan); return false;
+      open(Plan); restore_action_ = Target; return false;
     }
     static const int presets[] = {30,40,50,60,85};
     outcome(set_number(Target, presets[preset_focus_]));
@@ -316,7 +333,8 @@ class Preview {
 
   void update_dashboard(Dashboard& d) {
     const me_view v = model_.view(now_);
-    const me_view current = me_get_readings(&model_.state, now_);
+    // Only a locked result carries a snapshot instead of the current readings.
+    const me_view current = v.phase == ME_LOCKED ? me_get_readings(&model_.state, now_) : v;
     const me_prefs& p = model_.prefs();
     if (current.has_ethanol) percent(current.ethanol, dash_[0]); else strcpy(dash_[0], "--");
     if (current.has_level) volume(current.remaining, dash_[1]); else strcpy(dash_[1], "--");
@@ -357,7 +375,7 @@ class Preview {
      Full, Partial, Minimum, Smart, Lock, Reset, Units, CapDown, CapUp, UseCapacity,
      EthanolSource, LevelSource, ConfirmE, ConfirmP, ConfirmT, StartVerify, SaveVerify,
      DiscardVerify, Previous, Next, Sample, FactoryCapacity, ConfirmCapacity, CancelCapacity,
-     FuelSample, Jump = 40, Accent = 60,
+     FuelSample, Accent = 60, RestoreAccent = Accent + theme::Count,
      SaveProfile = 70, LoadProfile = 80, SaveTarget = 90, LoadTarget = 100 };
   Workspace model_;
   Screen screen_;
@@ -383,7 +401,15 @@ class Preview {
   nbt::ui::Custom view_;
   const char* messages_[nbt::ui::kPageLines];
   size_t messages_count_;
+  unsigned visible_trend_ = 0;
+  // LVGL retains its point array while drawing. Never hand it a stack array.
+  lv_point_precise_t trend_points_[ME_TREND_COUNT];
 
+  size_t entry_focus() const {
+    if (screen_ == Appearance) for (unsigned i = 0; i < theme::Count; ++i)
+      if (theme::choice(i).rgb == model_.accent_rgb()) return i;
+    return 0;
+  }
   void leave_capacity_review() {
     restore_action_ = capacity_review_;
     capacity_review_ = None; review_liters_ = shown_estimate_ = 0;
@@ -487,10 +513,11 @@ class Preview {
 
   static int draw_settings(void* context, const nbt::ui::DrawContext& w) {
     using namespace nbt::ui;
-    const Preview& p = *static_cast<const Preview*>(context);
+    Preview& p = *static_cast<Preview*>(context);
     lv_display_t* disp = lv_obj_get_display(w.screen);
     if (!disp) return -1;
     const int width = lv_display_get_horizontal_resolution(disp), height = lv_display_get_vertical_resolution(disp);
+    if (width <= 0 || height <= 0) return -1;
     const double x_scale = width / 1280.0, y_scale = height / 480.0;
     const double scale = x_scale < y_scale ? x_scale : y_scale;
     const int ox = (width - int(1280 * scale)) / 2, oy = (height - int(480 * scale)) / 2;
@@ -515,6 +542,7 @@ class Preview {
     };
     label(36, 30, 580, "MEthanol   |   FUEL SETTINGS", white, w.fonts.item, LV_TEXT_ALIGN_LEFT);
     box(36, 53, 1208, 2, stroke);
+    box(36, 53, 128, 2, accent);
     box(36, 64, 350, 366, stroke); box(38, 66, 346, 362, panel);
     box(400, 64, 844, 366, stroke); box(402, 66, 840, 362, panel);
     for (unsigned i = Plan; i <= Appearance; ++i) {
@@ -538,27 +566,30 @@ class Preview {
       constexpr int chart_x = 464, chart_width = 696, chart_top = 140, chart_height = 90;
       box(chart_x, chart_top, chart_width, 96, bg);
       for (int i = 0; i <= 2; ++i) box(chart_x, chart_top + chart_height * i / 2, chart_width, 1, stroke);
-      int last_x = 0, last_y = 0;
-      const unsigned count = p.trend_count();
+      const unsigned count = p.visible_trend_;
       if (!count) label(chart_x, chart_top+45, chart_width, p.model_.prefs().ethanol_manual ?
           "Select the live ethanol source to see its trend" : "Waiting for fresh sensor samples",
           muted, w.fonts.line, LV_TEXT_ALIGN_CENTER);
       for (unsigned i = 0; i < count; ++i) {
-        const int x = chart_x + 8 + int(i) * (chart_width - 20) / 11;
-        const int y_point = chart_top + chart_height - int(p.model_.state.trend[i] * chart_height / 100.0);
-        // The sample numbers are bounded; little joined segments avoid
-        // asking LVGL to retain a pointer to temporary polyline storage.
-        if (i) for (int at = last_x; at < x; at += 4) {
-          const int span = x-last_x;
-          const int from_y = last_y + (y_point-last_y) * (at-last_x) / span;
-          const int to_x = at+4 < x ? at+4 : x;
-          const int to_y = last_y + (y_point-last_y) * (to_x-last_x) / span;
-          box(at, from_y < to_y ? from_y : to_y, to_x-at+1,
-              (to_y >= from_y ? to_y-from_y : from_y-to_y)+2, cyan);
-        }
-        box(x-3, y_point-3, 7, 7, cyan);
-        last_x = x;
-        last_y = y_point;
+        const int x = 8 + int(i) * (chart_width - 20) / (ME_TREND_COUNT - 1);
+        const int py = chart_height - int(me_trend_value(&p.model_.state, i) * chart_height / 100.);
+        p.trend_points_[i].x = px(chart_x + x) - px(chart_x);
+        p.trend_points_[i].y = px(chart_top + py) - px(chart_top);
+        box(chart_x + x - 3, chart_top + py - 3, 7, 7, cyan);
+      }
+      // One SDK-native polyline replaces dozens of little widgets. Never
+      // extend the trace through empty slots or across expired samples.
+      if (count >= 2) {
+        lv_obj_t* line = lv_line_create(w.screen);
+        if (line) {
+          lv_obj_remove_style_all(line);
+          lv_obj_set_pos(line, ox + px(chart_x), oy + px(chart_top));
+          lv_obj_set_size(line, px(chart_width), px(chart_height + 1));
+          lv_obj_set_style_line_color(line, lv_color_hex(cyan), 0);
+          const int line_width = px(2);
+          lv_obj_set_style_line_width(line, line_width ? line_width : 1, 0);
+          lv_line_set_points(line, p.trend_points_, count);
+        } else ok = false;
       }
       y = 257;
     }
@@ -566,6 +597,13 @@ class Preview {
     const size_t visible = y < 415 ? size_t((415 - y) / row_height) + 1 : 1;
     const size_t count = p.rows_.count();
     const size_t first = w.focus >= visible ? w.focus - visible + 1 : 0;
+    if (count > visible) {
+      const int track_y = y - 13, track_h = 415 - track_y;
+      const int thumb_h = int(visible) * track_h / int(count);
+      const int thumb_y = track_y + int(first) * (track_h - thumb_h) / int(count - visible);
+      box(1228, track_y, 3, track_h, stroke);
+      box(1228, thumb_y, 3, thumb_h, muted);
+    }
     for (size_t i = first; i < count && i < first + visible; ++i) {
       Item item = {};
       p.rows_.get(i, item);
@@ -574,22 +612,24 @@ class Preview {
         box(420, y-16, 800, 34, p.adjust_ != None ? accent : cyan);
         box(422, y-14, 796, 30, 0x23292e);
       }
-      left(430, y, 539, item.text, p.disabled_[i] ? muted : white);
-      label(975, y, 227, item.value, muted, w.fonts.line, LV_TEXT_ALIGN_RIGHT);
+      const unsigned id = p.actions_[i];
+      const bool swatch = id >= Accent && id < RestoreAccent;
+      if (swatch) box(432, y - 7, 16, 14, theme::choice(id - Accent).rgb);
+      const int text_x = swatch ? 462 : 430;
+      left(text_x, y, (item.value ? 969 : 1202) - text_x, item.text,
+           p.disabled_[i] ? muted : white);
+      const bool selected = swatch && theme::choice(id - Accent).rgb == accent;
+      label(975, y, 227, item.value, selected ? accent : muted, w.fonts.line, LV_TEXT_ALIGN_RIGHT);
       y += row_height;
     }
     box(0, 433, 1280, 2, stroke);
     left(36, 457, 440, "Desktop preview only", muted);
-    label(480, 457, 764, p.adjust_ != None ? "Turn to change | BACK cancels" :
+    label(480, 457, 764, p.adjust_ != None ? "Turn to change | Press to save | BACK cancels" :
           p.categories_ ? "Turn to browse | Press to open" : "Turn to choose | BACK returns",
           muted, w.fonts.line, LV_TEXT_ALIGN_RIGHT);
     return ok ? 0 : -1;
   }
 
-  unsigned trend_count() const {
-    return !model_.prefs().ethanol_manual && me_get_readings(&model_.state, now_).has_ethanol ?
-        model_.state.trend_count : 0u;
-  }
   char* volume(double liters, char (&out)[32]) const {
     return me_format_volume(liters, model_.prefs().units, out, sizeof(out));
   }
@@ -630,16 +670,9 @@ class Preview {
         static_cast<unsigned>(view.input.target_pct * 1000. + .5) !=
         static_cast<unsigned>(prefs.target * 1000. + .5);
   }
-  static const char* accent_name(unsigned i) {
-    static const char* const names[] = {"BMW Orange", "Blue", "Green", "Lavender", "Rose"};
-    return names[i];
-  }
-  static uint32_t accent(unsigned i) {
-    static const uint32_t rgb[] = {0xffae63, 0x60aaec, 0x9ee0a3, 0xc5b5ff, 0xef7777};
-    return rgb[i];
-  }
   static const char* phase(me_phase state) {
     switch (state) {
+      case ME_NOT_PARKED: return "Parked session unavailable";
       case ME_SET_CAPACITY: return "Set tank capacity first";
       case ME_TANK_CAPACITY_CONFLICT: return "Fuel exceeds set capacity. Check tank size.";
       case ME_CONFIRM_ETHANOL: return "Confirm current ethanol";

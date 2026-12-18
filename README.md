@@ -13,7 +13,7 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 
 ## What it does
 
-The dashboard keeps the original three-panel layout and six presets. **US gallons** are the default; choose **Liters** under **Vehicle and units**. **BMW Orange** is the default accent; change it under **Appearance**. The gauge and signal colors stay distinct from the customizable accent.
+The dashboard keeps the original three-panel layout and six presets. **US gallons** are the default; choose **Liters** under **Vehicle and units**. **BMW Orange** is the default accent. Preview the five accents and restore the default under **Appearance**. The locked ARM module uses NBT Manager’s named **Accent color** setting for the header underline. Rotating through the off-car palette does not apply a color. Neither path changes fuel readings or warning colors. The car-side setting still needs head-unit validation. The gauge and signal colors stay distinct from the customizable accent.
 
 | Feature | Where it stands |
 | --- | --- |
@@ -89,6 +89,19 @@ The dashboard keeps the original three-panel layout and six presets. **US gallon
 ## Tank capacity
 
 Under **Vehicle and units**, you can enter a capacity manually or explicitly select the factory specification for the **U.S. 2017 BMW 340i xDrive Sedan**. Automatic estimates require multiple independently fresh, compatible fuel observations and a separate confirmation. This has not been verified on a head unit. See [what capacity detection needs](docs/CAPACITY.md).
+
+<details>
+<summary>Alternate accent example (off-car)</summary>
+
+<img src="docs/assets/settings/14-appearance-blue.png" alt="MEthanol color swatches with Blue selected, keeping the rotary focus visible" width="960">
+
+<img src="docs/assets/15-dashboard-blue.png" alt="MEthanol preview dashboard with the Blue accent" width="960">
+
+</details>
+
+## Performance and release readiness
+
+See [what changed and how it was tested](docs/OPTIMIZATION.md). Faster rendering, a smaller module and an appearance setting do not unlock the car planner.
 
 ## Compatibility
 

@@ -85,10 +85,17 @@ def sdk_key(args):
         # archive SHA-256. Key the SDK build by the actual installed bytes,
         # including system headers that -MMD intentionally does not track.
         tree = hashlib.sha256()
+        # clang/clang++/clang-17 and several binutils share the same bytes.
+        # Hash each real file once per check, not once per alias. Still key
+        # every relative path and reread the installation on every invocation.
+        hashes = {}
         for path in sorted(tc.rglob("*")):
             if path.is_file():
+                real = path.resolve() if path.is_symlink() else path
+                if real not in hashes:
+                    hashes[real] = file_hash(real)
                 tree.update(str(path.relative_to(tc)).encode() + b"\x00")
-                tree.update(file_hash(path).encode())
+                tree.update(hashes[real].encode())
         inputs.extend([str(tc), tree.hexdigest()])
     print(digest(inputs))
 

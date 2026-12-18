@@ -227,6 +227,95 @@ void verify_sources_and_result() {
     choose(stale, p, "Confirm measured ethanol"); choose(stale, p, "Save verified reading");
     assert(find_row(p, "Saved measured blend") == p.item_count());
 }
+void live_trace_order_and_expiry() {
+    Workspace w = fixture(true, 30);
+    for (unsigned i = 1; i <= 16; ++i) {
+        const uint64_t t = 1000 + i*500;
+        me_samples(&w.state, t, t, {double((i*7) % 101), t, 1}, {34, t, 1});
+    }
+    Preview ui(w, 9000); Dial ctl(ui);
+    ui.open(Preview::Live); ctl.draw();
+    const auto cyan = [&](unsigned x, unsigned y) {
+        const unsigned char* p = &ctl.pixels[y * ctl.frame.stride + x * 4];
+        return p[2] == 0x74 && p[1] == 0xcd && p[0] == 0xef;
+    };
+    int last_x=0, last_y=0;
+    for (unsigned i = 0; i < ME_TREND_COUNT; ++i) {
+        const unsigned pct = ((5+i)*7) % 101;
+        char label[24], expected[12];
+        snprintf(label, sizeof(label), "Sample %u", i+1);
+        snprintf(expected, sizeof(expected), "E%u", pct);
+        assert(ctl.is(label, expected)); // Text and chart agree after the ring wraps.
+        const int x = 472 + int(i)*676/11, y = 230 - int(pct*90/100);
+        assert(cyan(x,y));
+        if (i) {
+            const int mid_x = (last_x+x)/2, mid_y = (last_y+y)/2;
+            bool connected = false;
+            for (int dy=-2; dy<=2; ++dy) connected = connected || cyan(mid_x, mid_y+dy);
+            assert(connected);
+        }
+        last_x=x; last_y=y;
+    }
+    ui.advance_fixture_ms(3000); ctl.draw();
+    assert(ctl.is("Current reading", "--") && find_row(ctl.page, "Sample 1") == ctl.page.item_count());
+    for (unsigned y=140; y<235; ++y) for (unsigned x=465; x<1160; ++x)
+        assert(!cyan(x,y)); // Never leave a line painted across missing/stale readings.
+}
+// Color preferences must be explicit, reversible and independent of fuel data.
+void appearance_through_rotary() {
+    static const char* const names[] = {"BMW Orange", "Blue", "Green", "Lavender", "Rose"};
+    const uint32_t colors[] = {0xffae63,0x60aaec,0x9ee0a3,0xc5b5ff,0xef7777};
+    using namespace methanol;
+    assert(theme::from_id(NULL) == colors[0] && theme::from_id("") == colors[0] &&
+           theme::from_id("not-a-color") == colors[0] && theme::choice(theme::Count).rgb == colors[0]);
+    Workspace w = fixture(false, 30);
+    assert(w.lock(1000) && w.begin_verify(2000));
+    assert(me_manual(&w.state, 1, 33) && me_confirm(&w.state, 1, 0, 0, 2000));
+    Preview ui(w, 2000); Dial ctl(ui);
+    ui.open(); ctl.draw(); // Category focus; nothing has been applied yet.
+    for (int i = 0; i < 9 && ui.screen() != Preview::Appearance; ++i) ctl.key(kNavNext);
+    assert(ui.screen() == Preview::Appearance); ctl.key(kNavSelect);
+    assert(ctl.is(names[0], "Selected") && ctl.page.focus == 0);
+    const auto rgb = [&](unsigned x, unsigned y) -> uint32_t {
+        const unsigned char* p = &ctl.pixels[y * ctl.frame.stride + x * 4];
+        return (uint32_t(p[2]) << 16) | (uint32_t(p[1]) << 8) | p[0];
+    };
+    for (unsigned i = 0; i < theme::Count; ++i) {
+        assert(same(theme::choice(i).label, names[i]) && theme::from_id(theme::choice(i).id) == colors[i]);
+        assert(rgb(440, 157 + 37*i) == colors[i]); // Actual five offscreen swatches.
+        if (i) {
+            ctl.key(kNavNext);
+            assert(ctl.page.focus == i && ctl.is(names[i-1], "Selected"));
+            assert(dashboard(ui).accent == colors[i-1]); // Browsing is not an edit.
+            ctl.key(kNavSelect);
+        }
+        assert(ctl.is(names[i], "Selected") && dashboard(ui).accent == colors[i]);
+        assert(rgb(72, 54) == colors[i] && rgb(600, 157 + 37*i - 15) == 0x74cdef);
+        // Labels identify selection without relying on color alone.
+        for (unsigned j = 0; j < theme::Count; ++j)
+            assert((j == i) == same(value(ctl.page, names[j]), "Selected"));
+    }
+    ui.open(Preview::Appearance); ctl.draw();
+    assert(ctl.page.focus == find_row(ctl.page, "Rose")); // Returning starts on the saved choice.
+    ctl.press("Restore BMW Orange");
+    assert(ctl.is("BMW Orange", "Selected") && dashboard(ui).accent == colors[0]);
+    ui.open(Preview::Verify); ctl.draw();
+    assert(ctl.is("Measured ethanol", "E33") && ctl.is("Confirm measured ethanol", "Confirmed"));
+    ctl.press("Save verified reading");
+    assert(ctl.is("Predicted blend", "E30") && ctl.is("Saved measured blend", "E33"));
+    assert(ctl.is("Measured minus predicted", "+3 pp")); // The appearance changes did not cancel verification.
+
+    Workspace inactive;
+    Preview no_context(inactive, 2000); Page p;
+    open(no_context, p, Preview::Appearance); choose(no_context, p, "Blue");
+    assert(same(value(p, "BMW Orange"), "Selected"));
+
+    Preview custom(fixture(false, 30), 1000);
+    for (unsigned i = 0; i < 5; ++i) assert(custom.dashboard_event(kNavNext));
+    assert(!custom.dashboard_event(kNavSelect)); // Outer controller opens the custom page.
+    p = Page(); custom.render(p);
+    assert(p.focus == find_row(p, "Target ethanol") && same(value(p, "Target ethanol"), "E30"));
+}
 void units_focus_and_renderer() {
     Workspace w = fixture(false, 32);
     Preview ui(w, 1000);
@@ -265,7 +354,7 @@ void units_focus_and_renderer() {
 }
 int main() {
     locked_adjustment_and_current(); verify_sources_and_result(); units_focus_and_renderer();
-    capacity_estimate_and_factory_review();
+    capacity_estimate_and_factory_review(); appearance_through_rotary(); live_trace_order_and_expiry();
     puts("MEthanol UI regressions passed");
     return 0;
 }

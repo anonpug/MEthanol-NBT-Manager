@@ -31,7 +31,7 @@ int me_prefs_valid(const me_prefs *p){
  return 1;
 }
 void me_init(me_state *s){memset(s,0,sizeof *s);me_defaults(&s->prefs);}
-static void clear_trend(me_state *s){s->trend_count=0;s->stability_count=0;}
+static void clear_trend(me_state *s){s->trend_count=s->trend_next=s->stability_count=0;}
 /* Discard evidence, not producer watermarks: an old event cannot be reused. */
 static void clear_capacity(me_state *s){s->capacity_count=s->capacity_pending=s->capacity_hold=0;}
 void me_invalidate_live(me_state *s){
@@ -55,8 +55,11 @@ void me_context_mode(me_state *s,unsigned visible,unsigned focused,unsigned park
   if(!s->prefs.level_manual)s->tank_confirmed=0;
  }
  /* Leaving Park ends the fueling session, including a locked plan. */
- if(s->parked && !parked){s->verifying=0;s->locked=0;memset(&s->snapshot,0,sizeof s->snapshot);}
- if(s->parked && !parked){s->active_confirmed=s->pump_confirmed=s->tank_confirmed=0;s->manual_ethanol_set=s->manual_remaining_set=0;}
+ if(s->parked && !parked){
+  s->verifying=s->locked=0;memset(&s->snapshot,0,sizeof s->snapshot);
+  s->active_confirmed=s->pump_confirmed=s->tank_confirmed=0;
+  s->manual_ethanol_set=s->manual_remaining_set=0;
+ }
  if(!next || (s->parked&&!parked) || s->drive_view!=drive_view){
   s->idrive.valid=0;
   if(s->confirmed_idrive)s->tank_confirmed=0;
@@ -87,7 +90,7 @@ int me_manual(me_state *s,unsigned ethanol,double v){if(!can_edit(s)||s->locked)
 int me_confirm(me_state *s,unsigned active,unsigned pump,unsigned tank,uint64_t now){
  me_view v;
  if(!can_edit(s)||s->locked)return 0;
- me_expire_live(s,now);v=me_get(s,now);
+ me_expire_live(s,now);v=me_get_readings(s,now);
  /* A new confirmation must refer to a present reading, never a blank or stale screen. */
  if((active&&!v.has_ethanol)||(tank&&!v.has_level))return 0;
  if(active&&!s->active_confirmed)s->confirmed_ethanol=v.ethanol;
@@ -97,7 +100,9 @@ int me_confirm(me_state *s,unsigned active,unsigned pump,unsigned tank,uint64_t 
  }
  s->active_confirmed=!!active;s->pump_confirmed=!!pump;s->tank_confirmed=!!tank;return 1;
 }
-static int fresh(me_sample x,uint64_t now,uint64_t opened,uint64_t max_age){return x.valid && x.at>=opened && x.at<=now && now-x.at<max_age && range(x.value,0,100);}
+static int fresh(const me_sample *x,uint64_t now,uint64_t opened,unsigned max_age){
+ return x->valid && x->at>=opened && x->at<=now && now-x->at<max_age && range(x->value,0,100);
+}
 /* Strict, bounded decoder for the documented sensors.fuel object. Unknown
  * fields, duplicate fields, error responses and non-JSON values fail closed. */
 static const char *skip_ws(const char *p){while(*p==' '||*p=='\t'||*p=='\r'||*p=='\n')++p;return p;}
@@ -152,13 +157,24 @@ static void drop_idrive(me_state *s){
 void me_idrive_fuel(me_state *s,uint64_t now,const char *payload){
  me_capacity_observe(s,now,payload);drop_idrive(s);
 }
-void me_idrive_fuel_event(me_state *s,uint64_t now,uint64_t at,uint64_t sequence,const char *payload){
- double liters=0;int valid,status;
- me_capacity_observe_event(s,now,at,sequence,payload);
- if(!can_observe(s)||s->prefs.level_manual)return;
- if(!sequence||!at||at<s->opened||at>now||now-at>=15000){drop_idrive(s);return;}
- valid=me_parse_fuel_liters(payload,&liters)&&liters>0&&liters<=150;
- status=new_event(&s->idrive_event,at,sequence,valid,liters);
+/* Conservative collection thresholds, not a calibration of BMW senders. */
+enum { CAP_SAMPLE_MS=2000, CAP_FRAME_MS=2500, CAP_STEP_MS=1000,
+       CAP_WINDOW_MS=30000, CAP_OFFER_MS=15000 };
+static void collect_liters(me_state *s,uint64_t now,uint64_t at,uint64_t sequence,double liters);
+static void fuel_event(me_state *s,uint64_t now,uint64_t at,uint64_t sequence,
+                       const char *payload,int direct){
+ double liters=-1;int status,stamped,collect;
+ if(!can_observe(s)||s->prefs.level_manual){clear_capacity(s);return;}
+ stamped=sequence && at && at>=s->opened && at<=now;
+ collect=stamped && s->parked && !s->locked && now-at<CAP_SAMPLE_MS;
+ /* Both consumers share the bounded parse, not their producer watermarks,
+    age budgets or lower-volume thresholds. Out-of-scope data isn't parsed. */
+ if(collect || (direct && stamped && now-at<15000))(void)me_parse_fuel_liters(payload,&liters);
+ if(collect)collect_liters(s,now,at,sequence,liters);
+ else clear_capacity(s);
+ if(!direct)return;
+ if(!stamped || now-at>=15000){drop_idrive(s);return;}
+ status=new_event(&s->idrive_event,at,sequence,liters>0&&liters<=150,liters);
  if(status<0){drop_idrive(s);return;}
  if(!status)return;
  /* A fresh volume above configured capacity is a contradiction, not a
@@ -176,16 +192,18 @@ void me_idrive_fuel_event(me_state *s,uint64_t now,uint64_t at,uint64_t sequence
  }
  s->idrive.valid=1;s->idrive.at=at;s->idrive.value=liters;
 }
-/* Conservative collection thresholds, not a calibration of BMW senders.
- * Only qualified, independent, producer-stamped observations count. */
-enum { CAP_SAMPLE_MS=2000, CAP_FRAME_MS=2500, CAP_STEP_MS=1000,
-       CAP_WINDOW_MS=30000, CAP_OFFER_MS=15000 };
-static int recent(uint64_t at,uint64_t now,uint64_t limit){
+void me_idrive_fuel_event(me_state *s,uint64_t now,uint64_t at,uint64_t sequence,const char *payload){
+ fuel_event(s,now,at,sequence,payload,1);
+}
+void me_capacity_observe_event(me_state *s,uint64_t now,uint64_t at,uint64_t sequence,const char *payload){
+ fuel_event(s,now,at,sequence,payload,0);
+}
+static int recent(uint64_t at,uint64_t now,unsigned limit){
  return at!=0 && at<=now && now-at<limit;
 }
 static int capacity_level_ok(const me_state *s,uint64_t now){
  return recent(s->last_frame,now,CAP_FRAME_MS) && s->level.at &&
-        fresh(s->level,now,s->opened,CAP_SAMPLE_MS) && range(s->level.value,25,85);
+        fresh(&s->level,now,s->opened,CAP_SAMPLE_MS) && range(s->level.value,25,85);
 }
 static int agrees(const double *window,unsigned n,double observed,double spread){
  unsigned i;for(i=0;i<n;i++)if(fabs(window[i]-observed)>spread)return 0;
@@ -250,12 +268,9 @@ static void observe_capacity_level(me_state *s,uint64_t now){
 void me_capacity_observe(me_state *s,uint64_t now,const char *payload){
  (void)now;(void)payload;clear_capacity(s);
 }
-void me_capacity_observe_event(me_state *s,uint64_t now,uint64_t at,uint64_t sequence,const char *payload){
- const unsigned n=s->capacity_count;double liters=0;int valid,status;
- if(!can_edit(s)||s->locked||s->prefs.level_manual||!sequence||at<s->opened||
-    !recent(at,now,CAP_SAMPLE_MS)){clear_capacity(s);return;}
- valid=me_parse_fuel_liters(payload,&liters)&&range(liters,5,150);
- status=new_event(&s->capacity_event,at,sequence,valid,liters);
+static void collect_liters(me_state *s,uint64_t now,uint64_t at,uint64_t sequence,double liters){
+ const unsigned n=s->capacity_count;
+ int status=new_event(&s->capacity_event,at,sequence,range(liters,5,150),liters);
  if(status<0){clear_capacity(s);return;}
  if(!status)return;
  /* A contradictory new liters reading must revoke a previous offer even
@@ -299,7 +314,8 @@ int me_capacity_accept_shown(me_state *s,uint64_t now,double shown_liters){
  return r.status==ME_CAPACITY_READY && shown_liters==r.liters && me_capacity_select_nominal(s,r.liters);
 }
 int me_capacity_accept(me_state *s,uint64_t now){
- double liters;return me_capacity_suggest(s,now,&liters) && me_capacity_accept_shown(s,now,liters);
+ me_capacity_report r=me_capacity_progress(s,now);
+ return r.status==ME_CAPACITY_READY && me_capacity_select_nominal(s,r.liters);
 }
 /* Expire observations independently of a locked plan snapshot. */
 void me_expire_live(me_state *s,uint64_t now){
@@ -319,39 +335,42 @@ void me_expire_live(me_state *s,uint64_t now){
   s->level.valid=0;s->capacity_count=0;
  }
 }
-/* Conflicting values under one producer timestamp are not two observations.
-   Quarantine that timestamp (including future replays) until a newer one arrives. */
-static int consistent(me_obd_stamp *stamp,me_sample x){
- if(stamp->seen && x.at<stamp->at)return 0;
- if(!stamp->seen || x.at>stamp->at){
-  stamp->seen=1;stamp->at=x.at;stamp->value=x.value;stamp->conflict=0;
- }else if(x.value!=stamp->value)stamp->conflict=1;
+/* A physically plausible producer timestamp establishes a watermark even
+   when its quality or measurement is bad. A later frame cannot rehabilitate
+   that timestamp; a future/bogus clock must not poison the watermark. */
+static int accept_sample(me_obd_stamp *stamp,const me_sample *x,uint64_t opened,uint64_t frame,
+                         uint64_t now,unsigned max_age){
+ int valid;
+ if(x->at<opened || x->at>frame || now-x->at>=max_age || (stamp->seen && x->at<stamp->at))return 0;
+ valid=x->valid && range(x->value,0,100);
+ if(!stamp->seen || x->at>stamp->at){
+  stamp->seen=1;stamp->at=x->at;stamp->value=x->value;stamp->conflict=!valid;
+ }else if(!valid || x->value!=stamp->value)stamp->conflict=1;
  return !stamp->conflict;
 }
 static void add_stability(me_state *s,me_sample x){
- me_stability_bucket *b;unsigned n=s->stability_count;
+ me_stability_bucket *b;unsigned n=s->stability_count,i=s->stability_newest;
  if(x.at<s->stability_floor || (s->verifying && x.at<=s->verify_started))return;
  if(n){
-  b=&s->stability[n-1];if(x.at<=b->last)return;
-  if(x.at-b->last>=6500)n=0;
+  b=&s->stability[i];if(x.at<=s->stability_last_at)return;
+  if(x.at-s->stability_last_at>=6500)n=0;
   else if(x.at/1000==b->first/1000){
-   b->last=x.at;if(x.value<b->low)b->low=x.value;if(x.value>b->high)b->high=x.value;
-   if(b->count<3)++b->count;
+   s->stability_last_at=x.at;if(x.value<b->low)b->low=x.value;if(x.value>b->high)b->high=x.value;
    return;
   }
  }
- if(n==ME_STABILITY_BUCKETS){
-  --n;memmove(s->stability,s->stability+1,n*sizeof *b);
- }
- b=&s->stability[n];b->first=b->last=x.at;b->low=b->high=x.value;b->count=1;
- s->stability_count=n+1;
+ /* A new second overwrites only the oldest slot, never moves the window. */
+ i=n && i+1<ME_STABILITY_BUCKETS?i+1:0;
+ b=&s->stability[i];b->first=x.at;b->low=b->high=x.value;
+ s->stability_last_at=x.at;s->stability_newest=i;
+ s->stability_count=n<ME_STABILITY_BUCKETS?n+1:n;
 }
 void me_samples(me_state *s,uint64_t now,uint64_t at,me_sample e,me_sample l){
  if(!can_observe(s)||at<s->opened||at>now||now-at>=2500||(s->last_frame && at<=s->last_frame))return;
  me_expire_live(s,now);
  s->last_frame=at;s->ethanol=e;s->level=l;
- s->ethanol.valid=e.at<=at && fresh(e,now,s->opened,6500) && consistent(&s->ethanol_stamp,e);
- s->level.valid=l.at<=at && fresh(l,now,s->opened,3500) && consistent(&s->level_stamp,l);
+ s->ethanol.valid=accept_sample(&s->ethanol_stamp,&e,s->opened,at,now,6500);
+ s->level.valid=accept_sample(&s->level_stamp,&l,s->opened,at,now,3500);
  observe_capacity_level(s,now);
  if(!s->prefs.level_manual&&!s->confirmed_idrive&&(!s->level.valid||s->level.value*s->prefs.capacity/100.!=s->confirmed_level))
   s->tank_confirmed=0;
@@ -363,22 +382,32 @@ void me_samples(me_state *s,uint64_t now,uint64_t at,me_sample e,me_sample l){
   if(!s->prefs.ethanol_manual)s->active_confirmed=0;
   clear_trend(s);s->stability_floor=now;return;
  }
- if(!s->trend_count || e.at>s->trend_at[s->trend_count-1]){
-  if(s->trend_count && e.at-s->trend_at[s->trend_count-1]>=6500)clear_trend(s);
-  if(s->trend_count==ME_TREND_COUNT){memmove(s->trend,s->trend+1,(ME_TREND_COUNT-1)*sizeof(s->trend[0]));memmove(s->trend_at,s->trend_at+1,(ME_TREND_COUNT-1)*sizeof(s->trend_at[0]));s->trend_count--;}
-  s->trend[s->trend_count]=e.value;s->trend_at[s->trend_count++]=e.at;
+ if(!s->trend_count || e.at>s->trend_last_at){
+  if(s->trend_count && e.at-s->trend_last_at>=6500)clear_trend(s);
+  s->trend_slots[s->trend_next]=e.value;
+  if(++s->trend_next==ME_TREND_COUNT)s->trend_next=0;
+  if(s->trend_count<ME_TREND_COUNT)++s->trend_count;
+  s->trend_last_at=e.at;
   add_stability(s,e);
  }
 }
+double me_trend_value(const me_state *s,unsigned i){
+ if(!s || i>=s->trend_count)return -1;
+ if(s->trend_count==ME_TREND_COUNT && (i+=s->trend_next)>=ME_TREND_COUNT)i-=ME_TREND_COUNT;
+ return s->trend_slots[i];
+}
 me_view me_get_readings(const me_state *s,uint64_t now){
- me_view v;memset(&v,0,sizeof v);v.phase=ME_WAITING;
+ me_view v;int frame_ok,direct;memset(&v,0,sizeof v);v.phase=ME_WAITING;
  if(!can_observe(s)){v.phase=ME_NOT_PARKED;return v;}
- v.has_ethanol=s->prefs.ethanol_manual?(s->parked && s->manual_ethanol_set):(s->last_frame && now>=s->last_frame && now-s->last_frame<2500 && fresh(s->ethanol,now,s->opened,6500));
- v.from_idrive=idrive_fresh(s,now);
+ frame_ok=recent(s->last_frame,now,2500);direct=idrive_present(s,now);
+ v.has_ethanol=s->prefs.ethanol_manual?(s->parked && s->manual_ethanol_set):
+                 frame_ok && fresh(&s->ethanol,now,s->opened,6500);
+ v.from_idrive=direct && s->idrive.value<=s->prefs.capacity;
  v.capacity_conflict=!s->prefs.level_manual && s->prefs.capacity>0 &&
-                   (s->conflicting_liters>s->prefs.capacity ||
-                    (idrive_present(s,now) && s->idrive.value>s->prefs.capacity));
- v.has_level=!v.capacity_conflict && (v.from_idrive || (s->prefs.capacity>0 && (s->prefs.level_manual?(s->parked && s->manual_remaining_set):(s->last_frame && now>=s->last_frame && now-s->last_frame<2500 && fresh(s->level,now,s->opened,3500)))));
+                   (s->conflicting_liters>s->prefs.capacity || (direct && !v.from_idrive));
+ v.has_level=!v.capacity_conflict && (v.from_idrive || (s->prefs.capacity>0 &&
+   (s->prefs.level_manual?(s->parked && s->manual_remaining_set):
+    frame_ok && fresh(&s->level,now,s->opened,3500))));
  if(v.has_ethanol)v.ethanol=s->prefs.ethanol_manual?s->manual_ethanol:s->ethanol.value;
  if(v.has_level)v.remaining=v.from_idrive?s->idrive.value:s->prefs.level_manual?s->manual_remaining:s->level.value*s->prefs.capacity/100.;
  return v;
@@ -434,21 +463,24 @@ int me_saved_target(me_state *s,unsigned slot,unsigned save){
  return me_update_prefs(s,&p);
 }
 int me_stable(const me_state *s,uint64_t now){
- unsigned n=s->stability_count,count=0;double lo,hi;uint64_t last;
- if(!can_observe(s)||!n||s->prefs.ethanol_manual||!fresh(s->ethanol,now,s->opened,6500)||
+ unsigned n=s->stability_count,i=s->stability_newest;double lo,hi;uint64_t last;
+ /* A continuous 10s span with every gap <6.5s necessarily has at least
+    three distinct samples across at least three one-second buckets. */
+ if(!can_observe(s)||n<3||s->prefs.ethanol_manual||!fresh(&s->ethanol,now,s->opened,6500)||
     !s->last_frame||now<s->last_frame||now-s->last_frame>=2500)return 0;
- last=s->stability[n-1].last;if(last!=s->ethanol.at)return 0;
+ last=s->stability_last_at;if(last!=s->ethanol.at)return 0;
  lo=hi=s->ethanol.value;
  /* Walk backwards only to the bucket containing the ten-second boundary.
     Including its entire range can conservatively delay approval, but cannot
     hide a short excursion or mistake repeated frames for new samples. */
  while(n--){
-  const me_stability_bucket *b=&s->stability[n];
+  const me_stability_bucket *b=&s->stability[i];
+  i=i?i-1:ME_STABILITY_BUCKETS-1;
   if(s->verifying&&b->first<=s->verify_started)return 0;
   if(b->low<lo)lo=b->low;
   if(b->high>hi)hi=b->high;
   if(hi-lo>1.)return 0;
-  count+=b->count;if(count>=3 && last-b->first>=10000)return 1;
+  if(last-b->first>=10000)return 1;
  }
  return 0;
 }
@@ -458,8 +490,9 @@ int me_begin_verify(me_state *s,uint64_t now){
  s->prefs.history[0].status=ME_FILL_MATCHED;s->verifying=1;s->verify_started=now;return 1;
 }
 int me_verify_fill(me_state *s,uint64_t now){
- me_view v=me_get(s,now);me_fill_record *r=&s->prefs.history[0];
- if(!can_edit(s)||!s->verifying||!s->prefs.history_count||r->status!=ME_FILL_MATCHED||!v.has_ethanol||!s->active_confirmed)return 0;
+ me_view v;me_fill_record *r=&s->prefs.history[0];
+ if(!can_edit(s)||!s->verifying||!s->prefs.history_count||r->status!=ME_FILL_MATCHED||!s->active_confirmed)return 0;
+ v=me_get_readings(s,now);if(!v.has_ethanol)return 0;
  if(!s->prefs.ethanol_manual && !me_stable(s,now))return 0;
  r->measured_mp=milli(v.ethanol);r->status=ME_FILL_VERIFIED;s->verifying=0;return 1;
 }

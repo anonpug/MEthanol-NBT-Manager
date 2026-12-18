@@ -5,6 +5,7 @@
 
 #include "core/methanol_mix.h"
 #include "dashboard.hpp"
+#include "theme.hpp"
 #if defined(ME_HOST_PREVIEW) && (defined(__arm__) || defined(__QNXNTO__))
 #error "Synthetic preview must not be compiled for the vehicle"
 #endif
@@ -35,26 +36,27 @@ bool planner_selfcheck() {
          close_to(result.gas + result.flex, 20.0) && close_to(lhs, 800.0);
 }
 
-// A required full repaint must actually produce pixels. Window::show alone
-// cannot answer "is this frame healthy?": it returns false on unchanged
-// pages and *all* offscreen frames as well as on real rendering failures.
-bool render_frame(nbt::ui::Window& window, nbt::ui::Page& page, uint64_t now, bool force) {
-  nbt::ui::PageRenderer& renderer = window.renderer();
-  if (force) renderer.invalidate();
-  if (!window.has_window()) {
-    nbt::ui::Area changed = {};
-    return renderer.render(page, window.frame(), &changed) && (!force || !changed.empty());
-  }
-  if (window.show(page, now)) return true;
-  if (force) return false;  // invalidation requires a full, visible frame
-  // Most idle ticks: no pixels changed. Ask the renderer for the unambiguous
-  // result. If this second attempt recovered a failed draw, present it too.
-  nbt::ui::Area recovered = {};
-  if (!renderer.render(page, window.frame(), &recovered)) return false;
-  if (recovered.empty()) return true;
-  renderer.invalidate();
-  return window.show(page, now);
+// Both app pages are static, custom canvases that draw outside the SDK body.
+// Only call this for a real change; invalidation then makes the result
+// unambiguous (Window::show returns false for an unchanged page too).
+bool repaint(nbt::ui::Window& window, nbt::ui::Page& page, uint64_t now) {
+  window.renderer().invalidate();
+  if (window.has_window()) return window.show(page, now);
+  nbt::ui::Area changed = {};
+  return window.renderer().render(page, window.frame(), &changed) && !changed.empty();
 }
+
+#if !defined(__arm__) && !defined(__QNXNTO__)
+// The host window can be resized, even back to exactly the same size within
+// one poll. Its SDK framebuffer was replaced; dimensions alone cannot tell.
+struct ResizeObserver : nbt::ui::InputObserver {
+  bool resized;
+  ResizeObserver() : resized(false) {}
+  void on_host_event(const nbt::app::HostEvent& event) override {
+    if (event.type == nbt::app::HostEvent::kResize) resized = true;
+  }
+};
+#endif
 
 void apply_settings(const nbt::app::Lifecycle& lifecycle) {
   nbt::app::log_set_debug(!strcmp(lifecycle.settings().get("debug_log", "off"), "on"));
@@ -74,6 +76,15 @@ int main(int argc, char** argv) {
   }
   nbt::app::log_install_crash_handlers();
   apply_settings(lifecycle);
+  const bool check = lifecycle.is_check_mode();
+#if !defined(ME_HOST_PREVIEW)
+  // The Manager's health check deliberately has no surface. A user launch,
+  // however, must not report a successful screen if no surface was granted.
+  if (!check && (!lifecycle.is_user_mode() || !lifecycle.can_show() || lifecycle.surface_id() <= 0)) {
+    nbt::app::log_info("startup: no granted Manager application surface");
+    return 1;
+  }
+#endif
 
   /* 2. The window on a user launch; a health check (after an install or an
    * update) has no screen and no input, and draws off screen. */
@@ -90,7 +101,11 @@ int main(int argc, char** argv) {
 
   nbt::ui::Page page;
   methanol::Dashboard dashboard = {"--", "--", "--", "--", "--", "--", "--", 0, -1, true};
+#if !defined(ME_HOST_PREVIEW)
+  dashboard.accent = methanol::theme::from_id(lifecycle.settings().get("accent"));
+#endif
   nbt::ui::Custom dashboard_view = {methanol::draw_dashboard, NULL, &dashboard, 1};
+  bool needs_frame = false;
 #if defined(ME_HOST_PREVIEW)
   methanol::Preview preview;
   bool settings_visible = false;
@@ -99,7 +114,7 @@ int main(int argc, char** argv) {
   // Invalidate the full frame only when an input changes visible state.
   const auto draw_settings = [&]() {
     preview.render(page);
-    window.renderer().invalidate();
+    needs_frame = true;
   };
 #endif
   page.custom = &dashboard_view;
@@ -108,11 +123,13 @@ int main(int argc, char** argv) {
   // The manager treats READY (and later heartbeats) as a successful launch.
   // Test the real locked dashboard, not an empty page or a placeholder frame.
   if (lifecycle.stopping()) return 0;
-  if (!render_frame(window, page, nbt::app::monotonic_ms(), true)) {
+  if (!repaint(window, page, nbt::app::monotonic_ms())) {
     nbt::app::log_info("startup: first dashboard frame failed (%dx%d)", window.width(), window.height());
     return 1;
   }
-  if (!window.has_window()) nbt::app::log_info("first frame %08x", window.frame().digest());
+  // Digest the 2.34 MiB framebuffer only for diagnostic comparisons.
+  if (check && nbt::app::log_debug_enabled())
+    nbt::app::log_debug("first frame %08x", window.frame().digest());
   if (lifecycle.stopping()) return 0;
   if (!lifecycle.send_ready()) {
     nbt::app::log_info("startup: manager did not accept READY");
@@ -120,9 +137,46 @@ int main(int argc, char** argv) {
   }
   nbt::app::log_info("ready, %dx%d, caps %s", window.width(), window.height(), lifecycle.bridge_caps());
 
-  while (!lifecycle.stopping()) {
+  // Health checks never handle SHOW or input. The first actual dashboard
+  // passed; return the framebuffer and LVGL tree while keeping the lease
+  // and the Manager's heartbeat. Only a real user launch needs a window.
+  if (check) window.close();
+#if !defined(__arm__) && !defined(__QNXNTO__)
+  ResizeObserver resize;
+  if (!check) window.observe(&resize);
+#endif
+
+  for (;;) {
     const uint64_t now = nbt::app::monotonic_ms();
+    bool changed = false;
+#if defined(ME_HOST_PREVIEW)
+    lifecycle.tick(now, "Desktop preview", &changed);
+#else
+    lifecycle.tick(now, "Locked", &changed);
+#endif
+    // The runner may have stopped or the heartbeat pipe closed during tick.
+    if (lifecycle.stopping()) break;
+    if (changed) apply_settings(lifecycle);
+    const bool show_requested = lifecycle.consume_show_requested();
+    if (check) {
+      window.wait(1000);
+      continue;
+    }
+
+#if !defined(ME_HOST_PREVIEW)
+    if (changed) {
+      const uint32_t accent = methanol::theme::from_id(lifecycle.settings().get("accent"));
+      if (dashboard.accent != accent) {
+        dashboard.accent = accent;
+        needs_frame = true;
+      }
+    }
+#endif
     window.poll(now);
+#if !defined(__arm__) && !defined(__QNXNTO__)
+    needs_frame = needs_frame || resize.resized;
+    resize.resized = false;
+#endif
     for (nbt::ui::NavEvent event; window.next(now, &event);) {
 #if defined(ME_HOST_PREVIEW)
       using namespace nbt::ui;
@@ -137,8 +191,7 @@ int main(int argc, char** argv) {
       }
       if (!settings_visible && preview.dashboard_event(event.key)) {
         preview.update_dashboard(dashboard);
-        ++dashboard_view.key;
-        window.renderer().invalidate();
+        needs_frame = true;
         continue;
       }
       const bool open_custom = !settings_visible && event.key == kNavSelect && preview.preset_focus() == 5;
@@ -157,19 +210,14 @@ int main(int argc, char** argv) {
           draw_settings();
         } else {
           preview.update_dashboard(dashboard);
-          ++dashboard_view.key;
           page.custom = &dashboard_view;
           page.backdrop = kBackdropDim;
-          window.renderer().invalidate();
+          needs_frame = true;
         }
         continue;
       }
-#endif
-#if defined(ME_HOST_PREVIEW)
       const size_t focus_before = page.focus;
-#endif
       const nbt::ui::Action action = window.handle(page, event);
-#if defined(ME_HOST_PREVIEW)
       if (settings_visible) {
         preview.focus(page.focus);
         if (action.kind == nbt::ui::Action::kChoose) {
@@ -181,28 +229,26 @@ int main(int argc, char** argv) {
         }
       }
 #endif
-      if (action.kind == nbt::ui::Action::kQuit) {
+      // The locked dashboard has no selectable items. The only input it
+      // acts on is the SDK's explicit exit (including a long BACK hold).
+      if (event.key == nbt::ui::kNavQuit) {
         nbt::app::log_info("quit requested: closing");
         lifecycle.request_stop();
-        break;
+        return 0;  // Window and Lifecycle release their resources in order.
       }
     }
 
-    if (lifecycle.stopping()) break;
-    // SHOW repaints the existing page; it never enables vehicle controls.
-    const bool show_requested = lifecycle.consume_show_requested();
-    if (!render_frame(window, page, now, show_requested)) {
-      nbt::app::log_info("dashboard repaint failed (%dx%d); stopping", window.width(), window.height());
-      return 1;
+    // A heartbeat, debug setting or ignored knob movement is not a frame.
+    // Multiple edits/SHOW in a single batch cost at most one full repaint.
+    if (needs_frame || show_requested) {
+      if (lifecycle.stopping()) break;
+      if (!repaint(window, page, now)) {
+        nbt::app::log_info("dashboard repaint failed (%dx%d); stopping", window.width(), window.height());
+        return 1;
+      }
     }
+    needs_frame = false;
     if (show_requested) nbt::app::log_debug("SHOW: dashboard repainted");
-    bool changed = false;
-#if defined(ME_HOST_PREVIEW)
-    lifecycle.tick(now, "Desktop preview", &changed);
-#else
-    lifecycle.tick(now, "Locked", &changed);
-#endif
-    if (changed) apply_settings(lifecycle);
     window.wait(1000);
   }
 

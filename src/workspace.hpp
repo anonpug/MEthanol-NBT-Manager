@@ -2,12 +2,13 @@
 #ifndef ME_WORKSPACE_HPP
 #define ME_WORKSPACE_HPP
 #include "core/methanol_state.h"
+#include "theme.hpp"
 #include <string.h>
 
 namespace methanol {
 struct Workspace {
   enum class Mode { Full, Partial, Minimum };
-  static constexpr uint32_t DefaultAccent = 0xffae63;
+  static constexpr uint32_t DefaultAccent = theme::DefaultAccent;
   static constexpr double LitersPerUsGallon = 3.785411784;
   enum { PreferenceBytes = ME_PREF_BYTES + 12 };
   // Only the runtime may supply positively verified Park + zero speed.

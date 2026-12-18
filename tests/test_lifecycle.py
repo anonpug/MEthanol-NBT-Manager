@@ -1,98 +1,246 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""Exercise the locked entry point on Linux, with the real SDK in check mode.
+"""The locked entry point, real SDK, no vehicle or network.
 
-Usage: python3 tests/test_lifecycle.py <native-test-executable>
-No display, head unit, network, or vehicle data is used.
+A check launch is always headless. With xvfb-run/Xvfb installed, also use an
+isolated software-rendered user surface for real SHOW and live settings. The
+ambient DISPLAY is never used. Run: python3 tests/test_lifecycle.py <binary>
 """
-
+from contextlib import contextmanager
+import errno
+import fcntl
 import os
 from pathlib import Path
 import re
 import select
+import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
 import time
 
 
-def require(ok, message):
-    if not ok:
+def require(test, message):
+    if not test:
         raise RuntimeError(message)
 
 
-def read_log(log):
-    # Do not change the file offset shared with the child writing its logs.
-    return os.pread(log.fileno(), 65536, 0).decode("utf-8", "replace")
+def until(test, message, seconds=3):
+    deadline = time.monotonic() + seconds
+    while not test():
+        require(time.monotonic() < deadline, message)
+        time.sleep(.02)
 
 
-def wait_for_ready_bytes(reader, count, deadline):
-    data = b""
-    while len(data) < count:
-        left = deadline - time.monotonic()
-        require(left > 0 and select.select([reader], [], [], left)[0],
-                "timed out waiting for READY/heartbeat")
-        chunk = os.read(reader.fileno(), 64)
-        require(chunk and all(c == ord("R") for c in chunk), "invalid or missing READY byte")
-        data += chunk
-    return len(data)
+def read_beat(reader, deadline):
+    left = deadline - time.monotonic()
+    require(left > 0 and select.select([reader], [], [], left)[0],
+            "Manager timed out waiting for READY/heartbeat")
+    data = os.read(reader.fileno(), 64)
+    require(data and data == b"R" * len(data), "invalid or missing READY/heartbeat byte")
 
 
-def run_case(binary, reject_ready):
+class Launch:
+    def __init__(self, child, reader, lease, log, start):
+        self.child, self.reader, self.lease, self.log, self.start = child, reader, lease, log, start
+
+    def output(self):
+        # The child writes the same open file; don't move its offset.
+        return os.pread(self.log.fileno(), 65536, 0).decode("utf-8", "replace")
+
+    def ready(self):
+        read_beat(self.reader, self.start + 5)  # real Manager deadline starts at launch
+        until(lambda: "ready, " in self.output(), "no success log after READY")
+        try:
+            fcntl.lockf(self.lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            require(error.errno in (errno.EACCES, errno.EAGAIN), "unexpected lease error")
+        else:
+            raise RuntimeError("READY without a held shared lease")
+
+    def stop(self):
+        self.child.terminate()
+        require(self.child.wait(timeout=3) == 0, "unclean exit on Manager stop")
+
+
+@contextmanager
+def launch(binary, *, mode="check", reject_ready=False, options=None, display=None):
     env = {k: v for k, v in os.environ.items() if not k.startswith("NBT_") and k != "DISPLAY"}
-    env.update(NBT_LAUNCH="check", NBT_SETTING_DEBUG_LOG="on")
+    env.update(NBT_LAUNCH=mode, NBT_SETTING_DEBUG_LOG="on")
+    env.update(options or {})
+    if display is not None:
+        env.update(DISPLAY=display, LIBGL_ALWAYS_SOFTWARE="1")
     r, w = os.pipe()
     with (os.fdopen(r, "rb", buffering=0) as reader,
           os.fdopen(w, "wb", buffering=0) as writer,
           tempfile.TemporaryFile() as lease,
           tempfile.TemporaryFile() as log):
-        # A valid but read-only ready descriptor makes the real SDK's write fail.
         ready_fd = (reader if reject_ready else writer).fileno()
-        args = [str(binary), "--ready-fd", str(ready_fd), "--lease-fd", str(lease.fileno())]
         start = time.monotonic()
-        child = subprocess.Popen(args, env=env, stdout=log, stderr=log,
-                                 pass_fds=(ready_fd, lease.fileno()))
+        child = subprocess.Popen([str(binary), "--ready-fd", str(ready_fd),
+                                  "--lease-fd", str(lease.fileno())], env=env,
+                                 stdout=log, stderr=log, pass_fds=(ready_fd, lease.fileno()))
         writer.close()
+        app = Launch(child, reader, lease, log, start)
         try:
-            if reject_ready:
-                require(child.wait(timeout=5) == 1, "invalid READY channel returned success")
-                output = read_log(log)
-                require("first frame " in output and "manager did not accept READY" in output
-                        and "ready, " not in output, "wrong failure or false READY log")
-                return
-
-            count = wait_for_ready_bytes(reader, 1, start + 5)
-            # The SDK can issue its first tick immediately after the initial R.
-            # A third byte demonstrates a *later* tick during an unchanged frame.
-            if count < 3:
-                wait_for_ready_bytes(reader, 3 - count, time.monotonic() + 3)
-            output = read_log(log)
-            require(re.search(r"first frame [0-9a-f]{8}\b.*?ready, ", output, re.S),
-                    "no successful offscreen first frame before READY")
-            # The test signal exercises the repaint path without presenting a window.
-            child.send_signal(signal.SIGUSR1)
-            deadline = time.monotonic() + 3
-            while "SHOW: dashboard repainted" not in read_log(log):
-                require(child.poll() is None and time.monotonic() < deadline, "no SHOW repaint")
-                time.sleep(0.02)
-            child.terminate()
-            require(child.wait(timeout=3) == 0, "manager stop was not a clean exit")
+            yield app
         except Exception as error:
-            raise RuntimeError(f"{error}\n{read_log(log)}") from error
+            raise RuntimeError(f"{error}\n{app.output()}") from error
         finally:
             if child.poll() is None:
                 child.kill()
                 child.wait()
 
 
+def source_description():
+    # The package description is input data only, not an installed package.
+    path = Path(__file__).resolve().parents[1] / "release/package.args"
+    lines = [s for s in path.read_text(encoding="ascii").splitlines() if s and not s.startswith("#")]
+    require(len(lines) % 2 == 0, "missing package-description argument")
+    fields = list(zip(lines[::2], lines[1::2]))
+    for name, expected in (("--app", "methanol"), ("--compat", "nbt_6.5_armv7"),
+                           ("--bridge", "1.7"), ("--bridge-uses", "show,controller,runner"),
+                           ("--bridge-optional", "status,live-settings")):
+        require([v for k, v in fields if k == name] == [expected], f"unexpected {name}")
+    require(all(k in {"--app", "--compat", "--bridge", "--bridge-uses",
+                      "--bridge-optional", "--setting", "--text"} for k, _ in fields),
+            "unexpected capability, key, binary or package action")
+    settings = [v for k, v in fields if k == "--setting"]
+    require(sorted(settings) == sorted(["accent|Accent color|orange|orange,blue,green,lavender,rose",
+                                        "debug_log|Debug log|off|off,on"]), "unexpected Manager settings")
+    return ("orange", "blue", "green", "lavender", "rose")
+
+
+def headless_cases(binary):
+    digests = {}
+    for color in (*source_description(), None, "unknown"):
+        with launch(binary, options={"NBT_SETTING_ACCENT": color} if color else {}) as app:
+            app.ready()
+            match = re.search(r"first frame ([0-9a-f]{8})\b.*?ready, ", app.output(), re.S)
+            require(match, "READY before a successful diagnostic check frame")
+            digests[color] = match.group(1)
+            if color is None:
+                # The Manager specifies that a check never takes the screen or
+                # controller, even if a SHOW arrives. Keep beating while idle.
+                app.child.send_signal(signal.SIGUSR1)
+                started = time.monotonic()
+                while time.monotonic() - started < 3:
+                    read_beat(app.reader, time.monotonic() + 3)
+                require("SHOW:" not in app.output(), "health check handled a SHOW")
+                # Closing the heartbeat pipe must release the lease and exit,
+                # without an external signal or a blocked extra wait.
+                app.reader.close()
+                require(app.child.wait(timeout=3) == 0, "ignored a lost Manager heartbeat pipe")
+                fcntl.lockf(app.lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            else:
+                app.stop()
+    require(len({digests[c] for c in source_description()}) == 5, "accent did not change real frame pixels")
+    require(digests[None] == digests["orange"] == digests["unknown"], "unsafe/missing accent fallback")
+    with launch(binary, reject_ready=True) as app:
+        require(app.child.wait(timeout=5) == 1, "invalid READY channel returned success")
+        require("first frame " in app.output() and "manager did not accept READY" in app.output()
+                and "ready, " not in app.output(), "false success after rejected READY")
+    for mode, opts in [("unknown", {}), ("user", {"NBT_BRIDGE_CAPS": "show"}),
+                       ("user", {"NBT_SURFACE": "1291"})]:
+        with launch(binary, mode=mode, options=opts) as app:
+            require(app.child.wait(timeout=5) == 1 and "no granted Manager" in app.output()
+                    and "ready, " not in app.output(), "reported a screen with no grant")
+    with launch(binary, mode="user", options={"NBT_SURFACE": "1291", "NBT_BRIDGE_CAPS": "show"}) as app:
+        require(app.child.wait(timeout=5) == 1 and "could not open dashboard" in app.output()
+                and "ready, " not in app.output(), "reported a screen when graphics failed")
+    print("PASS: five real first-frame accents, fallback, READY/lease, 3s healthy/idle, "
+          "ignored check SHOW, closed bridge, clean stop, rejected READY and missing surface")
+
+
+@contextmanager
+def x11_pixel():
+    # Only used on the test's fresh 24-bit X server. Read the real presented
+    # frame, not the app's settings or its internal offscreen draw buffer.
+    import ctypes as c
+    x = c.CDLL("libX11.so.6")
+    ptr, ul, ui, si = c.c_void_p, c.c_ulong, c.c_uint, c.c_int
+    def bind(name, result, *args):
+        fn = getattr(x, name)
+        fn.argtypes, fn.restype = args, result
+        return fn
+    op = bind("XOpenDisplay", ptr, c.c_char_p)
+    root = bind("XDefaultRootWindow", ul, ptr)
+    img = bind("XGetImage", ptr, ptr, ul, si, si, ui, ui, ul, si)
+    pixel = bind("XGetPixel", ul, ptr, si, si)
+    free = bind("XDestroyImage", si, ptr)
+    close = bind("XCloseDisplay", si, ptr)
+    d = op(None)
+    require(d, "isolated X server did not start")
+    try:
+        def read(xpos, ypos):
+            source = img(d, root(d), xpos, ypos, 1, 1, ul(-1), 2)  # ZPixmap
+            require(source, "XGetImage failed")
+            try:
+                return pixel(source, 0, 0) & 0xffffff
+            finally:
+                free(source)
+        yield read
+    finally:
+        close(d)
+
+
+def visible_case(binary):
+    # Called only as the child of xvfb-run, never on the caller's own display.
+    with tempfile.TemporaryDirectory() as scratch, x11_pixel() as pixel:
+        path = Path(scratch) / "settings"
+        path.touch(mode=0o600)
+        path.write_text("NBTVALUES1\naccent=blue\n", encoding="ascii")
+        options = {"NBT_SURFACE": "1291", "NBT_BRIDGE_CAPS": "show,controller,live-settings,status",
+                   "NBT_SETTING_ACCENT": "green", "NBT_SETTINGS_FILE": str(path), "XDG_CACHE_HOME": scratch}
+        with launch(binary, mode="user", display=os.environ["DISPLAY"], options=options) as app:
+            app.ready()
+            until(lambda: pixel(80, 51) == 0x60aaec, "startup snapshot not painted on the user surface")
+            locked_preset = pixel(110, 375)
+            path.write_text("NBTVALUES1\naccent=rose", encoding="ascii")  # incomplete
+            until(lambda: "live settings not applied" in app.output(), "torn snapshot not rejected")
+            require(pixel(80, 51) == 0x60aaec, "bad snapshot affected the last good appearance")
+            path.write_text("NBTVALUES1\naccent=rose\n", encoding="ascii")
+            until(lambda: pixel(80, 51) == 0xef7777, "live Manager accent was not repainted")
+            app.child.send_signal(signal.SIGUSR1)
+            until(lambda: "SHOW: dashboard repainted" in app.output(), "user SHOW was not repainted")
+            require(pixel(80, 51) == 0xef7777 and pixel(110, 375) == locked_preset,
+                    "SHOW lost the selected accent or changed a locked preset")
+            app.stop()
+    print("PASS: isolated X11/Mesa user surface, startup snapshot, malformed and live setting,"
+          " unchanged locked preset, real SHOW and clean exit", flush=True)
+
+
+def private_x11_available():
+    if not all(shutil.which(tool) for tool in ("xvfb-run", "Xvfb", "xauth")):
+        return False
+    # Some build sandboxes prohibit *all* Unix sockets, even a private local
+    # display. Don't let xvfb-run quietly select an unrelated existing server.
+    try:
+        with tempfile.TemporaryDirectory() as directory, socket.socket(socket.AF_UNIX) as probe:
+            probe.bind(str(Path(directory) / "display"))
+    except OSError as error:
+        if error.errno in (errno.EACCES, errno.EPERM, errno.EAFNOSUPPORT):
+            return False
+        raise
+    return True
+
+
 def main():
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         raise SystemExit(f"Usage: {sys.argv[0]} <native locked-target executable>")
     binary = Path(sys.argv[1]).resolve()
-    run_case(binary, reject_ready=False)
-    run_case(binary, reject_ready=True)
-    print("PASS: offscreen first frame, READY, idle heartbeat, SHOW redraw, clean stop, rejected READY")
+    if len(sys.argv) == 3:
+        require(sys.argv[2] == "--private-x11", "unknown lifecycle option")
+        visible_case(binary)
+        return
+    headless_cases(binary)
+    if private_x11_available():
+        subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 1280x480x24 -nolisten tcp",
+                        sys.executable, __file__, str(binary), "--private-x11"], check=True, timeout=30)
+    else:
+        print("SKIP: real user-surface SHOW/live settings need Xvfb, xauth and local Unix sockets")
 
 
 if __name__ == "__main__":

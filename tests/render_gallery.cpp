@@ -29,11 +29,15 @@ struct Canvas {
   explicit Canvas(const char* output)
       : pixels(1280 * 480 * 4), frame{pixels.data(), 1280, 480, 1280 * 4}, dir(output) {}
 
-  void capture(const char* name) {
+  void paint(const char* name) {
     renderer.invalidate();
     renderer.animate(page, 0);
     std::fill(pixels.begin(), pixels.end(), 0);
     require(renderer.render(page, frame), "SDK renderer failed: " + std::string(name));
+  }
+
+  void capture(const char* name) {
+    paint(name);
     std::string path = dir + "/" + name + ".ppm";
     FILE* out = std::fopen(path.c_str(), "wb");
     require(out != NULL, "Cannot create " + path);
@@ -56,7 +60,19 @@ struct Canvas {
     page = Page();
     page.custom = &custom;
     page.backdrop = kBackdropDim;
-    capture(name);
+    if (name) capture(name);
+    else paint("dashboard accent check");
+    // Same BGRA framebuffer as the vehicle's locked callback. Color is a
+    // cosmetic hint; safety/status colors must not track this selection.
+    const unsigned char* pixel = frame.pixels + 51 * frame.stride + 80 * 4;
+    const uint32_t anchor = (uint32_t(pixel[2]) << 16) |
+                            (uint32_t(pixel[1]) << 8) | pixel[0];
+    require(anchor == data.accent, "Dashboard accent is not visible");
+    // Regression guard against recreating an LVGL object for each gauge
+    // tick or logo stripe. Allow a few extra nodes for future captions.
+    if (data.locked)
+      require(lv_obj_get_child_count(renderer.surface().screen()) <= 55,
+              "Locked dashboard rebuilt too many LVGL objects");
     page = Page();
   }
 };
@@ -66,6 +82,8 @@ using methanol::Preview;
 struct Journey : Canvas {
   Preview preview;
   explicit Journey(const char* output) : Canvas(output) {}
+  Journey(const char* output, const methanol::Workspace& workspace)
+      : Canvas(output), preview(workspace, 1000) {}
   void model() { page = Page(); preview.render(page); }
   void screen(Preview::Screen id) { preview.open(id); model(); }
   void event(NavKey key) {
@@ -153,10 +171,36 @@ void run(const char* output) {
           q.value("Sample 4") == "E20", "Live view lacks four distinct stable synthetic readings");
   q.focus("Current reading"); q.capture("09-live-data");
 
-  q.photo(Preview::Appearance, "10-appearance"); q.choose("Blue");
+  q.photo(Preview::Appearance, "10-appearance");
+  require(q.value("BMW Orange") == "Selected", "Missing BMW Orange default");
+  q.choose("Blue");
   q.photo(Preview::Appearance, "14-appearance-blue");
   require(q.value("Blue") == "Selected", "Accent selection did not persist across a page switch");
   q.dashboard("15-dashboard-blue");
+  const char* const colors[] = {"BMW Orange", "Blue", "Green", "Lavender", "Rose"};
+  for (size_t i = 0; i < sizeof colors / sizeof colors[0]; ++i) {
+    q.screen(Preview::Appearance); q.choose(colors[i]);
+    q.screen(Preview::Plan); q.screen(Preview::Appearance);
+    for (size_t j = 0; j < sizeof colors / sizeof colors[0]; ++j)
+      require((q.value(colors[j]) == "Selected") == (i == j), "Incorrect saved accent selection");
+    q.dashboard(NULL);
+  }
+
+  // These are the capacity frames published in the README. The factory
+  // preset is only a review; the sensor case starts with no set capacity.
+  Journey factory(output);
+  factory.screen(Preview::Vehicle); factory.choose("Factory: 2017 US 340i xDrive sedan");
+  require(factory.page.focus == factory.find("Keep current capacity"), "Unsafe factory default");
+  factory.capture("17-factory-preset-review");
+  methanol::Workspace empty;
+  me_context(&empty.state, 1, 1, 1, 0, 1000);
+  Journey estimate(output, empty);
+  estimate.screen(Preview::Vehicle);
+  for (unsigned i = 0; i < 3; ++i) estimate.choose("Add simulated fuel sample");
+  estimate.screen(Preview::Vehicle); estimate.focus("Review sensor estimate");
+  require(estimate.value("Tank capacity") == "Not set" &&
+          estimate.value("Review sensor estimate") == "~15.9 gal", "Estimate silently applied or missing");
+  estimate.capture("18-sensor-estimate-ready");
 }
 #else
 void run(const char* output) {

@@ -95,6 +95,45 @@ static void changing_same_stamp(void){
  CHECK(me_get_readings(&s,11400).has_ethanol&&me_get_readings(&s,11400).has_level);
  CHECK(!me_stable(&s,11400));CHECK(!me_verify_fill(&s,11400));
 }
+static void invalid_sample_cannot_be_replayed(void){
+ me_state s;me_sample e,l;uint64_t t;
+ open_app(&s);frame(&s,1000,30);CHECK(me_confirm(&s,1,1,1,1000));
+ /* Invalid quality and invalid numeric content both quarantine a plausible
+    producer timestamp. A new frame around old bytes isn't a new observation. */
+ e=(me_sample){30,1100,0};l=(me_sample){NAN,1100,1};
+ me_samples(&s,1100,1100,e,l);
+ CHECK(!me_get_readings(&s,1100).has_ethanol && !me_get_readings(&s,1100).has_level);
+ receive(&s,1200,1100,30,1100,40);
+ CHECK(!me_get_readings(&s,1200).has_ethanol && !me_get_readings(&s,1200).has_level);
+ CHECK(!me_confirm(&s,1,1,1,1200));
+ for(t=1300;t<1500;t+=100){ /* A far future bad timestamp must not poison recovery. */
+  e=(me_sample){NAN,UINT64_MAX,0};l=(me_sample){40,UINT64_MAX,1};
+  me_samples(&s,t,t,e,l);
+ }
+ frame(&s,1500,30);
+ CHECK(me_confirm(&s,1,1,1,1500));
+ receive(&s,1600,1500,INFINITY,1500,101);
+ receive(&s,1700,1500,30,1500,40);
+ CHECK(!me_get_readings(&s,1700).has_ethanol && !me_get_readings(&s,1700).has_level);
+ frame(&s,1800,30);CHECK(me_confirm(&s,1,1,1,1800));
+}
+static void rolling_chart_and_stability(void){
+ me_state s;unsigned i,j;uint64_t at;
+ open_app(&s);
+ /* Mix high-rate bursts with long runs across many ring boundaries. Graph
+    remains newest twelve distinct producer samples, oldest first. */
+ for(i=1;i<=240;i++){
+  at=1100+137*i;frame(&s,at,30.+(i%5)*.1);
+  CHECK(s.trend_count==(i<ME_TREND_COUNT?i:ME_TREND_COUNT));
+  for(j=0;j<s.trend_count;j++)
+   CHECK(me_trend_value(&s,j)==30.+((i-s.trend_count+1+j)%5)*.1);
+  CHECK(me_trend_value(&s,s.trend_count)==-1);
+  CHECK(me_stable(&s,at)==(i>=74));
+ }
+ me_expire_live(&s,at+2500);CHECK(!s.trend_count && !me_stable(&s,at+2500));
+ CHECK(me_trend_value(&s,0)==-1 && me_trend_value(NULL,0)==-1);
+ frame(&s,at+2501,35);CHECK(s.trend_count==1 && me_trend_value(&s,0)==35);
+}
 static void selection_and_rounding(void){
  me_state s;uint64_t t;
  CHECK(me_ethanol_percent(NAN)==-1&&me_ethanol_percent(101)==-1);
@@ -334,6 +373,7 @@ static void preferences_round_trip(void){
 int main(void){
  cadence(1000);cadence(200);sparse_samples_and_gaps();high_rate_excursion();
  verification_starts_a_new_window();changing_same_stamp();selection_and_rounding();
+ invalid_sample_cannot_be_replayed();rolling_chart_and_stability();
  focus_and_snapshot();capacity_pairs();idrive_expiry();
  ordering_and_skew();revoke_and_requalify();nominal_conflict_and_scope();
  conflicting_events_and_expired_confirmation();preferences_round_trip();

@@ -23,15 +23,15 @@ typedef enum { ME_WAITING, ME_NOT_PARKED, ME_CONFIRM_ETHANOL, ME_CONFIRM_PUMP, M
 typedef struct { me_phase phase; me_input input; me_result result; unsigned has_ethanol, has_level, from_idrive, capacity_conflict; double ethanol, remaining; } me_view;
 /* A one-second bucket preserves every sample's extrema, including high-rate input.
  * At most 12 buckets are needed to cover a complete ten-second window. */
-typedef struct { uint64_t first, last; double low, high; unsigned count; } me_stability_bucket;
+typedef struct { uint64_t first; double low, high; } me_stability_bucket;
 typedef struct { uint64_t sequence, at; double value; unsigned valid; } me_event_stamp;
 typedef struct { uint64_t at; double value; unsigned seen, conflict; } me_obd_stamp;
 enum { ME_CAPACITY_REQUIRED_PAIRS=3, ME_CAPACITY_PAIR_SKEW_MS=500 };
 typedef enum { ME_CAPACITY_UNAVAILABLE, ME_CAPACITY_MANUAL, ME_CAPACITY_WAITING,
  ME_CAPACITY_GATHERING, ME_CAPACITY_FILL_CONFLICT, ME_CAPACITY_READY } me_capacity_status;
 typedef struct { me_capacity_status status; unsigned pairs; double liters; } me_capacity_report;
-typedef struct { me_prefs prefs; me_sample ethanol, level, idrive; unsigned confirmed_idrive; double manual_ethanol, manual_remaining, confirmed_ethanol, confirmed_level, conflicting_liters; unsigned manual_ethanol_set, manual_remaining_set, active_confirmed, pump_confirmed, tank_confirmed, visible, focused, parked, drive_view, blocked, locked; uint64_t opened, last_frame, verify_started, trend_at[ME_TREND_COUNT]; double trend[ME_TREND_COUNT]; unsigned trend_count, verifying; me_view snapshot; double capacity_pairs[ME_CAPACITY_REQUIRED_PAIRS], capacity_pct[ME_CAPACITY_REQUIRED_PAIRS], capacity_liters[ME_CAPACITY_REQUIRED_PAIRS]; uint64_t capacity_at[ME_CAPACITY_REQUIRED_PAIRS], capacity_level_at; unsigned capacity_count, capacity_pending, capacity_hold;
- me_stability_bucket stability[ME_STABILITY_BUCKETS]; unsigned stability_count; uint64_t stability_floor;
+typedef struct { me_prefs prefs; me_sample ethanol, level, idrive; unsigned confirmed_idrive; double manual_ethanol, manual_remaining, confirmed_ethanol, confirmed_level, conflicting_liters; unsigned manual_ethanol_set, manual_remaining_set, active_confirmed, pump_confirmed, tank_confirmed, visible, focused, parked, drive_view, blocked, locked; uint64_t opened, last_frame, verify_started, trend_last_at; double trend_slots[ME_TREND_COUNT]; unsigned trend_count, trend_next, verifying; me_view snapshot; double capacity_pairs[ME_CAPACITY_REQUIRED_PAIRS], capacity_pct[ME_CAPACITY_REQUIRED_PAIRS], capacity_liters[ME_CAPACITY_REQUIRED_PAIRS]; uint64_t capacity_at[ME_CAPACITY_REQUIRED_PAIRS], capacity_level_at; unsigned capacity_count, capacity_pending, capacity_hold;
+ me_stability_bucket stability[ME_STABILITY_BUCKETS]; unsigned stability_count, stability_newest; uint64_t stability_floor, stability_last_at;
  me_event_stamp idrive_event, capacity_event; me_obd_stamp ethanol_stamp, level_stamp;
 } me_state;
 void me_defaults(me_prefs *p);
@@ -84,6 +84,8 @@ int me_begin_verify(me_state *s,uint64_t now);
 int me_verify_fill(me_state *s,uint64_t now);
 int me_discard_fill(me_state *s,uint64_t now);
 int me_stable(const me_state *s,uint64_t now);
+/* Chart samples oldest first. Unavailable indices return -1 (never an E%). */
+double me_trend_value(const me_state *s,unsigned chronological_index);
 int me_encode_prefs(const me_prefs *p, unsigned char out[ME_PREF_BYTES]);
 int me_decode_prefs(const unsigned char *data, unsigned size, me_prefs *p);
 #ifdef __cplusplus

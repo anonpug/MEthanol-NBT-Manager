@@ -7,15 +7,15 @@ NBT_SDK_DIR ?= ../sdk
 PYTHON ?= python3
 CC ?= gcc
 CXX ?= g++
-C_WARN := -std=c99 -O2 -Wall -Wextra -Werror -pedantic
-CXX_WARN := -std=c++11 -O2 -Wall -Wextra -Werror -fno-exceptions -fno-rtti
+C_WARN := -std=c99 -Wall -Wextra -Werror -pedantic
+CXX_WARN := -std=c++11 -Wall -Wextra -Werror -fno-exceptions -fno-rtti
 
 # Pass whole effective commands/flags to the input checker as individual
 # arguments. It fails on missing compilers, even when all products exist.
 q = '$(subst ','"'"',$(1))'
 check := $(PYTHON) tools/check_build.py
-test_c = $(CPPFLAGS) $(C_WARN) $(CFLAGS) -UNDEBUG -Isrc
-test_cxx = $(CPPFLAGS) $(CXX_WARN) $(CXXFLAGS) -UNDEBUG -Isrc
+test_c = $(CPPFLAGS) -O2 $(C_WARN) $(CFLAGS) -UNDEBUG -Isrc
+test_cxx = $(CPPFLAGS) -O2 $(CXX_WARN) $(CXXFLAGS) -UNDEBUG -Isrc
 test_link = $(LDFLAGS) $(LDLIBS) -lm
 test_objs := $(BUILD_DIR)/mix-test.o $(BUILD_DIR)/state-test.o
 test_bins := $(addprefix $(BUILD_DIR)/,test-planner test-workspace test-math-regressions test-state-regressions)
@@ -56,7 +56,7 @@ $(BUILD_DIR)/state-test.o: src/core/methanol_state.c $(test_stamp)
 
 # Validate before including any SDK makefile. The portable tests above do
 # not read an SDK, require a network connection or call a vehicle.
-mod_goals := $(filter module $(addprefix $(BUILD_DIR)/,methanol.so main-mod.o mix-mod.o),$(MAKECMDGOALS))
+mod_goals := $(filter module $(addprefix $(BUILD_DIR)/,methanol.so methanol.so.map main-mod.o mix-mod.o),$(MAKECMDGOALS))
 host_goals := $(filter host test-ui check-lifecycle $(addprefix $(BUILD_DIR)/,methanol-host main-host.o test-ui lifecycle-fixture),$(MAKECMDGOALS))
 ifneq ($(strip $(mod_goals) $(host_goals)),)
 NBT_TOOLCHAIN ?= $(abspath $(NBT_SDK_DIR))/toolchain/nbt-toolchain-1.3.0
@@ -70,7 +70,7 @@ override NBT_SDK_BUILD_DIR := $(abspath $(BUILD_DIR))/sdk/$(sdk_key)
 include $(NBT_SDK_DIR)/nbt-sdk.mk
 nbt-sdk-mod nbt-sdk-host: | prepare-build
 APP_INC := $(NBT_SDK_INC) $(NBT_SDK_UI_INC) -Isrc
-host_cxx = -DME_HOST_PREVIEW=1 $(APP_INC) $(CPPFLAGS) $(CXX_WARN) $(CXXFLAGS)
+host_cxx = -DME_HOST_PREVIEW=1 $(APP_INC) $(CPPFLAGS) -O2 $(CXX_WARN) $(CXXFLAGS)
 host_link = $(LDFLAGS) $(NBT_SDK_HOST_LDLIBS) $(LDLIBS)
 host_stamp := $(BUILD_DIR)/.host-config
 
@@ -122,11 +122,24 @@ expected_tools := $(addprefix $(NBT_TOOLCHAIN)/bin/,clang clang++ llvm-ar ld.lld
 ifneq ($(NBT_MOD_CC) $(NBT_MOD_CXX) $(NBT_MOD_AR) $(NBT_MOD_LD) $(NBT_MOD_READELF),$(expected_tools))
 $(error Use the tools from NBT_TOOLCHAIN for an ARM module)
 endif
-module_c = $(NBT_MOD_CFLAGS) $(APP_INC) $(CPPFLAGS) $(C_WARN) $(CFLAGS)
-module_cxx = $(NBT_MOD_CXXFLAGS) $(APP_INC) $(CPPFLAGS) $(CXX_WARN) $(CXXFLAGS)
+# Use Clang's size optimization on our objects only. Keep the pinned SDK's
+# rendering libraries, ARM instruction/float ABI, unwind tables and fonts.
+module_c = $(NBT_MOD_CFLAGS) $(APP_INC) $(CPPFLAGS) -Oz $(C_WARN) $(CFLAGS)
+module_cxx = $(NBT_MOD_CXXFLAGS) $(APP_INC) $(CPPFLAGS) -Oz $(CXX_WARN) $(CXXFLAGS)
+# Some runtime archives carry non-loaded DWARF even in production. Strip
+# only that data at link time, before the SDK checks this exact file. Keep
+# the static/ARM mapping symbols for its instruction check and crash triage.
+# Diagnostic build: make module BUILD_DIR=build-dwarf ME_KEEP_DWARF=1 ...
+ME_KEEP_DWARF ?= 0
+ifeq ($(ME_KEEP_DWARF),0)
+NBT_MOD_LDFLAGS += --strip-debug
+else ifneq ($(ME_KEEP_DWARF),1)
+$(error ME_KEEP_DWARF must be 0 or 1)
+endif
 module_objs := $(BUILD_DIR)/main-mod.o $(BUILD_DIR)/mix-mod.o
 module_stamp := $(BUILD_DIR)/.module-config
-module: $(BUILD_DIR)/methanol.so
+module_image := $(BUILD_DIR)/methanol.so
+module: $(module_image) $(module_image).map
 
 $(module_stamp): FORCE | prepare-build
 	@$(check) stamp "$@" --value=$(call q,$(sdk_key)) \
@@ -137,8 +150,9 @@ $(BUILD_DIR)/main-mod.o: src/main.cpp $(module_stamp) | nbt-sdk-mod
 	$(NBT_MOD_CXX) $(module_cxx) $(dep) -c $< -o $@
 $(BUILD_DIR)/mix-mod.o: src/core/methanol_mix.c $(module_stamp) | nbt-sdk-mod
 	$(NBT_MOD_CC) $(module_c) $(dep) -c $< -o $@
-$(BUILD_DIR)/methanol.so: $(module_objs) $(NBT_SDK_MOD_DEPS) $(module_stamp)
-	$(call nbt_module_link,$@,$(module_objs),MPL-2.0 AND MIT)
+# The SDK checker needs both files. If either one is lost, relink the pair.
+$(module_image) $(module_image).map &: $(module_objs) $(NBT_SDK_MOD_DEPS) $(module_stamp)
+	$(call nbt_module_link,$(module_image),$(module_objs),MPL-2.0 AND MIT)
 endif
 endif
 

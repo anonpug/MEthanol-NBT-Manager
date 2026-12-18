@@ -34,3 +34,15 @@ make host NBT_SDK_DIR=/absolute/path/to/sdk
 Press OPTION (Tab on desktop) to open Fuel Settings from the dashboard. In settings, turn the controller or use the arrow keys to select and adjust. BACK or Backspace returns to the dashboard when no field is being edited. Press the controller or Enter to edit or confirm. BACK or Backspace cancels an edit. The preview starts in US gallons with BMW Orange selected. Change units in Vehicle and units and the accent in Appearance. Screen data are synthetic. Preferences and history are not saved across app restarts by this build. Do not use sample values for fueling. The desktop preview is a developer test, not a product release.
 
 Use `make test-ui NBT_SDK_DIR=/absolute/path/to/sdk` for the offscreen UI regression suite without X11, and run `NBT_SDK_DIR=/absolute/path/to/sdk tests/render_gallery.sh /path/to/output` to regenerate the screenshots. With the host X11, EGL and GLES development libraries installed, `make check-lifecycle NBT_SDK_DIR=/absolute/path/to/sdk` exercises the locked entry point under the host SDK. None of these targets connects to a vehicle.
+
+## ARM size and diagnostic builds
+
+The default ARM target optimizes application code for size and omits nonloaded DWARF debugging sections. It retains the ABI note, required export, ARM mapping symbols, SDK fonts and unwind data. For diagnostics, keep DWARF in a separate output directory:
+
+```sh
+make module BUILD_DIR=build-dwarf ME_KEEP_DWARF=1 NBT_SDK_DIR=/absolute/path/to/sdk
+```
+
+The unsigned source declaration in `release/package.args` records the named visual preference and the supported Manager capabilities. It is not a release package and does not enable the planner or request telemetry.
+
+For the real-user-surface part of the off-car lifecycle test on Linux, make `Xvfb`, `xvfb-run`, `xauth`, and software EGL available. The test reports a skip for that portion if they are unavailable; a headless check alone is not proof of visible repaint behavior.

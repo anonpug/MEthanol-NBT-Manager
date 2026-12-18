@@ -15,10 +15,10 @@ static double blend(double remaining, double added, double total,
     return current + (added / total) * (pump - current);
 }
 
-me_status me_calculate(const me_input *in, me_result *out) {
-    double add, fraction, added_pct, achieved;
-    if (!out) return ME_INVALID;
-    *out = (me_result){0};
+/* Bounds and range validation are shared; a minimum-fill request does not
+ * need a hypothetical full-tank recipe to find its reachable interval. */
+static me_status bounds(const me_input *in, me_result *out) {
+    double add;
     if (!in || !range(in->capacity, 0.01, 10000.0) ||
         !range(in->remaining, 0, in->capacity) ||
         !range(in->final_volume, in->remaining, in->capacity) ||
@@ -32,7 +32,17 @@ me_status me_calculate(const me_input *in, me_result *out) {
     /* Extremely close pump percentages can round the independently computed
      * upper bound one ulp below the lower bound. They are indistinguishable. */
     if (out->max_pct < out->min_pct) out->max_pct = out->min_pct;
-    if (add == 0) return ME_NO_ROOM;
+    return add == 0 ? ME_NO_ROOM : ME_OK;
+}
+
+me_status me_calculate(const me_input *in, me_result *out) {
+    double add, fraction, added_pct, achieved;
+    me_status status;
+    if (!out) return ME_INVALID;
+    *out = (me_result){0};
+    status = bounds(in, out);
+    if (status != ME_OK) return status;
+    add = in->final_volume - in->remaining;
     if (in->target_pct < out->min_pct - pct_roundoff ||
         in->target_pct > out->max_pct + pct_roundoff) return ME_UNREACHABLE;
     /* A pure-pump recipe is exact at an endpoint, including when the two
@@ -71,10 +81,13 @@ me_status me_within(const me_input *in, double tolerance, me_input *planned, me_
     nearest = candidate.target_pct < out->min_pct ? out->min_pct : out->max_pct;
     if (nearest < candidate.target_pct - tolerance - pct_roundoff ||
         nearest > candidate.target_pct + tolerance + pct_roundoff) return ME_UNREACHABLE;
+    /* This is a validated pure-pump endpoint. Re-solving the exact same
+     * physical bounds cannot improve the blend, including coincident bounds. */
+    if (nearest == out->min_pct) out->gas = candidate.final_volume - candidate.remaining;
+    else out->flex = candidate.final_volume - candidate.remaining;
     candidate.target_pct = nearest;
-    status = me_calculate(&candidate, out);
-    if (status == ME_OK) *planned = candidate;
-    return status;
+    *planned = candidate;
+    return ME_OK;
 }
 
 me_status me_minimum(const me_input *in, double tolerance, me_input *planned, me_result *out) {
@@ -93,7 +106,7 @@ me_status me_minimum(const me_input *in, double tolerance, me_input *planned, me
     /* Use the full tank only to validate inputs and bound feasibility. Its
      * amounts must never leak into the result of an empty or rejected plan. */
     candidate.final_volume = candidate.capacity;
-    status = me_calculate(&candidate, &full);
+    status = bounds(&candidate, &full);
     if (status == ME_INVALID) return status;
     if (candidate.remaining == 0) {
         out->min_pct = full.min_pct;
@@ -122,7 +135,10 @@ me_status me_minimum(const me_input *in, double tolerance, me_input *planned, me
     denom = raise ? pump - target : target - pump;
     if (denom <= 0) return ME_UNREACHABLE; /* A finite top-up cannot equal the pump from outside. */
     delta = raise ? target - candidate.current_pct : candidate.current_pct - target;
-    need = delta <= denom ? candidate.remaining * (delta / denom) : candidate.remaining * delta / denom;
+    /* Form the ratio first so even a representable multiple of the smallest
+     * volume survives. Reverse the division only if that ratio overflows. */
+    need = delta / denom;
+    need = need <= DBL_MAX ? candidate.remaining * need : (candidate.remaining / denom) * delta;
     room = candidate.capacity - candidate.remaining;
     if (need > room) need = room; /* Boundary feasibility was checked above. */
     if (need <= 0) return ME_INVALID; /* No representable positive recipe. */

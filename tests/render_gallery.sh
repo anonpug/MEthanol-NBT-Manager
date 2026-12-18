@@ -52,7 +52,7 @@ def chunk(tag, body):
 
 source, dest = map(Path, sys.argv[1:])
 frames = sorted(source.glob("*.ppm"))
-if len(frames) != 16:
+if len(frames) != 18:
     raise SystemExit("incomplete gallery")
 for frame in frames:
     magic, size, limit, rgb = frame.read_bytes().split(b"\n", 3)

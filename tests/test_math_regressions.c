@@ -94,6 +94,15 @@ static void examples(void) {
         CHECK(compare_alias(me_within, i, 0, &p, &r) == ME_INVALID);
         i.remaining = i.final_volume; i.final_volume = 1; i.target_pct = 30;
         CHECK(compare_alias(me_minimum, i, 0, &p, &r) == ME_INVALID);
+        /* Multiplying the tiny starting volume by 0.5 first underflows.
+         * The correct ratio is exactly 2 and this pure-pump recipe exists. */
+        i.current_pct = 0; i.target_pct = .5; i.flex_pct = .75;
+        CHECK(compare_alias(me_minimum, i, 0, &p, &r) == ME_OK);
+        CHECK(r.gas == 0 && r.flex == i.remaining * 2 && p.final_volume == i.remaining * 3);
+        /* Conversely delta/denom may overflow even though the required
+         * amount for a subnormal remainder is finite and representable. */
+        i.capacity = 200; i.current_pct = 100; i.target_pct = i.remaining;
+        CHECK(compare_alias(me_minimum, i, 0, &p, &r) == ME_OK && r.gas == 100 && r.flex == 0);
     }
     i = (me_input){10000,5000,10,10.0100001,10,10.02,10000};
     CHECK(compare_alias(me_within, i, 0, &p, &r) == ME_UNREACHABLE);
