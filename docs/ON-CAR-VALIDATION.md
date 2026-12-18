@@ -29,3 +29,15 @@ Automatic tank size, live trends and post-fill verification remain separate task
 - A fresh file cannot silently approve the core defaults for fuel composition. Require the driver to explicitly select or enter both composition values, see them before approval and reapprove whenever a relevant value changes. A restored PLANNED/MATCHED record may not resume verification or serve as a recipe.
 - Interrupt preference writes. Missing/invalid records must leave the app locked and avoid partially restored settings. Keep update health checks data-read-only and free of vehicle subscriptions, queued user actions and persistence.
 - On a parked car, exercise launch, short BACK, held BACK, controller release/reopen, native MENU and any available camera button that works in Park. Do not shift or drive for tests. See [the exact-version bridge evidence and gaps](STATIONARY-BRIDGE.md).
+
+## Locked navigation update
+
+`0.1.0-smoke.2` (sequence 2) updates the installed `methanol` package in place with the same owner-controlled signer and the same capabilities. It exits on both short and held BACK. Controller datagrams were replayed off-car through the real SDK decoder, including a held startup button that must not count, normal locked input that must not exit, and clean lease release. The prior build failed the short-tap negative control. The portable test suites and ARM ABI 1.1 checks passed.
+
+- Source for this signed dashboard-only update: `9cf4cbdd9f6e2ff5e94abf41d7a9bdb26ae6c7a9`.
+- ARM module SHA-256: `492bcefd3e0364ae6253bc8b20769062af85badd1f4150d5602dbff546f2d7d5`.
+- Signed package SHA-256: `aa8aec2d875fcf14b7a4ccf35368c66308c1d9a690647b36db05e69d52937321`.
+- The owner signed locally with a key that stayed on their computer. We validated the signed manifest and module bytes. Physical short BACK is not confirmed yet. The update does not enable fuel controls, read vehicle signals or change Manager itself.
+- Keep the previous owner-signed app package. Manager's update health check tests launch health, not physical controller behavior. Do not interpret app update recovery as a full head-unit recovery guarantee.
+
+The [preference storage adapter](preference-storage.md) is a separately tested source-only candidate. It is not in the signed update, retains no live edit authority, and has not been exercised on the head unit.
