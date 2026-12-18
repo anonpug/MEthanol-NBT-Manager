@@ -249,10 +249,15 @@ int main(int argc, char** argv) {
         }
       }
 #endif
-      // The locked dashboard has no selectable items. The only input it
-      // acts on is the SDK's explicit exit (including a long BACK hold).
-      if (event.key == nbt::ui::kNavQuit) {
-        nbt::app::log_info("quit requested: closing");
+#if defined(ME_HOST_PREVIEW)
+      const bool leave = event.key == nbt::ui::kNavQuit;
+#else
+      // No subpage is open in the locked dashboard. A short BACK returns to
+      // iDrive normally; the SDK's long hold remains available as a fallback.
+      const bool leave = event.key == nbt::ui::kNavBack || event.key == nbt::ui::kNavQuit;
+#endif
+      if (leave) {
+        nbt::app::log_info("%s: closing", event.key == nbt::ui::kNavBack ? "BACK tapped" : "quit requested");
         lifecycle.request_stop();
         return 0;  // Window and Lifecycle release their resources in order.
       }
