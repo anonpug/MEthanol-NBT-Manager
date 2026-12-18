@@ -11,7 +11,7 @@ struct Workspace {
   static constexpr uint32_t DefaultAccent = theme::DefaultAccent;
   static constexpr double LitersPerUsGallon = 3.785411784;
   enum { PreferenceBytes = ME_PREF_BYTES + 12 };
-  // Only the runtime may supply positively verified Park + zero speed.
+  // Only the runtime may supply positively verified parked authority.
   // A default instance has no verified vehicle context.
   me_state state;
   Workspace() : accent_(DefaultAccent) { me_init(&state); }
