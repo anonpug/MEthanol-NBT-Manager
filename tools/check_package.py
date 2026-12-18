@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
+"""Check MEthanol's locked ARM module and unsigned NBT Manager declaration.
+
+This is deliberately not a general-purpose packager. No signature, permission,
+or artifact is produced. See NBTFoundry/manager v0.32.4 tools/package.py and
+docs/app-bridge.md; the pinned SDK separately checks the linked module.
+"""
+import argparse
+from collections import defaultdict
+from pathlib import Path
+import re
+import struct
+import sys
+
+EXPECTED = {"app": "methanol", "compat": "nbt_6.5_armv7", "bridge": "1.7"}
+CAPS = {"bridge-uses": ("show", "controller", "runner"),
+        "bridge-optional": ("status", "live-settings")}
+SETTINGS = {"accent": ("orange", ("orange", "blue", "green", "lavender", "rose")),
+            "debug_log": ("off", ("off", "on"))}
+REPEATED = {"setting", "property", "text"}
+ALLOWED = EXPECTED.keys() | CAPS.keys() | REPEATED
+SETTING_KEY = re.compile(r"[a-z][a-z0-9_]{0,15}")
+SETTING_CHOICE = re.compile(r"[a-z0-9_-]{1,12}")
+LABEL = re.compile(r"[ -{}~]{1,24}")  # printable ASCII other than the separator
+VALUE = re.compile(r"[ -{}~]{1,64}")
+TEXT = re.compile(r"[ -~]{0,120}")
+MAX_ARGS = 8192
+MAX_MANIFEST = 2048
+MAX_PAYLOAD = 64 * 1024 * 1024
+NOTE_READ = 65536
+ELF_HEADER = struct.Struct("<16sHHIIIIIHHHHHH")
+PROGRAM_HEADER = struct.Struct("<8I")
+NOTE_HEADER = struct.Struct("<III")
+MODULE_ABI = (1, 1, 1)  # ABI major, minor, module (not guest).
+
+
+def read_declaration(path):
+    if not path.is_file():
+        raise ValueError("release declaration must be a regular file")
+    with path.open("rb") as source:
+        contents = source.read(MAX_ARGS + 1)
+    if len(contents) > MAX_ARGS:
+        raise ValueError("release declaration exceeds 8 KiB")
+    return contents.decode("utf-8")
+
+
+def declaration(source):
+    """Parse the template's one-argument-per-line @file format, narrowly."""
+    entries = iter((n, line) for n, line in enumerate(source.splitlines(), 1)
+                   if line.strip() and not line.lstrip().startswith("#"))
+    args = defaultdict(list)
+    for n, line in entries:
+        flag, equals, value = line.partition("=")
+        if not flag.startswith("--") or flag[2:] not in ALLOWED:
+            # Don't echo an unreviewed argument/value (it could be a secret).
+            raise ValueError(f"line {n}: option is not allowed in this development declaration")
+        key = flag[2:]
+        if key not in REPEATED and key in args:
+            raise ValueError(f"line {n}: duplicate --{key}")
+        if not equals:
+            value = next(entries, (n, ""))[1]
+            if not value or value.startswith(("-", "@")):
+                raise ValueError(f"line {n}: missing value for --{key}; use --{key}= for an empty value")
+        args[key].append(value)
+    return args
+
+
+def check_declaration(source):
+    args = declaration(source)
+    for key, want in EXPECTED.items():
+        if args.get(key) != [want]:
+            raise ValueError(f"--{key} must be {want}")
+    for key, want in CAPS.items():
+        caps = args.get(key, [""])[0].split(",")
+        if len(caps) != len(want) or set(caps) != set(want):
+            raise ValueError(f"--{key} must contain exactly {','.join(want)}; no extra permissions")
+
+    seen = set()
+    for setting in args["setting"]:
+        parts = setting.split("|")
+        if len(parts) != 4:
+            raise ValueError("settings require key|label|default|choices")
+        key, label, default, choice_list = parts
+        choices = tuple(choice_list.split(","))
+        if (not SETTING_KEY.fullmatch(key) or key in seen or not LABEL.fullmatch(label)
+                or label != label.strip() or not 1 <= len(choices) <= 6
+                or len(set(choices)) != len(choices)
+                or not all(SETTING_CHOICE.fullmatch(c) for c in choices) or default not in choices):
+            raise ValueError("invalid setting key, label, default, or choices; no duplicate keys or choices")
+        if SETTINGS.get(key) != (default, choices):
+            raise ValueError(f"unexpected development setting contract for {key}")
+        seen.add(key)
+    if seen != SETTINGS.keys():
+        raise ValueError("declare exactly the accent and debug_log settings")
+
+    props = args["property"]
+    if len(props) > 8:
+        raise ValueError("Manager allows at most eight properties")
+    for prop in props:
+        label, _, value = prop.partition("|")
+        if (not LABEL.fullmatch(label) or not VALUE.fullmatch(value)
+                or label != label.strip() or value != value.strip()):
+            raise ValueError("invalid property; expected label|value within Manager's limits")
+    text = args["text"]
+    if len(text) > 20 or not all(TEXT.fullmatch(line) for line in text):
+        raise ValueError("Manager allows at most 20 text lines of up to 120 printable ASCII characters")
+
+    # Reserve the maximum length of Manager v0.32.4's generated fields for an
+    # ordinary zstd-compressed executable with no assets (the only allowed form).
+    # No key, actual version, hash, compression or output is needed here.
+    records = ["package=" + "0" * 32, "version=" + "0" * 48, "sequence=" + str(2**64 - 1),
+               "platform=qnx6.5-armv7le", f"size={MAX_PAYLOAD}", "sha256=" + "0" * 64,
+               f"stored_size={MAX_PAYLOAD}", "stored_sha256=" + "0" * 64]
+    for field, values in args.items():
+        records.extend(f"{field}={v}" for v in values)
+    if sum(len(record) + 1 for record in records) > MAX_MANIFEST:
+        raise ValueError("declaration could exceed Manager's 2048-byte manifest budget")
+
+
+def check_abi(prefix):
+    """Require the module note where Manager's packager will actually see it."""
+    if len(prefix) < ELF_HEADER.size:
+        raise ValueError("expected a little-endian ELF32 ARM module (ET_DYN)")
+    ident, elf_type, machine, version, _, phoff, _, flags, _, phsize, phnum, *_ = ELF_HEADER.unpack_from(prefix)
+    if (ident[:7] != b"\x7fELF\x01\x01\x01" or elf_type != 3 or machine != 40 or version != 1
+            or flags >> 24 != 5 or flags & 0x400):
+        raise ValueError("expected a little-endian ELF32 ARM EABI5 module (ET_DYN, not hard-float)")
+    if (phoff < ELF_HEADER.size or phsize < PROGRAM_HEADER.size or not 1 <= phnum <= 64
+            or phoff + phsize * phnum > len(prefix)):
+        raise ValueError("unreadable ELF program header table in Manager's first 64 KiB")
+
+    notes = []
+    for i in range(phnum):
+        kind, off, _, _, size, *_ = PROGRAM_HEADER.unpack_from(prefix, phoff + phsize * i)
+        end = off + size
+        if kind != 4 or end > len(prefix):  # PT_NOTE; same read window as Manager.
+            continue
+        while off + NOTE_HEADER.size <= end:
+            namesz, descsz, kind = NOTE_HEADER.unpack_from(prefix, off)
+            name = off + NOTE_HEADER.size
+            desc = name + ((namesz + 3) & ~3)
+            off = desc + ((descsz + 3) & ~3)
+            if namesz > 64 or descsz > 1024 or off > end:
+                break
+            if namesz == 4 and prefix[name:name + 4] == b"NBT\0" and kind == 1 and descsz >= 12:
+                notes.append(struct.unpack_from("<III", prefix, desc))
+    if notes != [MODULE_ABI]:
+        raise ValueError("expected one NBT module ABI 1.1 note in Manager's first 64 KiB")
+
+
+def check_payload(path):
+    if not path.is_file():
+        raise ValueError("module must be a regular file")
+    with path.open("rb") as source:
+        if source.seek(0, 2) > MAX_PAYLOAD:
+            raise ValueError("executable exceeds Manager's 64 MiB limit")
+        source.seek(0)
+        check_abi(source.read(NOTE_READ))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("module", type=Path, help="the SDK-verified app module")
+    parser.add_argument("--args", type=Path, default=Path("release/package.args"))
+    params = parser.parse_args()
+    for path, check in ((params.args, lambda path: check_declaration(read_declaration(path))),
+                        (params.module, check_payload)):
+        try:
+            check(path)
+        except (ValueError, OSError) as exc:
+            sys.exit(f"Development preflight: {path}: {exc}")
+    print("Development preflight passed: unsigned declaration and NBT module ABI 1.1.")
+    print("No package was created or signed; not an installation or vehicle check.")
+
+
+if __name__ == "__main__":
+    main()
