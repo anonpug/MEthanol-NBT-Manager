@@ -21,9 +21,9 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 
 ## Preview
 
-<img src="docs/assets/planner-preview.svg" alt="Illustrated desktop planner showing manual fuel inputs and rotary controls" width="760">
+<img src="docs/assets/planner-preview.svg" alt="Illustration of the original MEthanol dashboard with current ethanol, target blend, fuel amounts and presets" width="960">
 
-*Illustration of the desktop-only controls with sample inputs. Not a screenshot, a head-unit test, or fueling guidance.*
+*Original design reference: graphite panels, a cyan ethanol gauge, and a single E30–E85/Custom preset row. The dashboard is designed to fit on one screen, with advanced settings behind the OPTION button. This is an illustration with sample values, not a screenshot or fueling guidance.*
 
 ## Compatibility
 
