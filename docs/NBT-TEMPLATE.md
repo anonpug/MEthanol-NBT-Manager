@@ -20,7 +20,7 @@ make test-ui NBT_SDK_DIR=/absolute/path/to/sdk
 make check-package NBT_SDK_DIR=/absolute/path/to/sdk
 ```
 
-The package preflight checks the locked development module and its unsigned release inputs. It does not sign or produce an install package, enroll a key, or connect to a car.
+The package preflight checks the locked development module and its unsigned release inputs. The module's idle loop uses the runner's sleep API on ARM rather than depending on the unsupported polling wait; the locked native test fixture exercises the same idle path. The interactive off-car preview retains the SDK’s normal event wait. It does not sign or produce an install package, enroll a key, or connect to a car.
 
 Planner editing needs independently verified, fresh, compatible Park and exact-zero-speed inputs, plus visibility, focus and preemption evidence. The isolated test boundary models that decision without inventing a provider or connecting it to the current ARM dashboard. An unknown or stale reading is not proof the car is stationary. The [Manager v0.32.4 car-data bridge](https://github.com/NBTFoundry/manager/blob/v0.32.4/docs/app-bridge.md#6-car-data-capability-car-data-bridge-16) returns a latest value and sequence; a new app polling timestamp is not the producer's measurement time. Do not promote cached values into permission to edit.
 
