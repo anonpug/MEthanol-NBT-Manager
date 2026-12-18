@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 250" role="img" aria-labelledby="title desc">
+<title id="title">MEthanol for NBT Manager</title><desc id="desc">Dark dashboard-inspired project banner with amber fuel drop and iDrive 6 label.</desc>
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#202934"/><stop offset="1" stop-color="#0d1219"/></linearGradient><linearGradient id="drop" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffe3ab"/><stop offset="1" stop-color="#ff9e3c"/></linearGradient></defs>
+<rect x="1" y="1" width="958" height="248" rx="20" fill="url(#bg)" stroke="#424d5c" stroke-width="2"/>
+<path d="M31 2H240" stroke="#ffb55c" stroke-width="3"/>
+<path d="M645 210a140 140 0 0 1 275-43M678 210a108 108 0 0 1 208-37" fill="none" stroke="#3a4656" stroke-width="2"/>
+<path d="M666 170a127 127 0 0 1 63-80" fill="none" stroke="#ffb55c" stroke-width="5" stroke-linecap="round"/>
+<path d="M786 82c-19 29-47 49-47 77a47 47 0 0 0 94 0c0-28-28-48-47-77Z" fill="url(#drop)"/>
+<path d="M758 160c0 13 8 23 20 27" fill="none" stroke="#fff3d2" stroke-width="4" stroke-linecap="round"/>
+<g font-family="system-ui,Segoe UI,Arial,sans-serif">
+<text x="53" y="59" fill="#ffc779" font-size="18" font-weight="700" letter-spacing="3">NBT MANAGER / IDRIVE 6</text>
+<text x="49" y="140" fill="#f5f7f9" font-size="72" font-weight="750" letter-spacing="-2">MEthanol</text>
+<text x="55" y="188" fill="#c6d0dd" font-size="25">Manual ethanol blend planner</text>
+</g></svg>

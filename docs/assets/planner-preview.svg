@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 365" role="img" aria-labelledby="title desc">
+<title id="title">MEthanol desktop controls illustration</title><desc id="desc">Three example input rows beside a rotary controller diagram. Not an actual screenshot.</desc>
+<rect x="1" y="1" width="758" height="363" rx="16" fill="#10161e" stroke="#505d6c" stroke-width="2"/>
+<g font-family="system-ui,Segoe UI,Arial,sans-serif">
+<text x="36" y="52" fill="#f7f9fa" font-size="29" font-weight="700">MEthanol</text>
+<text x="36" y="80" fill="#ffbf71" font-size="14" font-weight="700" letter-spacing="2">DESKTOP PREVIEW · ILLUSTRATION</text>
+<path d="M36 102H724" stroke="#3a4757"/>
+<rect x="36" y="121" width="416" height="49" rx="6" fill="#1b2531"/>
+<rect x="36" y="179" width="416" height="49" rx="6" fill="#1b2531"/>
+<rect x="36" y="237" width="416" height="49" rx="6" fill="#33291f" stroke="#ffb861" stroke-width="2"/>
+<g fill="#edf2f7" font-size="18"><text x="51" y="152">Tank capacity</text><text x="51" y="210">Fuel remaining</text><text x="51" y="268">Target ethanol</text></g>
+<g fill="#ffd196" font-size="18" font-weight="700" text-anchor="end"><text x="432" y="152">60 L</text><text x="432" y="210">15 L</text><text x="432" y="268">30%</text></g>
+<circle cx="591" cy="189" r="57" fill="#1b2531" stroke="#586879" stroke-width="2"/>
+<circle cx="591" cy="189" r="37" fill="#273240" stroke="#ffb861" stroke-width="2"/>
+<circle cx="591" cy="189" r="5" fill="#ffb861"/>
+<path d="M540 154a62 62 0 0 1 48-27m58 99a62 62 0 0 1-49 25" fill="none" stroke="#ffb861" stroke-linecap="round" stroke-width="3"/>
+<text x="591" y="282" fill="#d8e0e9" text-anchor="middle" font-size="16">Turn to select · Press to edit</text>
+<path d="M36 310H724" stroke="#3a4757"/><text x="36" y="339" fill="#bdc9d6" font-size="15">Sample inputs only. Not for fueling.</text>
+</g></svg>

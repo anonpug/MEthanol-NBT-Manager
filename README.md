@@ -1,43 +1,50 @@
+<div align="center">
+  <img src="docs/assets/methanol-banner.svg" alt="MEthanol · Ethanol blend planner · NBT Manager" width="960">
+</div>
+
 # MEthanol for NBT Manager
 
-Standalone development project for a manual ethanol blend planner on
-BMW NBT Evo (iDrive 6), using the NBTFoundry SDK and NBT Manager. It does
-not require the original Custom-ID6-Apps installer or any of its apps,
-BMW framework binaries, or the legacy QNX 6.5 SDK.
+A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **NBT Manager’s App Manager**. It does not use the original Custom-ID6-Apps installer, install other M Apps, or need BMW framework binaries or the legacy QNX 6.5 SDK.
 
-**Not installable yet.** The ARM proof exposes only a locked screen and
-runs a synthetic arithmetic check at startup. No editable vehicle UI,
-packaging, signing, target configuration, or installation is enabled.
-The desktop-only rotary preview uses synthetic preset inputs and is not
-compiled into ARM/QNX builds.
+[What it does](#what-it-does) · [Preview](#preview) · [Compatibility](#compatibility) · [Build and test](#build-and-test) · [Credits](#credits)
+
+> [!IMPORTANT]
+> **Development only. No car installer is available.** The ARM build opens a locked screen and runs a synthetic math check. The editable preview runs on desktop only.
+
+## What it does
+
+| Feature | Where it stands |
+| --- | --- |
+| **Manual blend planning** | The planner calculates how much of two fuels to add from the entered tank volume, ethanol percentages and target. It does not read an ethanol sensor. |
+| **iDrive-style rotary controls** | The desktop preview lets you select a field, adjust a value, and confirm or cancel with the controller-style controls. |
+| **Input checks** | The planner flags invalid values, mixes that cannot reach the target, and plans that exceed available tank space. |
+
+## Preview
+
+<img src="docs/assets/planner-preview.svg" alt="Illustrated desktop planner showing manual fuel inputs and rotary controls" width="760">
+
+*Illustration of the desktop-only controls with sample inputs. Not a screenshot, a head-unit test, or fueling guidance.*
+
+## Compatibility
+
+| Target | Status |
+| --- | --- |
+| Linux desktop | Planner tests passed. The graphical preview requires X11, EGL and GLES development libraries. |
+| NBT Manager ARM module | Built with the pinned SDK and passed the NBTFoundry ABI 1.1 checker. This verifies the module format, not vehicle behavior. |
+| BMW NBT Evo ID6, `NBTevo_P18362I` | Development target; no in-car test yet. Running alongside M Apps has not been verified. |
+
+MEthanol is intended to open in **NBT Manager’s App Manager**, not as an app under **My Vehicle**. No vehicle install should be attempted from this source build.
 
 ## Build and test
 
-Run `make test` with make, GCC and G++ to check the planner without an
-SDK or a vehicle. It tests the expected synthetic blend, input bounds,
-confirm/cancel, unreachable blend, insufficient room, and invalid input.
+Run `make test` with Make, GCC and G++ to test the planner without an SDK or a vehicle. See the [developer guide](docs/DEVELOPMENT.md) for the pinned SDK, ARM build, and desktop controls.
 
-For NBT Manager development, use
-[NBTFoundry SDK at 0ea6d572](https://github.com/NBTFoundry/sdk/tree/0ea6d572efcde40a8f32a22d41b224fd50cd980b)
-with all of its Git submodules initialized. Install NBTFoundry toolchain
-1.3.0 according to the SDK's instructions (`make toolchain` in SDK).
-Then build the locked proof:
+## Before a vehicle release
 
-    make module NBT_SDK_DIR=/absolute/path/to/sdk
+- Confirm fresh, independent Park and zero-speed readings on the target firmware. Missing, stale or conflicting values must keep editing locked.
+- Verify camera and parking-sensor priority, loss of focus, clean close/reopen and reboot behavior.
+- Confirm the manager/runner combination, installation path and recovery plan before packaging. Do not use simulated vehicle inputs or disable safety checks.
 
-On Linux with X11, EGL and GLES development libraries, run
-`make host NBT_SDK_DIR=/absolute/path/to/sdk` and launch
-`./build/methanol-host` to try the simulator. Turn/arrow to select or
-adjust; press/Enter to edit or confirm; BACK/Backspace cancels an edit.
-This is UI development, not fuel guidance for a real car.
+## Credits
 
-## Vehicle release requirements
-
-- Verify fresh, independent Park and zero-speed readings on the intended
-  firmware. Missing, stale and contradictory data must keep edits locked.
-- Verify camera/parking-sensor priority, focus loss, clean close/reopen and
-  reboot. Validate matching manager/runner versions and a recovery plan.
-- Confirm the real hardware and installation path before making any
-  package. Do not substitute synthetic inputs or disable safety checks.
-
-See [DISCLAIMER.md](DISCLAIMER.md) and [NOTICE.md](NOTICE.md).
+The portable planner comes from the [MEthanol work in Custom-ID6-Apps](https://github.com/anonpug/Custom-ID6-Apps/tree/f4be9163c3256dd62eccd03271a6e696d3642e3e). This standalone port uses the [NBTFoundry SDK](https://github.com/NBTFoundry/sdk). See [third-party notices](NOTICE.md), [licenses](LICENSE), and the [disclaimer](DISCLAIMER.md).
