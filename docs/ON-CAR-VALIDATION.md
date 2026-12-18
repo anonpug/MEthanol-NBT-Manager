@@ -54,3 +54,17 @@ On the same head unit and Manager 0.42.0, the separate owner-signed [Parked Chec
 This is positive evidence for field delivery and accepted value shapes on the tested setup; it is not an authoritative Park or standstill reading. As noted in [the stationary bridge evidence](STATIONARY-BRIDGE.md), Manager can advance the sequence after repeating a cached value. Neither upstream measurement time nor the gear value or mapping was captured. No deliberate gear change or moving-car test was requested. Leave the editor locked. The next engineering work is to establish a documented, fresh stationary-context source, not to repeat this transport check.
 
 Probe source `f9fe25c8c1f6358f8bf5122d1dfa25eabf366665`; module SHA-256 `d4c75a2c007121c366a29852a3d9f6da20dd704ada2b5f7e3523604fbd7cc521`; signed probe SHA-256 `13aeb8e5aa32dc0bd1e3354101d241c6e5198a9687a07db0b031f3938c0c90af`.
+
+## Ungated manual planner: 0.2.0-beta.1 (sequence 3)
+
+The owner chose to remove the Park gate for this build: the manual fuel planner is always editable and reads no vehicle data. This supersedes the editor-context release gate above for this package only. Fuel level, ethanol and pump composition stay manual entries. Package permissions are unchanged from smoke.2 (`show,controller,runner`; optional `status,live-settings`; no car-data).
+
+- Source: branch `feature/manual-editor-ungated`, commit `4a2a19e` (ported from `a48c92d` onto `f380c19`, plus a dashboard footer that no longer claims controls are locked).
+- Built on Windows with SDK `0ea6d572`, toolchain 1.3.0 (Windows x86-64, SDK-pinned SHA-256) and MSYS2 make 4.4.1. The LVGL archive (483 objects) exceeded the Windows command-line limit, so it was created with the same pinned `llvm-ar rcs` and an identical object list via a response file; SDK and toolchain were unmodified.
+- `make test` (all portable suites, 10 package-contract tests) passed with GCC 14 (Cygwin). `make check-package` passed: SDK `check_module.py` reports a valid NBT module (ABI 1.1) and the repository preflight passed.
+- ARM module SHA-256: `13d75d94186012e21a70486c16a1bdd398a6e36f5666489629a942348190e5f1` (1,986,096 bytes).
+- Packaged with NBT Manager `v0.42.0` (`2c9196f`) `tools/package.py --compress none`, app `methanol`, version `0.2.0-beta.1`, sequence 3, signed locally by the owner's existing developer key.
+- Independently verified: NBTMGR1 framing, exact manifest, payload identical to the built module, RSA-3072/SHA-256 signature with the owner's public key (fingerprint `b0f8f484c9eef21d`), the same key verifies installed smoke.2 (sequence 2), and identical permissions.
+- Signed package SHA-256: `669c3bd8efc580a62e717cc733269fa6dbbca35753c57dbf561fc207a01a6a55` (1,987,059 bytes).
+
+Not run on this Windows machine: `make test-ui`, `make check-lifecycle` and the host preview (they need Linux X11/EGL/GLES). Not yet confirmed on the car: install/update over smoke.2, launch, dashboard layout and BMW orange, OPTION opens Fuel Settings, knob editing of every manual field, gallons default and liters switch, accent change from Manager and in-app Appearance, settings BACK steps up one level, short BACK on the dashboard exits, held BACK, and camera/warning preemption and resume. Preferences are not persisted by this build; entries reset when the app restarts.

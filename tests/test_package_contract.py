@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
-"""Test the locked package contract without an SDK, signer, network or car."""
+"""Test the package contract without an SDK, signer, network or car."""
 from pathlib import Path
 import re
 import struct

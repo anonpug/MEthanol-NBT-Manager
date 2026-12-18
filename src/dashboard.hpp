@@ -199,11 +199,11 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
   text(740, 457, 504, d.plan_locked ? "OPTION: VERIFY OR RESET" : "OPTION: FUEL SETTINGS",
        where.fonts.line, muted, LV_TEXT_ALIGN_RIGHT);
 #else
-  constexpr uint32_t lock_warning = 0xffa84c;  // warning role, not the user accent
-  text(36, 457, 690, "Development build: controls locked", where.fonts.line, lock_warning,
-       LV_TEXT_ALIGN_LEFT);
-  text(740, 457, 504, "Verified Park required", where.fonts.line, muted,
-       LV_TEXT_ALIGN_RIGHT);
+  // Vehicle build: manual inputs only, editing is not gated on gear.
+  text(36, 457, 690, d.plan_locked ? "Manual fuel inputs  |  Plan locked" : "Manual fuel inputs",
+       where.fonts.line, d.plan_locked ? d.accent : muted, LV_TEXT_ALIGN_LEFT);
+  text(740, 457, 504, d.plan_locked ? "OPTION: VERIFY OR RESET" : "OPTION: FUEL SETTINGS",
+       where.fonts.line, muted, LV_TEXT_ALIGN_RIGHT);
 #endif
   return ok ? 0 : -1;
 }

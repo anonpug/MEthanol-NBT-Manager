@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""Check MEthanol's locked ARM module and unsigned NBT Manager declaration.
+"""Check MEthanol's ARM module and unsigned NBT Manager declaration.
 
 This is deliberately not a general-purpose packager. No signature, permission,
 or artifact is produced. See NBTFoundry/manager v0.32.4 tools/package.py and
