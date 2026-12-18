@@ -157,7 +157,7 @@ NBT_MOD_LDFLAGS += --strip-debug
 else ifneq ($(ME_KEEP_DWARF),1)
 $(error ME_KEEP_DWARF must be 0 or 1)
 endif
-module_objs := $(BUILD_DIR)/main-mod.o $(BUILD_DIR)/mix-mod.o
+module_objs := $(BUILD_DIR)/main-mod.o $(BUILD_DIR)/mix-mod.o $(BUILD_DIR)/state-mod.o
 module_stamp := $(BUILD_DIR)/.module-config
 module_image := $(BUILD_DIR)/methanol.so
 module_license := MPL-2.0 AND MIT
@@ -179,6 +179,8 @@ $(module_stamp): FORCE | prepare-build
 $(BUILD_DIR)/main-mod.o: src/main.cpp $(module_stamp) | nbt-sdk-mod
 	$(NBT_MOD_CXX) $(module_cxx) $(dep) -c $< -o $@
 $(BUILD_DIR)/mix-mod.o: src/core/methanol_mix.c $(module_stamp) | nbt-sdk-mod
+	$(NBT_MOD_CC) $(module_c) $(dep) -c $< -o $@
+$(BUILD_DIR)/state-mod.o: src/core/methanol_state.c $(module_stamp) | nbt-sdk-mod
 	$(NBT_MOD_CC) $(module_c) $(dep) -c $< -o $@
 # The SDK checker needs both files. If either one is lost, relink the pair.
 $(module_image) $(module_image).map &: $(module_objs) $(NBT_SDK_MOD_DEPS) $(module_stamp)
