@@ -16,7 +16,10 @@ class Preview {
  public:
   enum Screen { Menu, Plan, Sources, Profiles, Vehicle, Targets, Verify, History, Live, Appearance };
   Preview(const Workspace& model, uint64_t now) : model_(model), screen_(Plan), now_(now),
-              sample_seq_(0), adjust_(None), draft_(0),
+              sample_seq_(model.state.capacity_event.sequence > model.state.idrive_event.sequence ?
+                          model.state.capacity_event.sequence : model.state.idrive_event.sequence),
+              adjust_(None), draft_(0), capacity_review_(None), shown_estimate_(0),
+              review_liters_(0), review_capacity_(0), review_opened_(0),
               history_(0), focus_(0), restore_action_(None), preset_focus_(0), notice_(NULL),
               rows_used_(0), categories_(true), view_{draw_settings, NULL, this, 1}, messages_count_(0) {}
   Preview() : Preview(Workspace(), 1000) {
@@ -34,10 +37,17 @@ class Preview {
 
   void open(Screen screen = Menu) {
     if (screen != Menu) screen_ = screen;
-    adjust_ = restore_action_ = None; notice_ = NULL; focus_ = 0; categories_ = screen == Menu;
+    capacity_review_ = adjust_ = restore_action_ = None; shown_estimate_ = 0;
+    notice_ = NULL; focus_ = 0; categories_ = screen == Menu;
   }
   Screen screen() const { return screen_; }
+  // Host QA clock only; advancing time never creates observations.
+  void advance_fixture_ms(uint64_t elapsed) {
+    if (elapsed > UINT64_MAX - now_) return;
+    now_ += elapsed; me_expire_live(&model_.state, now_);
+  }
   bool up() {
+    if (capacity_review_ != None) { leave_capacity_review(); return true; }
     if (categories_) return false;
     categories_ = true;
     focus_ = 0;
@@ -45,6 +55,8 @@ class Preview {
   }
   bool navigate(nbt::ui::NavKey key) {
     using namespace nbt::ui;
+    if (capacity_review_ != None && key == kNavLeft) { leave_capacity_review(); return true; }
+    if (capacity_review_ != None && (key == kNavOption || key == kNavQuit)) leave_capacity_review();
     if (key == kNavLeft && !categories_) { categories_ = true; return true; }
     if (!categories_) return false;
     if (key == kNavRight || key == kNavSelect) { categories_ = false; focus_ = 0; return true; }
@@ -106,20 +118,7 @@ class Preview {
         metric("Flex fuel ethanol", Flex, p.flex, false);
         slots(p, true);
         break;
-      case Vehicle: {
-        metric("Tank capacity", Capacity, p.capacity, true);
-        row("Tank capacity coarse -", CapDown);
-        row("Tank capacity coarse +", CapUp);
-        manual_row("Manual remaining fuel", Remaining);
-        row("Volume units", Units, model_.gallons() ? "US gallons" : "Liters");
-        row("Current remaining fuel", None, current.has_level ? volume(current.remaining, scratch_) : "--");
-        row("Tank level", None, level_percent(current, p, scratch_));
-        row("Level source", None, level_source(current, p));
-        double capacity;
-        const bool ready = me_capacity_suggest(&model_.state, now_, &capacity);
-        row("Use suggested capacity", UseCapacity, ready ? volume(capacity, scratch_) : "Unavailable");
-        break;
-      }
+      case Vehicle: vehicle_rows(page, current); break;
       case Targets:
         slots(p, false);
         break;
@@ -221,7 +220,10 @@ class Preview {
     focus_ = i; notice_ = NULL;
     const unsigned id = actions_[i];
     if (disabled_[i]) {
-      notice_ = model_.state.locked ? "Plan locked: use Verify or reset the plan" :
+      notice_ = id == UseCapacity ? capacity_reason(me_capacity_progress(&model_.state, now_)) :
+          id == ConfirmCapacity ? "Not changed. Go back to review." :
+          id == Remaining && !model_.prefs().capacity ? "Set tank capacity before entering remaining fuel." :
+          model_.state.locked ? "Plan locked: use Verify or reset the plan" :
           screen_ == Verify ? "Start verification and confirm a valid post-fill reading" :
                               "Unavailable for the selected source or plan";
       return;
@@ -257,7 +259,29 @@ class Preview {
       case Units: p.units = !p.units; outcome(model_.update_prefs(p)); return;
       case CapDown: outcome(set_number(Capacity, p.capacity - (model_.gallons() ? 3.785411784 : 5))); return;
       case CapUp: outcome(set_number(Capacity, p.capacity + (model_.gallons() ? 3.785411784 : 5))); return;
-      case UseCapacity: outcome(me_capacity_accept(&model_.state, now_)); return;
+      case UseCapacity: case FactoryCapacity: {
+        if (!model_.may_edit()) return;
+        const me_capacity_report report = me_capacity_progress(&model_.state, now_);
+        if (id == UseCapacity && (report.status != ME_CAPACITY_READY || report.liters != shown_estimate_)) {
+          notice_ = "Estimate changed. Review the latest readings."; return;
+        }
+        capacity_review_ = id;
+        review_liters_ = id == UseCapacity ? shown_estimate_ : 60.;
+        review_capacity_ = p.capacity; review_opened_ = model_.state.opened;
+        focus_ = 0; return;  // the first, default action in review is Keep current capacity
+      }
+      case CancelCapacity: leave_capacity_review(); return;
+      case ConfirmCapacity: {
+        const unsigned kind = capacity_review_;
+        const bool ok = model_.may_edit() && review_capacity_ == p.capacity &&
+            review_opened_ == model_.state.opened &&
+            (kind == UseCapacity ? me_capacity_accept_shown(&model_.state, now_, review_liters_) :
+             kind == FactoryCapacity && me_capacity_select_nominal(&model_.state, review_liters_));
+        leave_capacity_review();
+        notice_ = ok ? "Capacity saved. Recheck the remaining fuel." :
+            "Not changed. Review or enter capacity manually.";
+        return;
+      }
       case EthanolSource: p.ethanol_manual = !p.ethanol_manual; outcome(model_.update_prefs(p)); return;
       case LevelSource: p.level_manual = !p.level_manual; outcome(model_.update_prefs(p)); return;
       case ConfirmE: case ConfirmP: case ConfirmT:
@@ -269,29 +293,7 @@ class Preview {
       case DiscardVerify: outcome(model_.discard_fill(now_)); return;
       case Previous: if (history_ + 1 < p.history_count) ++history_; return;
       case Next: if (history_) --history_; return;
-      case Sample: {
-        // A sample represents five synthetic seconds. Two interim transport
-        // frames keep the prior ethanol sample timestamp, so they maintain
-        // cadence without adding invented trend points or stretching freshness.
-        if (model_.state.ethanol.valid) {
-          const me_sample prior = model_.state.ethanol;
-          for (unsigned offset = 2000; offset <= 4000; offset += 2000) {
-            const uint64_t t = now_ + offset;
-            const me_sample level = {100.0 / 3.0, t, 1};
-            me_samples(&model_.state, t, t, prior, level);
-          }
-        }
-        now_ += 5000;
-        const me_sample e = {20.0, now_, 1};
-        const me_sample l = {100.0 / 3.0, now_, 1};
-        me_samples(&model_.state, now_, now_, e, l);
-        // Each button press is a new fixture event. Never assign producer
-        // identity to a cached vehicle payload or re-use it as a new event.
-        me_capacity_observe_event(&model_.state, now_, now_, ++sample_seq_,
-                                  "{\"fuel\":{\"tanklevel\":20,\"range\":140,\"reserve\":4}}");
-        restore_action_ = Sample;
-        return;
-      }
+      case Sample: case FuelSample: simulated_sample(id); return;
       default: return;
     }
   }
@@ -354,7 +356,8 @@ class Preview {
   enum Id { None, Capacity, Remaining, Ethanol, Target, Gas, Flex, Fill, Tolerance,
      Full, Partial, Minimum, Smart, Lock, Reset, Units, CapDown, CapUp, UseCapacity,
      EthanolSource, LevelSource, ConfirmE, ConfirmP, ConfirmT, StartVerify, SaveVerify,
-     DiscardVerify, Previous, Next, Sample, Jump = 40, Accent = 60,
+     DiscardVerify, Previous, Next, Sample, FactoryCapacity, ConfirmCapacity, CancelCapacity,
+     FuelSample, Jump = 40, Accent = 60,
      SaveProfile = 70, LoadProfile = 80, SaveTarget = 90, LoadTarget = 100 };
   Workspace model_;
   Screen screen_;
@@ -362,6 +365,9 @@ class Preview {
   uint64_t sample_seq_;
   unsigned adjust_;
   double draft_;
+  unsigned capacity_review_;
+  double shown_estimate_, review_liters_, review_capacity_;
+  uint64_t review_opened_;
   unsigned history_;
   size_t focus_;
   unsigned restore_action_;
@@ -377,6 +383,100 @@ class Preview {
   nbt::ui::Custom view_;
   const char* messages_[nbt::ui::kPageLines];
   size_t messages_count_;
+
+  void leave_capacity_review() {
+    restore_action_ = capacity_review_;
+    capacity_review_ = None; review_liters_ = shown_estimate_ = 0;
+    focus_ = 0; notice_ = NULL;
+  }
+  const char* capacity_reason(const me_capacity_report& r) const {
+    switch (r.status) {
+      case ME_CAPACITY_MANUAL: return "Manual source. Choose live fuel level to estimate.";
+      case ME_CAPACITY_WAITING: return "Need fresh remaining liters and fuel-level %.";
+      case ME_CAPACITY_GATHERING: return "Collecting pairs. Tank setting unchanged.";
+      case ME_CAPACITY_FILL_CONFLICT: return "Planned fill exceeds estimate. Check fill amount.";
+      case ME_CAPACITY_READY: return "Sensor estimate only. Review before applying.";
+      default: return model_.state.locked ? "Plan locked. Capacity cannot change." :
+          "Capacity changes need an active, parked session.";
+    }
+  }
+  const char* estimate_value(const me_capacity_report& r) {
+    switch (r.status) {
+      case ME_CAPACITY_READY: return approximate_volume(r.liters);
+      case ME_CAPACITY_MANUAL: return "Manual source";
+      case ME_CAPACITY_WAITING: return "No fresh pair";
+      case ME_CAPACITY_GATHERING:
+        snprintf(scratch_, sizeof(scratch_), "%u/%u pairs", r.pairs, unsigned(ME_CAPACITY_REQUIRED_PAIRS));
+        return scratch_;
+      case ME_CAPACITY_FILL_CONFLICT: return "Fill too large";
+      default: return "Unavailable";
+    }
+  }
+  const char* approximate_volume(double liters) {
+    if (model_.gallons()) snprintf(scratch_, sizeof(scratch_), "~%.1f gal", model_.display_volume(liters));
+    else snprintf(scratch_, sizeof(scratch_), "~%.0f L", liters);
+    return scratch_;
+  }
+  void vehicle_rows(nbt::ui::Page& page, const me_view& current) {
+    const me_prefs& p = model_.prefs();
+    const me_capacity_report r = me_capacity_progress(&model_.state, now_);
+    if (capacity_review_ != None) {
+      const bool estimate = capacity_review_ == UseCapacity;
+      const bool unchanged = p.capacity == review_capacity_ && review_opened_ == model_.state.opened;
+      const bool usable = model_.may_edit() && unchanged && (estimate ?
+          r.status == ME_CAPACITY_READY && r.liters == review_liters_ : p.fill <= review_liters_);
+      page.add_line(estimate ? "Check this estimate against the factory spec." :
+          "US 2017 340i xDrive sedan, original tank only.");
+      if (!usable) page.add_line(!estimate && p.fill > review_liters_ ?
+          "The planned fill exceeds this capacity." : "No longer available. Keep your current setting.");
+      else page.add_line(estimate ? "Remaining fuel must be confirmed separately." :
+          "BMW: approx. 60 L / 15.8 US gal. Sets 60 L.");
+      row("Keep current capacity", CancelCapacity);
+      row(estimate ? "Apply sensor estimate" : "Apply factory capacity", ConfirmCapacity,
+          estimate ? (usable ? approximate_volume(review_liters_) : "Unavailable") :
+                     volume(review_liters_, scratch_), !usable);
+      row("Current tank capacity", None, p.capacity > 0 ? volume(p.capacity, scratch_) : "Not set");
+      return;
+    }
+    shown_estimate_ = r.status == ME_CAPACITY_READY ? r.liters : 0.;
+    if (current.capacity_conflict) page.add_line("Fuel exceeds set capacity. Check tank size.");
+    else if (!notice_) page.add_line(capacity_reason(r));
+    if (p.capacity > 0 || adjust_ == Capacity) metric("Tank capacity", Capacity, p.capacity, true);
+    else row("Tank capacity", Capacity, "Not set");
+    row("Volume units", Units, model_.gallons() ? "US gallons" : "Liters");
+    row("Fuel level source", LevelSource, p.level_manual ? "Manual" : "Simulated live");
+    row("Review sensor estimate", UseCapacity, estimate_value(r), r.status != ME_CAPACITY_READY);
+    row("Factory: 2017 US 340i xDrive sedan", FactoryCapacity, model_.gallons() ? "~15.8 gal" : "~60 L");
+    if (!p.level_manual) row("Add simulated fuel sample", FuelSample);
+    manual_row("Manual remaining fuel", Remaining);
+    row("Current remaining fuel", None, current.has_level ? volume(current.remaining, scratch_) : "--");
+    row("Tank level", None, level_percent(current, p, scratch_));
+    row("Level source", None, level_source(current, p));
+    row("Confirm tank and remaining fuel", ConfirmT, model_.state.tank_confirmed ? "Confirmed" : "");
+    row("Tank capacity coarse -", CapDown); row("Tank capacity coarse +", CapUp);
+  }
+  void simulated_sample(unsigned id) {
+    // Host-only QA: neither reading is calculated from the configured tank.
+    // A fuel-only event must not refresh ethanol or invent ethanol trend points.
+    if (sample_seq_ == UINT64_MAX || now_ > UINT64_MAX - 5000) return;
+    const me_sample prior = model_.state.ethanol;
+    if (model_.state.last_frame) {
+      for (unsigned offset = 2000; offset <= 4000; offset += 2000) {
+        const uint64_t t = now_ + offset;
+        const me_sample level = {100.0 / 3.0, t, 1};
+        me_samples(&model_.state, t, t, prior, level);
+      }
+    }
+    now_ += 5000;
+    const me_sample e = id == Sample ? me_sample{20.0, now_, 1} : prior;
+    const me_sample l = {100.0 / 3.0, now_, 1};
+    me_samples(&model_.state, now_, now_, e, l);
+    // One CDS observation populates the direct readout and feeds the estimator.
+    const char* payload = "{\"fuel\":{\"tanklevel\":20,\"range\":140,\"reserve\":4}}";
+    ++sample_seq_;
+    me_idrive_fuel_event(&model_.state, now_, now_, sample_seq_, payload);
+    restore_action_ = id;
+  }
 
   static const char* title(Screen screen) {
     static const char* const names[] = {"Fuel Settings", "Plan", "Sources and confirmation",
@@ -505,7 +605,8 @@ class Preview {
     return me_format_blend(eth, 0, out, sizeof(out));
   }
   static const char* level_source(const me_view& current, const me_prefs& p) {
-    return p.level_manual ? "Manual level" : current.from_idrive ? "Simulated iDrive" :
+    return p.level_manual ? "Manual level" : current.capacity_conflict ? "Capacity mismatch" :
+           current.from_idrive ? "Simulated iDrive" :
            current.has_level ? "Simulated OBD level" : "Auto level: waiting";
   }
   static const char* level_percent(const me_view& current, const me_prefs& p, char (&out)[32]) {
@@ -540,6 +641,7 @@ class Preview {
   static const char* phase(me_phase state) {
     switch (state) {
       case ME_SET_CAPACITY: return "Set tank capacity first";
+      case ME_TANK_CAPACITY_CONFLICT: return "Fuel exceeds set capacity. Check tank size.";
       case ME_CONFIRM_ETHANOL: return "Confirm current ethanol";
       case ME_CONFIRM_PUMP: return "Confirm pump compositions";
       case ME_CONFIRM_TANK: return "Confirm tank and remaining fuel";
@@ -564,13 +666,14 @@ class Preview {
   void outcome(bool ok) { notice_ = ok ? "Updated" : "Not changed: check plan and inputs"; }
   bool disabled(unsigned id) const {
     const me_state& s = model_.state;
-    if (id == None || id == Sample || id == Previous || id == Next || id == Reset) return false;
+    if (id == None || id == Sample || id == FuelSample || id == CancelCapacity ||
+        id == Previous || id == Next || id == Reset) return false;
     const bool pending = s.prefs.history_count && s.prefs.history[0].status <= ME_FILL_MATCHED;
     if (id == StartVerify) return !pending || s.verifying;
     if (id == DiscardVerify) return !pending;
     if (s.locked) return true;
     if (id == Ethanol && !s.prefs.ethanol_manual) return true;
-    if (id == Remaining && !s.prefs.level_manual) return true;
+    if (id == Remaining && (!s.prefs.level_manual || !s.prefs.capacity)) return true;
     if (screen_ == Verify && (id == ConfirmE || id == SaveVerify)) {
       if (!s.verifying || !me_get_readings(&s, now_).has_ethanol) return true;
       if (id == SaveVerify && (!s.active_confirmed || (!s.prefs.ethanol_manual && !me_stable(&s, now_))))
@@ -578,9 +681,9 @@ class Preview {
     }
     return false;
   }
-  void row(const char* label, unsigned id, const char* value = "") {
+  void row(const char* label, unsigned id, const char* value = "", bool unavailable = false) {
     if (rows_.add(label, nbt::ui::kItemEntry, value, id != None && adjust_ == id ? nbt::ui::kItemPicked : 0)) {
-      disabled_[rows_used_] = disabled(id);
+      disabled_[rows_used_] = unavailable || disabled(id);
       actions_[rows_used_++] = id;
     }
   }
@@ -637,6 +740,7 @@ class Preview {
     me_prefs p = model_.prefs();
     switch (id) {
       case Capacity:
+        if (!(value > 0)) return false;  // Blank entry is not a one-liter tank.
         p.capacity = value < 1 ? 1 : value > 200 ? 200 : value;
         if (p.fill > p.capacity) return false;
         break;

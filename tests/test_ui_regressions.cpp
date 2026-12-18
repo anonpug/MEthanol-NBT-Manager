@@ -53,6 +53,114 @@ Dashboard dashboard(Preview& ui) {
     Dashboard d("--", "--", "--", "--", "--", "--", "--", 0, -1, true);
     ui.update_dashboard(d); return d;
 }
+// Exercise the actual rotary dispatch and SDK offscreen renderer, not just
+// the state functions underneath it. No car data is present in this harness.
+struct Dial {
+    Preview& ui; Page page; PageRenderer renderer;
+    std::vector<unsigned char> pixels; Frame frame;
+    explicit Dial(Preview& owner) : ui(owner), pixels(1280 * 480 * 4),
+        frame{pixels.data(), 1280, 480, 1280 * 4} { ui.open(Preview::Vehicle); draw(); }
+    void draw() {
+        page = Page(); ui.render(page);
+        renderer.invalidate(); assert(renderer.render(page, frame));
+    }
+    void key(NavKey k) {
+        const NavEvent ev = {k, 0, 0};
+        if (!ui.edit(ev) && !ui.navigate(k) && !(k == kNavBack && ui.up())) {
+            const Action a = handle(page, ev, renderer); ui.focus(page.focus);
+            if (a.kind == Action::kChoose) ui.select(a.index);
+        }
+        draw();
+    }
+    void press(const char* name) {
+        const size_t target = find_row(page, name);
+        assert(target < page.item_count());
+        for (size_t i = 0; i < page.item_count() && page.focus != target; ++i) key(kNavNext);
+        assert(page.focus == target); key(kNavSelect);
+    }
+    bool is(const char* label, const char* text) { return same(value(page, label), text); }
+};
+void capacity_estimate_and_factory_review() {
+    const char* factory = "Factory: 2017 US 340i xDrive sedan";
+    const char* estimate = "Review sensor estimate";
+    const char* fuel = "Add simulated fuel sample";
+    Workspace w; me_context(&w.state, 1, 1, 1, 0, 1000);
+    me_prefs p = w.prefs(); p.level_manual = 1; assert(w.update_prefs(p));
+    Preview ui(w, 1000); Dial ctl(ui);
+    assert(ctl.is("Tank capacity", "Not set") && ctl.is(estimate, "Manual source"));
+    ctl.press("Tank capacity"); ctl.key(kNavSelect);
+    assert(ctl.is("Tank capacity", "Not set"));  // do not turn an empty entry into a 1 L tank
+    ctl.press(estimate);
+    assert(find_row(ctl.page, "Apply sensor estimate") == ctl.page.item_count());
+
+    ctl.press(factory);
+    assert(ctl.is("Current tank capacity", "Not set"));
+    assert(ctl.page.focus == find_row(ctl.page, "Keep current capacity"));
+    ctl.key(kNavSelect); assert(ctl.is("Tank capacity", "Not set"));
+    ctl.press(factory); ctl.key(kNavBack);
+    assert(ctl.is("Tank capacity", "Not set") && ctl.page.focus == find_row(ctl.page, factory));
+
+    ctl.press("Fuel level source"); assert(ctl.is(estimate, "No fresh pair"));
+    ctl.press(fuel); assert(ctl.is(estimate, "1/3 pairs"));
+    ctl.press(fuel); assert(ctl.is(estimate, "2/3 pairs"));
+    ctl.press(fuel); assert(ctl.is(estimate, "~15.9 gal") && ctl.is("Tank capacity", "Not set"));
+    assert(same(dashboard(ui).ethanol, "--"));  // fuel-only demo is not a new ethanol observation
+    ctl.press("Volume units");
+    assert(ctl.is(estimate, "~60 L") && ctl.is(factory, "~60 L"));
+    ctl.press(estimate);
+    assert(ctl.is("Apply sensor estimate", "~60 L") && ctl.is("Current tank capacity", "Not set"));
+    ctl.key(kNavLeft); assert(ctl.is("Tank capacity", "Not set"));
+    // Even with the review open and the button already focused, old evidence
+    // cannot change the configured capacity. Time advancing is not a sample.
+    ctl.press(estimate); ctl.key(kNavNext);
+    assert(ctl.page.focus == find_row(ctl.page, "Apply sensor estimate"));
+    ui.advance_fixture_ms(16000); ctl.key(kNavSelect);
+    assert(ctl.is("Tank capacity", "Not set") && ctl.is(estimate, "No fresh pair"));
+    ctl.press(fuel); ctl.press(fuel); ctl.press(fuel);
+    ctl.press(estimate); ctl.press("Apply sensor estimate");
+    assert(ctl.is("Tank capacity", "60.00 L") && ctl.is(estimate, "No fresh pair"));
+    assert(!value(ctl.page, "Confirm tank and remaining fuel"));
+    ctl.press("Volume units"); assert(ctl.is("Tank capacity", "15.85 gal"));
+
+    // After applying the same nominal size, old manually entered fuel and
+    // its sign-off must not survive. Just reviewing/cancelling preserves both.
+    Preview manual(fixture(false, 30), 1000); Page page; open(manual, page, Preview::Vehicle);
+    assert(same(value(page, "Confirm tank and remaining fuel"), "Confirmed"));
+    choose(manual, page, factory); choose(manual, page, "Keep current capacity");
+    assert(same(value(page, "Manual remaining fuel"), "5.28 gal"));
+    assert(same(value(page, "Confirm tank and remaining fuel"), "Confirmed"));
+    choose(manual, page, factory); choose(manual, page, "Apply factory capacity");
+    assert(same(value(page, "Manual remaining fuel"), "Not entered"));
+    assert(!value(page, "Confirm tank and remaining fuel"));
+    choose(manual, page, "Manual remaining fuel"); assert(manual.edit({kNavNext, 0, 0}));
+    assert(manual.edit({kNavSelect, 0, 0})); manual.render(page);
+    assert(same(value(page, "Manual remaining fuel"), "0.10 gal"));
+
+    // A larger planned fill cannot be silently shrunk to make a preset fit.
+    // Independent liters disagreeing with a configured tank must not fall
+    // back silently to an OBD percentage multiplied by that same capacity.
+    p.capacity = 100; p.fill = 65; p.level_manual = 0; assert(w.update_prefs(p));
+    Preview conflict(w, 1000); open(conflict, page, Preview::Vehicle);
+    for (unsigned i = 0; i < 3; ++i) choose(conflict, page, fuel);
+    assert(same(value(page, estimate), "Fill too large"));
+    choose(conflict, page, estimate);
+    assert(find_row(page, "Apply sensor estimate") == page.item_count());
+    choose(conflict, page, factory); choose(conflict, page, "Apply factory capacity");
+    assert(same(value(page, "Current tank capacity"), "26.42 gal"));
+    choose(conflict, page, "Keep current capacity");
+    assert(same(value(page, "Tank capacity"), "26.42 gal"));
+    p.capacity = 15; p.fill = 0; assert(w.update_prefs(p));
+    Preview mismatch(w, 1000); open(mismatch, page, Preview::Vehicle); choose(mismatch, page, fuel);
+    assert(same(value(page, "Level source"), "Capacity mismatch"));
+    assert(same(value(page, "Current remaining fuel"), "--") && same(value(page, "Tank level"), "--"));
+    me_samples(&w.state, 1100, 1100, {20, 1100, 1}, {50, 1100, 1});
+    me_idrive_fuel_event(&w.state, 1100, 1100, 1, "{\"fuel\":{\"tanklevel\":20,\"range\":100,\"reserve\":4}}");
+    assert(me_get(&w.state, 1100).phase == ME_TANK_CAPACITY_CONFLICT);
+    me_ui drawn; me_render(&w.state, 1100, &drawn);
+    assert(same(drawn.label[ME_UI_STATUS], "Fuel exceeds set capacity. Check tank size."));
+    assert(strstr(drawn.label[ME_UI_SOURCE], "CAPACITY MISMATCH"));
+    assert(same(drawn.label[ME_UI_REMAINING], "--") && same(drawn.label[ME_UI_TOTAL], "--"));
+}
 void locked_adjustment_and_current() {
     Workspace w = fixture(true, 53, 1);
     Preview ready(w, 1000);
@@ -157,6 +265,7 @@ void units_focus_and_renderer() {
 }
 int main() {
     locked_adjustment_and_current(); verify_sources_and_result(); units_focus_and_renderer();
+    capacity_estimate_and_factory_review();
     puts("MEthanol UI regressions passed");
     return 0;
 }

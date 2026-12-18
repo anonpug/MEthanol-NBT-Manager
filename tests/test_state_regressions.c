@@ -161,6 +161,122 @@ static void capacity_pairs(void){
  for(t=4000;t<=18000;t+=1000)frame(&s,t,30);
  CHECK(!me_capacity_suggest(&s,18000,&liters));
 }
+static void pair_order(me_state *s,uint64_t start,uint64_t skew,unsigned order,unsigned seq){
+ if(order){
+  me_idrive_fuel_event(s,start,start,seq,fuel20);frame(s,start+skew,30);
+ }else{
+  frame(s,start,30);me_idrive_fuel_event(s,start+skew,start+skew,seq,fuel20);
+ }
+}
+static void three(me_state *s){
+ unsigned i;for(i=1;i<=3;i++)pair_order(s,i*1000,0,i&1,i);
+ CHECK(me_capacity_progress(s,3000).status==ME_CAPACITY_READY);
+}
+static void ordering_and_skew(void){
+ me_state s;me_capacity_report r;me_prefs p;unsigned mask,i;uint64_t t;
+ /* All eight delivery-order permutations include an independently produced
+    OBD percentage; sampling either stream alone cannot yield a capacity. */
+ for(mask=0;mask<8;mask++){
+  open_app(&s);
+  for(i=0;i<3;i++){
+   t=1000+i*1600;pair_order(&s,t,ME_CAPACITY_PAIR_SKEW_MS,(mask>>i)&1,i+1);
+   r=me_capacity_progress(&s,t+ME_CAPACITY_PAIR_SKEW_MS);
+   CHECK(r.pairs==i+1 && (r.status==(i<2?ME_CAPACITY_GATHERING:ME_CAPACITY_READY)));
+  }
+  CHECK(s.prefs.capacity==60 && r.liters==50);
+  CHECK(!me_capacity_accept_shown(&s,4700,49));CHECK(s.prefs.capacity==60);
+  CHECK(me_capacity_accept_shown(&s,4700,50));CHECK(s.prefs.capacity==50);
+ }
+ for(mask=0;mask<2;mask++){
+  open_app(&s);
+  for(i=0;i<3;i++)pair_order(&s,1000+i*1600,ME_CAPACITY_PAIR_SKEW_MS+1,mask,i+1);
+  CHECK(!me_capacity_accept(&s,4701) && s.prefs.capacity==60);
+ }
+ open_app(&s);
+ for(i=1;i<=3;i++)me_idrive_fuel_event(&s,i*1000,i*1000,i,fuel20);
+ CHECK(me_capacity_progress(&s,3000).status==ME_CAPACITY_WAITING);
+ open_app(&s);three(&s);
+ p=s.prefs;p.fill=55;CHECK(me_update_prefs(&s,&p));
+ r=me_capacity_progress(&s,3000);
+ CHECK(r.status==ME_CAPACITY_FILL_CONFLICT && r.liters==0);
+ CHECK(!me_capacity_accept_shown(&s,3000,50) && s.prefs.capacity==60);
+ p.fill=0;p.level_manual=1;CHECK(me_update_prefs(&s,&p));
+ CHECK(me_capacity_progress(&s,3000).status==ME_CAPACITY_MANUAL);
+ CHECK(!me_capacity_accept(&s,3000));
+ me_context(&s,1,1,0,0,3010);CHECK(me_capacity_progress(&s,3010).status==ME_CAPACITY_UNAVAILABLE);
+}
+static void revoke_and_requalify(void){
+ static const char fuel32[]="{\"fuel\":{\"tanklevel\":32,\"range\":140,\"reserve\":4}}";
+ me_state s;double result=0;unsigned i;uint64_t t;
+ open_app(&s);three(&s);
+ /* A larger volume cannot borrow the percent already used by the third pair. */
+ me_capacity_observe_event(&s,3100,3100,4,fuel32);
+ CHECK(!me_capacity_accept_shown(&s,3100,50));
+ me_capacity_observe_event(&s,3150,3150,5,fuel20);
+ CHECK(!me_capacity_suggest(&s,3150,&result));
+ for(i=0;i<3;i++){t=4000+i*1000;frame(&s,t,30);me_capacity_observe_event(&s,t,t,6+i,fuel20);}
+ CHECK(me_capacity_suggest(&s,6000,&result)&&result==50);
+ open_app(&s);three(&s);
+ receive(&s,3100,3100,30,3100,75);frame(&s,3200,30);
+ CHECK(!me_capacity_suggest(&s,3200,&result));
+ open_app(&s);three(&s);
+ me_capacity_observe_event(&s,3100,3100,4,"{}");
+ me_capacity_observe_event(&s,3110,3100,4,fuel20);
+ CHECK(!me_capacity_accept(&s,3110));
+ open_app(&s);
+ for(i=1;i<=3;i++){ /* Identical ratios but +20 L / +40 percentage points in 2 s. */
+  const char *volume=i==1?fuel20:i==2?fuel32:fuel40;
+  double pct=i==1?40:i==2?64:80;t=i*1000;
+  receive(&s,t,t,30,t,pct);me_capacity_observe_event(&s,t,t,i,volume);
+ }
+ CHECK(!me_capacity_accept(&s,3000));
+ open_app(&s);three(&s);
+ for(t=4000;t<=18000;t+=1000)frame(&s,t,30);
+ CHECK(!me_capacity_accept(&s,18000));
+ me_capacity_observe_event(&s,18000,18000,4,fuel20);
+ CHECK(me_capacity_progress(&s,18000).pairs==1); /* Expired offer starts over. */
+}
+static void nominal_conflict_and_scope(void){
+ static const char fuel45[]="{\"fuel\":{\"tanklevel\":45,\"range\":140,\"reserve\":4}}";
+ me_state s;me_view v;me_prefs p;uint64_t t;
+ open_app(&s);CHECK(!me_capacity_select_nominal(&s,NAN));
+ CHECK(!me_capacity_select_nominal(&s,0)&&!me_capacity_select_nominal(&s,201));
+ CHECK(me_capacity_select_nominal(&s,40));frame(&s,1000,30);
+ CHECK(me_confirm(&s,1,1,1,1000));CHECK(me_get(&s,1000).phase==ME_READY);
+ me_idrive_fuel_event(&s,1100,1100,1,fuel45);v=me_get(&s,1100);
+ CHECK(v.phase==ME_TANK_CAPACITY_CONFLICT && v.capacity_conflict && !v.has_level);
+ CHECK(!s.tank_confirmed && !me_confirm(&s,1,1,1,1100) && !me_lock(&s,1100));
+ /* A lost/expired direct reading isn't evidence the physical contradiction is gone. */
+ for(t=2000;t<=17000;t+=1000)frame(&s,t,30);
+ CHECK(me_get(&s,17000).capacity_conflict && !me_confirm(&s,1,1,1,17000));
+ CHECK(me_capacity_select_nominal(&s,41));CHECK(me_get(&s,17000).capacity_conflict);
+ CHECK(me_capacity_select_nominal(&s,45));CHECK(!me_get(&s,17000).capacity_conflict);
+ CHECK(me_confirm(&s,1,1,1,17000));CHECK(me_capacity_select_nominal(&s,45));
+ CHECK(!s.tank_confirmed); /* Reselecting a preset is still a new decision. */
+ CHECK(me_capacity_select_nominal(&s,40));
+ CHECK(me_confirm(&s,1,1,1,17000) && me_lock(&s,17000));
+ {
+  me_fill_record historical=s.prefs.history[0];
+  me_idrive_fuel_event(&s,17100,17100,2,fuel45);v=me_get(&s,17100);
+  CHECK(v.phase==ME_TANK_CAPACITY_CONFLICT && !s.locked && !s.tank_confirmed);
+  CHECK(v.result.gas==0 && v.result.flex==0 && v.input.final_volume==0);
+  CHECK(s.prefs.history_count==1 && !memcmp(&s.prefs.history[0],&historical,sizeof historical));
+ }
+ CHECK(me_get(&s,17100).capacity_conflict);me_idrive_fuel_event(&s,17200,17200,3,fuel20);
+ CHECK(!me_get(&s,17200).capacity_conflict && me_get(&s,17200).from_idrive && !s.tank_confirmed);
+ CHECK(!me_lock(&s,17200) && !s.locked); /* No automatic revival of the disproven plan. */
+ me_idrive_fuel_event(&s,17300,17300,4,fuel45);p=s.prefs;p.level_manual=1;
+ CHECK(me_update_prefs(&s,&p));CHECK(me_manual(&s,0,12));
+ CHECK(!me_get(&s,17300).capacity_conflict && me_get(&s,17300).remaining==12);
+ open_app(&s);p=s.prefs;p.ethanol_manual=1;CHECK(me_update_prefs(&s,&p));
+ me_context_mode(&s,1,1,0,0,0,200);me_idrive_fuel_event(&s,250,250,1,fuel20);
+ me_context(&s,1,1,1,0,300);CHECK(me_manual(&s,1,30));
+ CHECK(!me_get_readings(&s,300).has_level && !me_confirm(&s,1,1,1,300) && !me_lock(&s,300));
+ me_idrive_fuel_event(&s,301,250,1,fuel20);
+ CHECK(!me_get_readings(&s,301).has_level); /* Event produced before Park. */
+ me_idrive_fuel_event(&s,302,302,2,fuel20);
+ CHECK(me_get_readings(&s,302).has_level && me_confirm(&s,1,1,1,302) && me_lock(&s,302));
+}
 static void idrive_expiry(void){
  me_state s;me_view v;
  open_app(&s);frame(&s,1000,30);
@@ -219,6 +335,7 @@ int main(void){
  cadence(1000);cadence(200);sparse_samples_and_gaps();high_rate_excursion();
  verification_starts_a_new_window();changing_same_stamp();selection_and_rounding();
  focus_and_snapshot();capacity_pairs();idrive_expiry();
+ ordering_and_skew();revoke_and_requalify();nominal_conflict_and_scope();
  conflicting_events_and_expired_confirmation();preferences_round_trip();
  puts("MEthanol state regressions passed");return 0;
 }

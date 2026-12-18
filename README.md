@@ -86,6 +86,10 @@ The dashboard keeps the original three-panel layout and six presets. **US gallon
 
 </details>
 
+## Tank capacity
+
+Under **Vehicle and units**, you can enter a capacity manually or explicitly select the factory specification for the **U.S. 2017 BMW 340i xDrive Sedan**. Automatic estimates require multiple independently fresh, compatible fuel observations and a separate confirmation. This has not been verified on a head unit. See [what capacity detection needs](docs/CAPACITY.md).
+
 ## Compatibility
 
 | Target | Status |

@@ -6,12 +6,20 @@
 
 void me_render(const me_state *s, uint64_t now, me_ui *u) {
     static const char *const msg[] = {
-        "Waiting for valid fuel readings", "Waiting for Park and zero speed",
-        "Confirm ethanol value is measured", "Confirm pump fuel composition",
-        "Confirm estimated remaining fuel / tank capacity", "Estimate only - stop at pump shutoff",
-        "Target unreachable with selected fuels", "Insufficient tank space", "Invalid fuel settings",
-        "Saved pre-refueling estimate - reset after fueling", "Set your vehicle tank capacity in OPTION",
-        "Already within target band - no fuel needed", "Empty tank - choose full or partial fill"
+        [ME_WAITING] = "Waiting for valid fuel readings",
+        [ME_NOT_PARKED] = "Waiting for Park and zero speed",
+        [ME_CONFIRM_ETHANOL] = "Confirm ethanol value is measured",
+        [ME_CONFIRM_PUMP] = "Confirm pump fuel composition",
+        [ME_CONFIRM_TANK] = "Confirm estimated remaining fuel / tank capacity",
+        [ME_READY] = "Estimate only - stop at pump shutoff",
+        [ME_IMPOSSIBLE] = "Target unreachable with selected fuels",
+        [ME_FULL] = "Insufficient tank space",
+        [ME_BAD_INPUT] = "Invalid fuel settings",
+        [ME_LOCKED] = "Saved pre-refueling estimate - reset after fueling",
+        [ME_SET_CAPACITY] = "Set your vehicle tank capacity in OPTION",
+        [ME_ALREADY_IN_BAND] = "Already within target band - no fuel needed",
+        [ME_CHOOSE_AMOUNT] = "Empty tank - choose full or partial fill",
+        [ME_TANK_CAPACITY_CONFLICT] = "Fuel exceeds set capacity. Check tank size."
     };
     static const unsigned preset[] = {30, 40, 50, 60, 85};
     const me_view v = me_get(s, now), current = me_get_readings(s, now);
@@ -55,9 +63,15 @@ void me_render(const me_state *s, uint64_t now, me_ui *u) {
         snprintf(u->label[ME_UI_STATUS], n, "Drive: live readings only - park to edit");
     else if (v.phase == ME_IMPOSSIBLE)
         snprintf(u->label[ME_UI_STATUS], n, "Reachable range E%.1f - E%.1f", v.result.min_pct, v.result.max_pct);
-    else snprintf(u->label[ME_UI_STATUS], n, "%s", msg[v.phase]);
+    else {
+        const unsigned phase = (unsigned)v.phase;
+        const char *status = phase < sizeof msg / sizeof msg[0] && msg[phase] ?
+                             msg[phase] : "Fuel plan unavailable";
+        snprintf(u->label[ME_UI_STATUS], n, "%s", status);
+    }
     snprintf(u->label[ME_UI_SOURCE], n, "%s / %s",
              s->prefs.ethanol_manual ? "MANUAL ETHANOL" : "LIVE ETHANOL",
-             s->prefs.level_manual ? "MANUAL LEVEL" : current.from_idrive ? "iDRIVE FUEL" :
+             s->prefs.level_manual ? "MANUAL LEVEL" : current.capacity_conflict ? "CAPACITY MISMATCH" :
+             current.from_idrive ? "iDRIVE FUEL" :
              current.has_level ? "OBD ESTIMATE" : "WAITING");
 }
