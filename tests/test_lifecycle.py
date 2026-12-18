@@ -42,6 +42,12 @@ def read_beat(reader, deadline):
     require(data and data == b"R" * len(data), "invalid or missing READY/heartbeat byte")
 
 
+def child_cpu_seconds(child):
+    # Linux process utime/stime; use the last ") " to skip comm safely.
+    parts = Path(f"/proc/{child.pid}/stat").read_text().rsplit(") ", 1)[1].split()
+    return (int(parts[11]) + int(parts[12])) / os.sysconf("SC_CLK_TCK")
+
+
 class Launch:
     def __init__(self, child, reader, lease, log, start):
         self.child, self.reader, self.lease, self.log, self.start = child, reader, lease, log, start
@@ -126,8 +132,12 @@ def headless_cases(binary):
                 # controller, even if a SHOW arrives. Keep beating while idle.
                 app.child.send_signal(signal.SIGUSR1)
                 started = time.monotonic()
+                initial_cpu = child_cpu_seconds(app.child)
                 while time.monotonic() - started < 3:
                     read_beat(app.reader, time.monotonic() + 3)
+                idle_cpu = child_cpu_seconds(app.child) - initial_cpu
+                elapsed = time.monotonic() - started
+                require(idle_cpu < elapsed / 5, f"busy idle loop: {idle_cpu:.2f}s CPU in {elapsed:.2f}s")
                 require("SHOW:" not in app.output(), "health check handled a SHOW")
                 # Closing the heartbeat pipe must release the lease and exit,
                 # without an external signal or a blocked extra wait.
@@ -150,7 +160,7 @@ def headless_cases(binary):
     with launch(binary, mode="user", options={"NBT_SURFACE": "1291", "NBT_BRIDGE_CAPS": "show"}) as app:
         require(app.child.wait(timeout=5) == 1 and "could not open dashboard" in app.output()
                 and "ready, " not in app.output(), "reported a screen when graphics failed")
-    print("PASS: five real first-frame accents, fallback, READY/lease, 3s healthy/idle, "
+    print("PASS: five real first-frame accents, fallback, READY/lease, 3s healthy/low-CPU idle, "
           "ignored check SHOW, closed bridge, clean stop, rejected READY and missing surface")
 
 
