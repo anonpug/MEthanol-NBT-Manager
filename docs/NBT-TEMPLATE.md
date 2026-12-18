@@ -10,12 +10,13 @@ MEthanol uses the official [NBTFoundry template](https://github.com/NBTFoundry/t
 | Appearance | Manager's enum-based app settings; default BMW-style orange |
 | Fuel/vehicle data | No new capability granted. No simulated readings in the ARM module. |
 
-The template is a working lifecycle example, not evidence that a specific head unit exposes verified fuel readings, usable Park information, or exact zero speed. MEthanol keeps its own first-frame health checks and renderer. In particular, using the template's newer optional inputs or copying its defaults does not validate those features on this firmware.
+The template is a working lifecycle example, not evidence that a specific head unit exposes verified fuel readings, usable Park information, or exact zero speed. MEthanol keeps its own first-frame health checks and renderer. The [pinned SDK UI guide](https://github.com/NBTFoundry/sdk/blob/0ea6d572efcde40a8f32a22d41b224fd50cd980b/docs/ui.md) is the reference for the LVGL framebuffer and controller-style UI tests; those verify appearance and focus off-car, not physical iDrive behavior. In particular, using the template's newer optional inputs or copying its defaults does not validate those features on this firmware.
 
 ## Off-car checks
 
 ```sh
 make test
+make test-ui NBT_SDK_DIR=/absolute/path/to/sdk
 make check-package NBT_SDK_DIR=/absolute/path/to/sdk
 ```
 
