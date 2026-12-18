@@ -31,4 +31,4 @@ make host NBT_SDK_DIR=/absolute/path/to/sdk
 ./build/methanol-host
 ```
 
-Turn the controller or use the arrow keys to select and adjust. Press the controller or Enter to edit or confirm. BACK or Backspace cancels an edit. Do not use sample values for fueling.
+Press OPTION (Tab on desktop) to open Fuel Settings from the dashboard. In settings, turn the controller or use the arrow keys to select and adjust. BACK or Backspace returns to the dashboard when no field is being edited. Press the controller or Enter to edit or confirm. BACK or Backspace cancels an edit. Do not use sample values for fueling.

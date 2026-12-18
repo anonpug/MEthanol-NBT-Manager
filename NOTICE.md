@@ -10,3 +10,4 @@
 - [NBTFoundry SDK](https://github.com/NBTFoundry/sdk) and its toolchain are
   separate build inputs and are not bundled here. Their notices apply to
   any redistributed build. This repository does not distribute binaries.
+- The dashboard and repository artwork follow the [original MEthanol layout](https://github.com/anonpug/Custom-ID6-Apps/blob/f4be9163c3256dd62eccd03271a6e696d3642e3e/source/native/tools/make_methanol.py). They are rendered using NBTFoundry UI primitives and original SVG shapes; no OEM fonts or assets are bundled.

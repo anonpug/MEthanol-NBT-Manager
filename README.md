@@ -9,21 +9,30 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 [What it does](#what-it-does) · [Preview](#preview) · [Compatibility](#compatibility) · [Build and test](#build-and-test) · [Credits](#credits)
 
 > [!IMPORTANT]
-> **Development only. No car installer is available.** The ARM build opens a locked screen and runs a synthetic math check. The editable preview runs on desktop only.
+> **Development only. No car installer is available.** The ARM build shows the styled dashboard with blank readings and locked controls and runs a synthetic math check. The editable preview runs on desktop only.
 
 ## What it does
 
 | Feature | Where it stands |
 | --- | --- |
 | **Manual blend planning** | The planner calculates how much of two fuels to add from the entered tank volume, ethanol percentages and target. It does not read an ethanol sensor. |
-| **iDrive-style rotary controls** | The desktop preview lets you select a field, adjust a value, and confirm or cancel with the controller-style controls. |
+| **iDrive-style rotary controls** | The desktop preview keeps the dashboard on one screen. Open settings with OPTION to select a field, adjust a value, and confirm or cancel with the controller-style controls. |
 | **Input checks** | The planner flags invalid values, mixes that cannot reach the target, and plans that exceed available tank space. |
 
 ## Preview
 
+<img src="docs/assets/methanol-desktop.png" alt="MEthanol desktop render showing Current Ethanol, Target Blend, Add Fuel, and six preset buttons" width="960">
+
+*The app’s dashboard rendered at 1280 × 480 with the NBTFoundry UI toolkit and synthetic desktop inputs. This is not an in-car screenshot.*
+
+<details>
+<summary>Original design reference</summary>
+
 <img src="docs/assets/planner-preview.svg" alt="Illustration of the original MEthanol dashboard with current ethanol, target blend, fuel amounts and presets" width="960">
 
 *Original design reference: graphite panels, a cyan ethanol gauge, and a single E30–E85/Custom preset row. The dashboard is designed to fit on one screen, with advanced settings behind the OPTION button. This is an illustration with sample values, not a screenshot or fueling guidance.*
+
+</details>
 
 ## Compatibility
 

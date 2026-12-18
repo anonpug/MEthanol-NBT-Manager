@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "core/methanol_mix.h"
+#include "dashboard.hpp"
 #if defined(ME_HOST_PREVIEW) && (defined(__arm__) || defined(__QNXNTO__))
 #error "Synthetic preview must not be compiled for the vehicle"
 #endif
@@ -96,6 +97,27 @@ class Preview {
     }
     return true;
   }
+  void update_dashboard(methanol::Dashboard& d) {
+    snprintf(dash_values[0], sizeof(dash_values[0]), "E%d", model.values[methanol::Current]);
+    snprintf(dash_values[1], sizeof(dash_values[1]), "%d L", model.values[methanol::Remaining]);
+    snprintf(dash_values[2], sizeof(dash_values[2]), "E%d", model.values[methanol::Target]);
+    snprintf(dash_values[3], sizeof(dash_values[3]), "%d L", model.values[methanol::Capacity]);
+    me_result fuel = {};
+    if (model.calculate(&fuel) == ME_OK) {
+      snprintf(dash_values[4], sizeof(dash_values[4]), "%.2f L", fuel.flex);
+      snprintf(dash_values[5], sizeof(dash_values[5]), "%.2f L", fuel.gas);
+      snprintf(dash_values[6], sizeof(dash_values[6]), "%.2f L", fuel.flex + fuel.gas);
+    } else {
+      for (unsigned i = 4; i < 7; ++i) strcpy(dash_values[i], "--");
+    }
+    static const int presets[] = {30,40,50,60,85};
+    int selected = 5;
+    for (int i = 0; i < 5; ++i)
+      if (presets[i] == model.values[methanol::Target]) selected = i;
+    d = {dash_values[0], dash_values[1], dash_values[2], dash_values[3], dash_values[4],
+         dash_values[5], dash_values[6], (model.values[methanol::Current] * 42 + 50) / 100,
+         selected, false};
+  }
   void select(size_t i) {
     if (i < methanol::Fields) model.begin(static_cast<unsigned>(i));
   }
@@ -103,6 +125,7 @@ class Preview {
   methanol::Planner model;
   nbt::ui::ItemList<methanol::Fields> rows;
   char output[112];
+  char dash_values[7][24];
 };
 #endif
 }  // namespace
@@ -134,26 +157,39 @@ int main(int argc, char** argv) {
    * until input comes. A page (nbt/ui/page.hpp) holds a title, lines, a
    * list, a wait, a dialog: the SDK's docs/ui.md and the examples show them. */
   nbt::ui::Page page;
-  page.title = "MEthanol";
+  methanol::Dashboard dashboard = {"--", "--", "--", "--", "--", "--", "--", 0, -1, true};
+  nbt::ui::Custom dashboard_view = {methanol::draw_dashboard, NULL, &dashboard, 1};
 #if defined(ME_HOST_PREVIEW)
   Preview preview;
-  preview.render(page);
-#else
-  // No trusted Park or speed provider is configured. Do not expose plan edits.
-  page.add_line("Development build: controls locked");
-  page.add_line("Vehicle Park and zero speed not verified");
-  page.hint = nbt::ui::kit::word(nbt::ui::kit::K_HOLD_BACK_HINT);
+  bool settings_visible = false;
+  preview.update_dashboard(dashboard);
 #endif
+  page.custom = &dashboard_view;
+  page.backdrop = nbt::ui::kBackdropDim;
   while (!lifecycle.stopping()) {
     const uint64_t now = nbt::app::monotonic_ms();
     window.poll(now);
     for (nbt::ui::NavEvent event; window.next(now, &event);) {
 #if defined(ME_HOST_PREVIEW)
-      if (preview.edit(event)) continue;
+      if (settings_visible && preview.edit(event)) continue;
+      if (event.key == nbt::ui::kNavOption || (settings_visible && event.key == nbt::ui::kNavBack)) {
+        settings_visible = !settings_visible;
+        page = nbt::ui::Page();
+        if (settings_visible) {
+          page.title = "MEthanol";
+          preview.render(page);
+        } else {
+          preview.update_dashboard(dashboard);
+          ++dashboard_view.key;
+          page.custom = &dashboard_view;
+          page.backdrop = nbt::ui::kBackdropDim;
+        }
+        continue;
+      }
 #endif
       const nbt::ui::Action action = window.handle(page, event);
 #if defined(ME_HOST_PREVIEW)
-      if (action.kind == nbt::ui::Action::kChoose) preview.select(action.index);
+      if (settings_visible && action.kind == nbt::ui::Action::kChoose) preview.select(action.index);
 #endif
       if (action.kind == nbt::ui::Action::kQuit) {
         nbt::app::log_info("BACK held: closing");
@@ -163,7 +199,7 @@ int main(int argc, char** argv) {
 
     bool changed = false;
 #if defined(ME_HOST_PREVIEW)
-    preview.render(page);
+    if (settings_visible) preview.render(page);
     lifecycle.tick(now, "Desktop preview", &changed);
 #else
     lifecycle.tick(now, "Locked", &changed);
