@@ -113,6 +113,10 @@ See [what changed and how it was tested](docs/OPTIMIZATION.md). Faster rendering
 
 MEthanol is intended to open in **NBT Manager’s App Manager**, not as an app under **My Vehicle**. No vehicle install should be attempted from this source build.
 
+## NBTFoundry template
+
+MEthanol follows the official template’s module and Manager lifecycle. See the [template compatibility and preflight guide](docs/NBT-TEMPLATE.md) for the checks we can run off-car and what still needs the vehicle.
+
 ## Build and test
 
 Run `make test` with Make, GCC, G++ and Python 3 to test the planner without an SDK or a vehicle. See the [review fixes](docs/REVIEW-FIXES.md) for what changed and what still blocks installation. The [developer guide](docs/DEVELOPMENT.md) covers the pinned SDK, ARM build, and off-car checks. The [parity and release checklist](docs/PARITY.md) separates the preview from vehicle features that still need validation.
