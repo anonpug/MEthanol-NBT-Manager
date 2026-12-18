@@ -7,6 +7,8 @@
 
 #include <assert.h>
 #include <string.h>
+#include <type_traits>
+#include <utility>
 #include <vector>
 #include "planner_ui.hpp"
 #include "target_manual_session.hpp"
@@ -17,9 +19,16 @@ using Ui = methanol::PlannerUi<t::ManualSession>;
 using namespace nbt::ui;
 
 // Invented, separately identified evidence producers and timings for QA only.
-constexpr t::Source park = static_cast<t::Source>(1), spd = static_cast<t::Source>(2),
+constexpr t::Source park = static_cast<t::Source>(1),
     view = static_cast<t::Source>(3), ctrl = static_cast<t::Source>(4);
-constexpr t::ManualPolicy policy = {{park,spd,30,30,10},view,20,ctrl,20};
+constexpr t::ManualPolicy policy = {{park,30},view,20,ctrl,20};
+
+// The legacy two-signal model can coexist, but cannot supply this session.
+template <typename S, typename = void> struct AcceptsSpeed : std::false_type {};
+template <typename S> struct AcceptsSpeed<S,
+    decltype(void(std::declval<S&>().observe(std::declval<t::SpeedObservation>())))>
+    : std::true_type {};
+static_assert(!AcceptsSpeed<t::ManualSession>::value, "Manual planner must not consume speed");
 uint64_t now;
 uint64_t clock_ms() { return now; }
 bool equals(const char* a, const char* b) { return a && b && !strcmp(a,b); }
@@ -31,14 +40,19 @@ struct Trial {
   PageRenderer renderer;
   std::vector<unsigned char> pixels;
   Frame frame;
-  uint64_t seq = 0, input_seq = 0;
+  uint64_t view_seq = 0, park_seq = 0, input_seq = 0;
   explicit Trial(t::ManualPolicy p = policy)
       : session(clock_ms,p), ui(session), pixels(1280*480*4), frame{pixels.data(),1280,480,1280*4} { now=100; }
   t::Stamp stamp(t::Source s, uint64_t n) const { return {s,n,now,t::Quality::Verified}; }
-  void lease(t::View position = t::View::Foreground, int64_t speed = 0) {
-    ++now; ++seq; session.observe(t::ViewObservation{stamp(view,seq),position});
-    ++now; session.observe(t::ParkObservation(stamp(park,seq), t::Gear::Park));
-    session.observe(t::SpeedObservation(stamp(spd,seq),speed));
+  void foreground(t::View position = t::View::Foreground) {
+    ++now; session.observe(t::ViewObservation{stamp(view,++view_seq),position});
+  }
+  void engaged(t::Gear gear = t::Gear::Park) {
+    ++now; session.observe(t::ParkObservation(stamp(park,++park_seq),gear));
+  }
+  void lease(t::View position = t::View::Foreground, t::Gear gear = t::Gear::Park) {
+    foreground(position);
+    engaged(gear);
   }
   void draw() {
     page=Page(); ui.render(page);
@@ -100,13 +114,22 @@ void unconfigured_foreground_and_input() {
     denied.lease();
     denied.locked();
   }
+  // No signal may vouch for two distinct facts.
+  for (t::ManualPolicy invalid : {t::ManualPolicy{{park,30},park,20,ctrl,20},
+                                  t::ManualPolicy{{park,30},view,20,park,20},
+                                  t::ManualPolicy{{park,30},view,20,view,20}}) {
+    Trial denied(invalid); denied.lease(); denied.locked();
+  }
   Trial app;
-  app.locked();
+  app.foreground();
+  app.locked();  // authenticated foreground, but no Park report
   app.lease(t::View::Preempted);
   app.locked();
-  app.lease(t::View::Foreground,1); // a genuine nonzero cannot be rounded down
+  app.lease(t::View::Foreground,t::Gear::Unknown);
   app.locked();
-  app.lease();
+  app.lease(t::View::Foreground,t::Gear::NotPark);
+  app.locked();
+  app.lease();  // engaged Park and foreground, with no speed observation at all
   assert(app.session.refresh().available);
   app.open(Ui::Vehicle);
   const auto page=app.ui.frame_ticket();
@@ -130,7 +153,90 @@ void unconfigured_foreground_and_input() {
   app.locked();
 }
 
-void manual_planning_and_preemption() {
+void rejected_stamps_and_unbound_controller_faults() {
+  {
+    Trial app; app.lease(); app.open(Ui::Plan);
+    ++now;
+    const t::ViewObservation future={{view,++app.view_seq,now+5,t::Quality::Verified},
+                                     t::View::Foreground};
+    app.session.observe(future); app.locked();
+    now=future.stamp.sampled_ms+1;
+    app.session.observe(future); app.engaged(); // exact rejected frame, now seemingly timely
+    app.locked();
+    app.lease(); assert(app.session.refresh().available);
+  }
+  for (unsigned which=0;which<3;++which) {
+    Trial app; app.lease(); app.open(Ui::Vehicle); app.neutral();
+    ++now;
+    auto bad=app.stamp(ctrl,++app.input_seq);
+    auto edge=t::InputEdge::NewAction;
+    if (!which) edge=t::InputEdge::Discontinuity;
+    else if (which==1) bad.quality=t::Quality::Conflicting;
+    else bad.sampled_ms+=5;
+    // A source fault has no destination page. It must still end the session.
+    assert(!app.session.dispatch({bad,0,0,edge}, [] { assert(false); }));
+    app.locked();
+    if (bad.sampled_ms>now) now=bad.sampled_ms+1;
+    app.lease(); app.open(Ui::Vehicle);
+    const auto ticket=app.ui.frame_ticket();
+    ++now;
+    // The sender may not reuse the fault's sequence as a new neutral.
+    assert(!app.session.dispatch({app.stamp(ctrl,bad.sequence),ticket.epoch,ticket.page,
+                                  t::InputEdge::Neutral}, [] { assert(false); }));
+    app.locked();
+    app.lease(); app.open(Ui::Vehicle); app.neutral(); app.key(kNavNext);
+  }
+}
+
+void delayed_foreground_and_retagged_action() {
+  for (bool preempted : {false,true}) {
+    Trial app; app.lease(); app.open(Ui::Plan);
+    if (preempted) {
+      now+=4;
+      app.session.observe(t::ViewObservation{{view,++app.view_seq,now-3,t::Quality::Verified},
+                                             t::View::Preempted});
+    } else {
+      now+=policy.foreground_max_age_ms;
+    }
+    app.locked();
+    // This sample is young enough, but it predates the observed loss.
+    app.session.observe(t::ViewObservation{{view,++app.view_seq,now-1,t::Quality::Verified},
+                                           t::View::Foreground});
+    app.engaged(); app.locked();
+    app.lease(); assert(app.session.refresh().available);
+  }
+
+  Trial app; app.lease(); app.open(Ui::Vehicle); app.neutral();
+  const auto ticket=app.ui.frame_ticket();
+  ++now;
+  t::InputObservation press={app.stamp(ctrl,++app.input_seq),0,0,t::InputEdge::NewAction};
+  assert(!app.session.dispatch(press, [] { assert(false); }));
+  press.epoch=ticket.epoch; press.page=ticket.page;  // same event, different destination
+  assert(!app.session.dispatch(press, [] { assert(false); }));
+  assert(!app.send(ticket,t::InputEdge::NewAction,kNavSelect)); // no post-mismatch neutral
+  app.neutral(); app.key(kNavNext);
+}
+
+void controller_loss_after_page_mismatch() {
+  for (bool gap : {false,true}) {
+    Trial app; app.lease(); app.open(Ui::Plan); app.neutral();
+    const auto old=app.ui.frame_ticket();
+    app.open(Ui::Vehicle);
+    assert(!app.send(old,t::InputEdge::NewAction,kNavSelect));
+    if (gap) {
+      ++app.input_seq; // a report was lost while actions were disarmed
+      assert(!app.send(app.ui.frame_ticket(),t::InputEdge::Neutral,kNavNone));
+    } else {
+      // Keep Park and foreground fresh without renewing the controller.
+      const auto expiry=now+policy.controller_max_age_ms;
+      while (now+2<=expiry) app.lease();
+      now=expiry;
+    }
+    app.locked();
+  }
+}
+
+void manual_planning_and_revocation(bool leave_park) {
   Trial app; app.lease(); app.open(Ui::Vehicle); app.neutral();
   app.press("Factory: 2017 US 340i xDrive sedan");
   app.press("Apply factory capacity");
@@ -182,10 +288,12 @@ void manual_planning_and_preemption() {
   app.press("Measured ethanol"); app.key(kNavNext);
   assert(equals(app.text("Measured ethanol"),"E1"));
   const auto old=app.ui.frame_ticket();
-  app.lease(t::View::Preempted);
+  if (leave_park) app.engaged(t::Gear::NotPark);
+  else app.foreground(t::View::Preempted);
   app.locked();
   app.lease(); app.open(Ui::Verify);
   assert(!app.send(old,t::InputEdge::NewAction,kNavSelect));
+  assert(!app.send(app.ui.frame_ticket(),t::InputEdge::NewAction,kNavSelect));  // no new neutral
   assert(equals(app.text("Measured ethanol"),"--"));
   app.neutral(); app.press("Start post-fill verification");
   assert(equals(app.text("Measured ethanol"),"--")); // pending record demoted to history
@@ -208,6 +316,10 @@ void manual_planning_and_preemption() {
 
 int main() {
   unconfigured_foreground_and_input();
-  manual_planning_and_preemption();
-  puts("Manual target planner: off-car rotor, evidence loss and non-synthetic UI passed");
+  controller_loss_after_page_mismatch();
+  rejected_stamps_and_unbound_controller_faults();
+  delayed_foreground_and_retagged_action();
+  manual_planning_and_revocation(true);
+  manual_planning_and_revocation(false);
+  puts("Park-only manual planner: off-car rotary, authority-loss and non-synthetic UI passed");
 }
