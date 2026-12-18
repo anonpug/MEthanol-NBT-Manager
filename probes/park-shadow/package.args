@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MPL-2.0
+--app
+meparkshadow
+--compat
+nbt_6.5_armv7
+--bridge
+1.7
+--bridge-uses
+show,controller,runner,car-data
+--bridge-cds
+driving.gear
+--text
+Read-only parked gear observation. Editing is disabled.
