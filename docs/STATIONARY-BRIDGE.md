@@ -21,3 +21,11 @@ A read-only, opt-in Manager/SDK capability could provide an expiring stationary 
 ## First validation pass
 
 Use development fixtures to exercise positive/negative values, repeats, delayed delivery, loss and regain within one poll batch, restarts, and preemption. On the parked car, validate launch, controller return, normal iDrive screen priority and whether Manager grants the documented fields. A parked, read-only observation can show whether a signal is delivered, but cannot establish a source's worst-case physical measurement age or validate an unproven gear mapping. Do not change gears or drive to test a development build. Until the evidence is complete the vehicle build remains read-only; manual fuel inputs never authorize vehicle motion or fuel-system actions.
+
+## Independent cross-check: CalgonDD MShift v2.0.1
+
+The vehicle owner reports MShift shows correct gear and speed on this BMW. The public source provides candidate meanings, not an app safety grant or proof of the version that was installed:
+
+- [MShift subscribes to `driving.gear`](https://github.com/CalgonDD/Custom-ID6-Apps/blob/v2.0.1/source/native/src/mshift.cpp#L447-L459), the same property confirmed to reach the separate probe on this car. Its [display mapping](https://github.com/CalgonDD/Custom-ID6-Apps/blob/v2.0.1/source/native/src/shift_view.h#L30-L36) treats numeric token 3 as Park based on road observations. Confirm the mapping on the intended firmware before promoting it to a trusted adapter; the first probe intentionally suppressed the numerical gear token. Do not assume a gear value reported by another property or transport has the same mapping.
+- [MShift receives speed through its OBD worker](https://github.com/CalgonDD/Custom-ID6-Apps/blob/v2.0.1/source/native/src/collector.c#L1178-L1194), not from Manager's `driving.speedActual` cache. The legacy worker can reuse the previous whole-km/h value between speed reads, then issue a combined frame with a later time. Freshness of that frame is not freshness of the speed, and display zero does not establish physical standstill. Keep that route separate from candidate Park evidence or an exact-zero provider.
+- This is useful provenance for a narrow Park cross-check and for identifying a false proof to reject. No new grant, app integration or car operation follows from these observations alone.
