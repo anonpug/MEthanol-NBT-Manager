@@ -31,3 +31,9 @@ The vehicle owner reports MShift shows correct gear and speed on this BMW. The p
 - This is useful provenance for a narrow Park cross-check and for identifying a false proof to reject. No new grant, app integration or car operation follows from these observations alone.
 
 Manager's [documented diagnostic API at its exact SDK pin](https://github.com/NBTFoundry/sdk/blob/b22a11d80fc6f38dd98489c7e6d9f0a29490578e/docs/api.md#L312-L332) is for native programs, not SDK modules or guests. The MEthanol package uses the SDK runner module. Do not add a diagnostic grant expecting to reuse the MShift worker route, and do not read MShift's private loopback data as a stable app contract. Those frames don't establish independent immutable source age.
+
+## Narrow candidate: authoritative Park for manual calculation
+
+The owner prefers a Park-only requirement for the manual fuel calculator rather than taking a second speed reading. Investigate this as a narrower contract, not as permission to use the stock cached gear value or change the installed build. The repository's current EditGate and staged manual session still require independent Park and zero-speed evidence; this note does not change either.
+
+A prospective Park-only calculator would need affirmative, trusted **actual transmission Park engagement** rather than a selector request, a dashboard label, absence of Reverse, or a cached gear value. Require documented source validity and age bounds, promptly revoke on leaving Park or any missing/invalid/stalled observation and screen preemption, and do not restore operational quantities or queued approvals on return. Prove that contract on the intended firmware before changing the predicate. This would cover manual calculations only, with no vehicle commands or automatic approval; it does not establish the accuracy of fuel, speed, or other live readings.
