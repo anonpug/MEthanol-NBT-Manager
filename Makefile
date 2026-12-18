@@ -18,11 +18,11 @@ test_c = $(CPPFLAGS) -O2 $(C_WARN) $(CFLAGS) -UNDEBUG -Isrc
 test_cxx = $(CPPFLAGS) -O2 $(CXX_WARN) $(CXXFLAGS) -UNDEBUG -Isrc
 test_link = $(LDFLAGS) $(LDLIBS) -lm
 test_objs := $(BUILD_DIR)/mix-test.o $(BUILD_DIR)/state-test.o
-test_bins := $(addprefix $(BUILD_DIR)/,test-planner test-workspace test-math-regressions test-state-regressions test-target-context test-park-only-gate)
+test_bins := $(addprefix $(BUILD_DIR)/,test-planner test-workspace test-math-regressions test-state-regressions test-target-context test-park-only-gate test-park-manager-bench)
 test_stamp := $(BUILD_DIR)/.test-config
 dep = -MMD -MP -MF "$@.d" -MT "$@"
 
-.PHONY: test clean host module test-ui test-package check-package check-lifecycle prepare-build FORCE
+.PHONY: test clean host module test-ui test-package check-package check-lifecycle prepare-build test-park-bench FORCE
 prepare-build:
 	@$(check) prepare $(call q,$(BUILD_DIR))
 
@@ -63,6 +63,12 @@ $(BUILD_DIR)/mix-test.o: src/core/methanol_mix.c $(test_stamp)
 
 $(BUILD_DIR)/state-test.o: src/core/methanol_state.c $(test_stamp)
 	$(CC) $(test_c) $(dep) -c $< -o $@
+
+# Host-only Manager cache/producer boundary test, with the actual manual session.
+test-park-bench: $(BUILD_DIR)/test-park-manager-bench
+	"$<"
+$(BUILD_DIR)/test-park-manager-bench: tests/test_park_manager_bench.cpp $(test_objs) $(test_stamp)
+	$(CXX) $(test_cxx) $(dep) $< $(test_objs) $(test_link) -o $@
 
 # Validate before including any SDK makefile. The portable tests above do
 # not read an SDK, require a network connection or call a vehicle.
