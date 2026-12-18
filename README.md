@@ -9,7 +9,7 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 [What it does](#what-it-does) · [Preview](#preview) · [Compatibility](#compatibility) · [Build and test](#build-and-test) · [Credits](#credits)
 
 > [!IMPORTANT]
-> **Development only. No car installer is available.** The ARM build shows the styled dashboard with blank readings and locked controls and runs a synthetic math check. The settings and screenshots are development checks only. No desktop product is being shipped.
+> **Development only. The complete planner is not released.** The private signed dashboard test has run on one BMW. Its fuel readings and controls remain locked. Planner features and settings below describe the tested off-car implementation, not features enabled on the car. No desktop product is being shipped.
 
 ## What it does
 
@@ -109,9 +109,9 @@ See [what changed and how it was tested](docs/OPTIMIZATION.md). Faster rendering
 | --- | --- |
 | Linux desktop | Planner tests and SDK-rendered dashboard and settings checks passed. The graphical preview requires X11, EGL and GLES development libraries. |
 | NBT Manager ARM module | Built with the pinned SDK and passed the NBTFoundry ABI 1.1 checker. This verifies the module format, not vehicle behavior. |
-| BMW NBT Evo ID6, `NBTevo_P18362I` | Development target; no in-car test yet. Running alongside M Apps has not been verified. |
+| BMW NBT Evo ID6, `NBTevo_P18362I` | The owner verified the locked dashboard and BACK tap on NBT Manager 0.42.0. The interactive planner is not enabled. |
 
-MEthanol is intended to open in **NBT Manager’s App Manager**, not as an app under **My Vehicle**. No vehicle install should be attempted from this source build.
+MEthanol is intended to open in **NBT Manager’s App Manager**, not as an app under **My Vehicle**. Building this source alone does not create a signed package. See the [vehicle smoke-test record](docs/ON-CAR-VALIDATION.md) and [manual planner integration checks](docs/MANUAL-PLANNER.md).
 
 ## NBTFoundry template
 
