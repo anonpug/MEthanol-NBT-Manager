@@ -64,7 +64,7 @@ $(BUILD_DIR)/state-test.o: src/core/methanol_state.c $(test_stamp)
 # Validate before including any SDK makefile. The portable tests above do
 # not read an SDK, require a network connection or call a vehicle.
 mod_goals := $(filter module check-package $(addprefix $(BUILD_DIR)/,methanol.so methanol.so.map main-mod.o mix-mod.o),$(MAKECMDGOALS))
-host_goals := $(filter host test-ui check-lifecycle $(addprefix $(BUILD_DIR)/,methanol-host main-host.o test-ui lifecycle-fixture),$(MAKECMDGOALS))
+host_goals := $(filter host test-ui check-lifecycle $(addprefix $(BUILD_DIR)/,methanol-host main-host.o test-ui test-manual-ui lifecycle-fixture),$(MAKECMDGOALS))
 ifneq ($(strip $(mod_goals) $(host_goals)),)
 NBT_TOOLCHAIN ?= $(abspath $(NBT_SDK_DIR))/toolchain/nbt-toolchain-1.3.0
 sdk_key := $(shell $(check) sdk-key $(call q,$(NBT_SDK_DIR)) \
@@ -106,12 +106,17 @@ me-ui-libs: | prepare-build
 		CXXFLAGS=$(call q,$(offscreen_cxxflags)) $(offscreen_libs) $(offscreen_objs)
 $(offscreen_libs) $(offscreen_objs): me-ui-libs ;
 
-test-ui: $(BUILD_DIR)/test-ui
-	"$<"
+test-ui: $(BUILD_DIR)/test-ui $(BUILD_DIR)/test-manual-ui
+	@set -e; for suite in $^; do "$$suite"; done
 $(BUILD_DIR)/ui-test.o: src/core/methanol_ui.c $(test_stamp)
 	$(CC) $(test_c) $(dep) -c $< -o $@
 $(BUILD_DIR)/test-ui: tests/test_ui_regressions.cpp $(BUILD_DIR)/ui-test.o $(test_objs) $(offscreen_objs) $(offscreen_libs) $(host_stamp)
 	$(CXX) $(host_cxx) -UNDEBUG $(dep) $< $(BUILD_DIR)/ui-test.o $(test_objs) \
+		$(offscreen_objs) $(offscreen_libs) $(test_link) -o $@
+
+# Compile the reusable target planner without allowing the desktop fixture.
+$(BUILD_DIR)/test-manual-ui: tests/test_manual_ui.cpp $(test_objs) $(offscreen_objs) $(offscreen_libs) $(host_stamp)
+	$(CXX) $(filter-out -DME_HOST_PREVIEW=1,$(host_cxx)) -UME_HOST_PREVIEW -UNDEBUG $(dep) $< $(test_objs) \
 		$(offscreen_objs) $(offscreen_libs) $(test_link) -o $@
 
 # Same main.cpp as ARM, with host SDK plumbing for tests and no simulated
