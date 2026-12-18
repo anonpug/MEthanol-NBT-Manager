@@ -7,7 +7,7 @@
 void me_render(const me_state *s, uint64_t now, me_ui *u) {
     static const char *const msg[] = {
         [ME_WAITING] = "Waiting for valid fuel readings",
-        [ME_NOT_PARKED] = "Waiting for Park and zero speed",
+        [ME_NOT_PARKED] = "Waiting for verified Park",
         [ME_CONFIRM_ETHANOL] = "Confirm ethanol value is measured",
         [ME_CONFIRM_PUMP] = "Confirm pump fuel composition",
         [ME_CONFIRM_TANK] = "Confirm estimated remaining fuel / tank capacity",
