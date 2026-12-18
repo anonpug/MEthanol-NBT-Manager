@@ -139,7 +139,7 @@ def build_dir(args):
         dst.mkdir(parents=True)
     names = set(p.name for p in dst.iterdir())
     parts = ("main-mod.o mix-mod.o mix-test.o state-test.o ui-test.o main-host.o "
-             "test-planner test-workspace test-math-regressions test-state-regressions "
+             "test-planner test-workspace test-math-regressions test-state-regressions test-target-context "
              "test-ui lifecycle-fixture methanol-host methanol.so").split()
     cfg = {".test-config", ".host-config", ".module-config"}
     known = set(parts) | {n + ".d" for n in parts} | {n[:-2] + ".d" for n in parts if n.endswith(".o")}
