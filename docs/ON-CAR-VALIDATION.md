@@ -1,0 +1,23 @@
+# On-car MEthanol validation
+
+## Confirmed on 2026-12-18
+
+- Vehicle: 2017 BMW 340i xDrive sedan, NBT Evo ID6 `NBTevo_P18362I`, standard iDrive controller.
+- The owner reported NBT Manager 0.42.0 installed and M Apps still working.
+- Owner-signed `methanol` version `0.1.0-smoke.1`, sequence 1, was installed and launched through App Manager. The photographed dashboard showed the expected locked controls and blank fuel readings. No photo, personal identifiers or keys are stored in this repository.
+- Source `68cfdaa889746a9d723557ce7afded9fcb3600d1` produced the matching checked ARM module, SHA-256 `2bbc30329e682a9f5cf8e84e729c4221e1bccfcb0d2c26c649e772faa8830425`.
+- The owner reported that holding BACK returned to App Manager and tapping BACK again returned to iDrive. Tapping BACK inside the locked dashboard did nothing. Accent changes, warning/camera preemption, restart behavior and planner features are not confirmed.
+
+## Planner release gates
+
+1. **Navigation:** A single BACK from the dashboard exits to App Manager. In settings a single BACK cancels the in-progress edit or navigates up one level. Preserve the escape hold, no invisible input after preemption, and no input or app data mutation in the Manager's update health check.
+2. **Manual data first:** Never instantiate the simulated preview as a vehicle session. Fresh installs have blank fuel level, ethanol and pump composition until the driver enters and confirms their sources. No assumed tank size or synthetic chart points. Preserve the dashboard proportions, gallons by default, selectable liters and BMW orange.
+3. **Editor context:** Explicit trusted foreground, independent fresh Park and exact-zero speed, and immediate revoke on camera/PDC, focus loss, malformed observations, stale data or a clock discontinuity. Validate before each mutation and final confirmation. Discard staged edits and reacquire evidence after loss; a Manager SHOW request alone is not proof of focus. Never classify a driving observation by rounding it to zero.
+4. **Preferences:** Keep app-local state under Manager's documented private data directory. No writes in the update health check. A missing or invalid preference record is not a saved fuel confirmation. Do not persist a stationary grant or resurrect an approved plan after restart.
+5. **On-car validation:** First test no-edit behavior, open/close/reopen and focus behavior while stationary. Test negative, contradictory, timeout and resumption cases off-car or on a properly isolated bench. Do not ask the driver to move the car for a test. Only consider a functional candidate when the producer semantics and safety evidence are confirmed; roll back or uninstall if the candidate behaves unexpectedly.
+
+## Evidence required before connecting the editor gate
+
+[Manager 0.42.0's bridge](https://github.com/NBTFoundry/manager/blob/v0.42.0/docs/app-bridge.md) documents scoped, read-only car-data access. A subscribed latest value and its bridge sequence do not by themselves prove the producer time or continuous validity of the sensor value. A named gear field is not evidence of its raw Park encoding on this firmware. An internal diagnostic or phone guard is not an app entitlement. Do not use an internal guard, inferred raw code, or a poll timestamp to feed the editor gate.
+
+Automatic tank size, live trends and post-fill verification remain separate tasks. See [capacity evidence](CAPACITY.md).
