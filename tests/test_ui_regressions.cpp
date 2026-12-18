@@ -298,7 +298,7 @@ void live_trace_order_and_expiry() {
 // Color preferences must be explicit, reversible and independent of fuel data.
 void appearance_through_rotary() {
     static const char* const names[] = {"BMW Orange", "Blue", "Green", "Lavender", "Rose"};
-    const uint32_t colors[] = {0xffae63,0x60aaec,0x9ee0a3,0xc5b5ff,0xef7777};
+    const uint32_t colors[] = {0xff5500,0x60aaec,0x9ee0a3,0xc5b5ff,0xef7777};
     using namespace methanol;
     assert(theme::from_id(NULL) == colors[0] && theme::from_id("") == colors[0] &&
            theme::from_id("not-a-color") == colors[0] && theme::choice(theme::Count).rgb == colors[0]);

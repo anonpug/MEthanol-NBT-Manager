@@ -115,8 +115,7 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
   const int32_t offset_x = (width - int32_t(1280 * scale)) / 2;
   const int32_t offset_y = (height - int32_t(480 * scale)) / 2;
   const uint32_t bg = 0x0d1013, panel = 0x1a1f23, border = dash_art::border, white = 0xeff3f7,
-                 muted = 0xa6b0b9, cyan = dash_art::cyan, orange = 0xffa84c;
-  const uint32_t selection = d.accent == theme::DefaultAccent ? orange : d.accent;
+                 muted = 0xa6b0b9, cyan = dash_art::cyan;
   bool ok = true;
   const auto px = [&](double value) -> int32_t { return int32_t(value * scale + 0.5); };
   const auto rect = [&](double x, double y, double w, double h, uint32_t color, int radius) {
@@ -186,7 +185,7 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
   for (int i = 0; i < 6; ++i) {
     const int x = 36 + 203 * i;
     const bool disabled = d.locked || d.plan_locked;
-    outlined(x, 374, 192, 47, 0x23292e, !disabled && i == d.selected ? selection : border, 2);
+    outlined(x, 374, 192, 47, 0x23292e, !disabled && i == d.selected ? d.accent : border, 2);
     if (!disabled && i == d.focus) {
       rect(x + 4, 378, 184, 39, cyan, 4);
       rect(x + 7, 381, 178, 33, 0x23292e, 3);
@@ -200,9 +199,10 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
   text(740, 457, 504, d.plan_locked ? "OPTION: VERIFY OR RESET" : "OPTION: FUEL SETTINGS",
        where.fonts.line, muted, LV_TEXT_ALIGN_RIGHT);
 #else
-  text(36, 457, 690, "Development build: controls locked", where.fonts.line, orange,
+  constexpr uint32_t lock_warning = 0xffa84c;  // warning role, not the user accent
+  text(36, 457, 690, "Development build: controls locked", where.fonts.line, lock_warning,
        LV_TEXT_ALIGN_LEFT);
-  text(740, 457, 504, "Park and zero speed not verified", where.fonts.line, muted,
+  text(740, 457, 504, "Verified Park required", where.fonts.line, muted,
        LV_TEXT_ALIGN_RIGHT);
 #endif
   return ok ? 0 : -1;

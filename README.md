@@ -13,7 +13,7 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 
 ## What it does
 
-The dashboard keeps the original three-panel layout and six presets. **US gallons** are the default; choose **Liters** under **Vehicle and units**. **BMW Orange** is the default accent. Preview the five accents and restore the default under **Appearance**. The locked ARM module uses NBT Manager’s named **Accent color** setting for the header underline. Rotating through the off-car palette does not apply a color. Neither path changes fuel readings or warning colors. The car-side setting still needs head-unit validation. The gauge and signal colors stay distinct from the customizable accent.
+The dashboard keeps the original three-panel layout and six presets. **US gallons** are the default; choose **Liters** under **Vehicle and units**. **BMW Orange** (`#FF5500`) is the default accent, matching the [MTools Factory orange swatch](https://github.com/CalgonDD/Custom-ID6-Apps/blob/v2.0.1/source/native/tools/mtools_accent_pages.py#L22). Preview the five accents and restore the default under **Appearance**. The locked ARM module uses NBT Manager’s named **Accent color** setting for the header underline. Rotating through the off-car palette does not apply a color. Neither path changes fuel readings or warning colors. The car-side setting still needs head-unit validation. The gauge and signal colors stay distinct from the customizable accent.
 
 | Feature | Where it stands |
 | --- | --- |

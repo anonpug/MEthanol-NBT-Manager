@@ -6,7 +6,8 @@
 
 namespace methanol { namespace theme {
 // IDs are stable Manager setting values. Labels are presentation only.
-constexpr uint32_t DefaultAccent = 0xffae63;
+// Matches the CalgonDD MTools factory-orange swatch (v2.0.1).
+constexpr uint32_t DefaultAccent = 0xff5500;
 struct Accent { const char* id; const char* label; uint32_t rgb; };
 enum { Count = 5 };
 inline const Accent& choice(unsigned index) {
