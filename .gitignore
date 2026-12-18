@@ -1,0 +1,13 @@
+/build/
+/sdk/
+/toolchain/
+/private/
+*.d
+*.o
+*.a
+*.so
+*.guest
+*.nbt
+*.pem
+*.key
+__pycache__/
