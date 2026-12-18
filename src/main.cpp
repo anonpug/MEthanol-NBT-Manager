@@ -13,7 +13,7 @@
 #endif
 #if defined(ME_HOST_PREVIEW)
 #include <stdio.h>
-#include "planner.hpp"
+#include "settings_ui.hpp"
 #endif
 
 #include "nbt/app/clock.hpp"
@@ -38,96 +38,6 @@ void apply_settings(const nbt::app::Lifecycle& lifecycle) {
   nbt::app::log_set_debug(!strcmp(lifecycle.settings().get("debug_log", "off"), "on"));
 }
 
-#if defined(ME_HOST_PREVIEW)
-// Compile-time desktop-only view. Target module has no edit handlers and no
-// runtime flag, CLI option, or mock signal that can turn this view on.
-class Preview {
- public:
-  void render(nbt::ui::Page& page) {
-    static const char* labels[] = {"Tank capacity (L)", "Fuel remaining (L)", "Current ethanol (%)",
-                                  "Target ethanol (%)", "Gas ethanol (%)", "Flex fuel ethanol (%)",
-                                  "Final fuel volume (L)"};
-    rows.clear();
-    for (unsigned i = 0; i < methanol::Fields; ++i) {
-      char value[16];
-      snprintf(value, sizeof(value), "%d", model.values[i]);
-      rows.add(labels[i], nbt::ui::kItemEntry, value,
-               int(i) == model.editing ? nbt::ui::kItemPicked : 0);
-    }
-    page.items = &rows;
-    page.line_count = 0;
-    page.add_line("Desktop preview only. Not for fueling.");
-    me_result result = {};
-    const me_status status = model.calculate(&result);
-    if (status == ME_OK) {
-      snprintf(output, sizeof(output), "Add %.2f L gas + %.2f L flex fuel",
-               result.gas, result.flex);
-      page.add_line(output);
-    } else if (status == ME_UNREACHABLE) {
-      snprintf(output, sizeof(output), "Unreachable. Available: E%.1f to E%.1f",
-               result.min_pct, result.max_pct);
-      page.add_line(output);
-    } else {
-      page.add_line(status == ME_NO_ROOM ? "No room at entered final volume" :
-                                          "Check tank, fuel volumes and ethanol inputs");
-    }
-    page.hint = model.editing < 0 ? "Turn: choose   Press: edit   Hold BACK: exit" :
-                                   "Turn: change   Press: confirm   BACK: cancel";
-  }
-  bool edit(const nbt::ui::NavEvent& event) {
-    if (model.editing < 0) return false;
-    switch (event.key) {
-      case nbt::ui::kNavPrev: case nbt::ui::kNavUp: case nbt::ui::kNavLeft:
-        model.step(-1);
-        break;
-      case nbt::ui::kNavNext: case nbt::ui::kNavDown: case nbt::ui::kNavRight:
-        model.step(1);
-        break;
-      case nbt::ui::kNavSelect:
-        model.finish(true);
-        break;
-      case nbt::ui::kNavBack:
-        model.finish(false);
-        break;
-      case nbt::ui::kNavQuit:
-        model.finish(false);
-        return false;
-      default:
-        break;
-    }
-    return true;
-  }
-  void update_dashboard(methanol::Dashboard& d) {
-    snprintf(dash_values[0], sizeof(dash_values[0]), "E%d", model.values[methanol::Current]);
-    snprintf(dash_values[1], sizeof(dash_values[1]), "%d L", model.values[methanol::Remaining]);
-    snprintf(dash_values[2], sizeof(dash_values[2]), "E%d", model.values[methanol::Target]);
-    snprintf(dash_values[3], sizeof(dash_values[3]), "%d L", model.values[methanol::Capacity]);
-    me_result fuel = {};
-    if (model.calculate(&fuel) == ME_OK) {
-      snprintf(dash_values[4], sizeof(dash_values[4]), "%.2f L", fuel.flex);
-      snprintf(dash_values[5], sizeof(dash_values[5]), "%.2f L", fuel.gas);
-      snprintf(dash_values[6], sizeof(dash_values[6]), "%.2f L", fuel.flex + fuel.gas);
-    } else {
-      for (unsigned i = 4; i < 7; ++i) strcpy(dash_values[i], "--");
-    }
-    static const int presets[] = {30,40,50,60,85};
-    int selected = 5;
-    for (int i = 0; i < 5; ++i)
-      if (presets[i] == model.values[methanol::Target]) selected = i;
-    d = {dash_values[0], dash_values[1], dash_values[2], dash_values[3], dash_values[4],
-         dash_values[5], dash_values[6], (model.values[methanol::Current] * 42 + 50) / 100,
-         selected, false};
-  }
-  void select(size_t i) {
-    if (i < methanol::Fields) model.begin(static_cast<unsigned>(i));
-  }
- private:
-  methanol::Planner model;
-  nbt::ui::ItemList<methanol::Fields> rows;
-  char output[112];
-  char dash_values[7][24];
-};
-#endif
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -160,9 +70,15 @@ int main(int argc, char** argv) {
   methanol::Dashboard dashboard = {"--", "--", "--", "--", "--", "--", "--", 0, -1, true};
   nbt::ui::Custom dashboard_view = {methanol::draw_dashboard, NULL, &dashboard, 1};
 #if defined(ME_HOST_PREVIEW)
-  Preview preview;
+  methanol::Preview preview;
   bool settings_visible = false;
   preview.update_dashboard(dashboard);
+  // The custom canvas extends above/below the SDK's built-in body rectangle.
+  // Invalidate the full frame only when an input changes visible state.
+  const auto draw_settings = [&]() {
+    preview.render(page);
+    window.renderer().invalidate();
+  };
 #endif
   page.custom = &dashboard_view;
   page.backdrop = nbt::ui::kBackdropDim;
@@ -171,25 +87,61 @@ int main(int argc, char** argv) {
     window.poll(now);
     for (nbt::ui::NavEvent event; window.next(now, &event);) {
 #if defined(ME_HOST_PREVIEW)
-      if (settings_visible && preview.edit(event)) continue;
-      if (event.key == nbt::ui::kNavOption || (settings_visible && event.key == nbt::ui::kNavBack)) {
+      using namespace nbt::ui;
+      if (settings_visible && preview.edit(event)) {
+        draw_settings();
+        continue;
+      }
+      if (settings_visible && preview.navigate(event.key)) {
+        page = Page();
+        draw_settings();
+        continue;
+      }
+      if (!settings_visible && preview.dashboard_event(event.key)) {
+        preview.update_dashboard(dashboard);
+        ++dashboard_view.key;
+        window.renderer().invalidate();
+        continue;
+      }
+      const bool open_custom = !settings_visible && event.key == kNavSelect && preview.preset_focus() == 5;
+      const bool shortcut = !settings_visible && (event.key == kNavUp || event.key == kNavDown);
+      if (event.key == kNavOption || open_custom || shortcut || (settings_visible && event.key == kNavBack)) {
+        if (settings_visible && event.key == kNavBack && preview.up()) {
+          page = Page();
+          draw_settings();
+          continue;
+        }
         settings_visible = !settings_visible;
-        page = nbt::ui::Page();
+        page = Page();
         if (settings_visible) {
-          page.title = "MEthanol";
-          preview.render(page);
+          if (shortcut) preview.open(event.key == kNavUp ? methanol::Preview::Live : methanol::Preview::Plan);
+          else if (!open_custom) preview.open();
+          draw_settings();
         } else {
           preview.update_dashboard(dashboard);
           ++dashboard_view.key;
           page.custom = &dashboard_view;
-          page.backdrop = nbt::ui::kBackdropDim;
+          page.backdrop = kBackdropDim;
+          window.renderer().invalidate();
         }
         continue;
       }
 #endif
+#if defined(ME_HOST_PREVIEW)
+      const size_t focus_before = page.focus;
+#endif
       const nbt::ui::Action action = window.handle(page, event);
 #if defined(ME_HOST_PREVIEW)
-      if (settings_visible && action.kind == nbt::ui::Action::kChoose) preview.select(action.index);
+      if (settings_visible) {
+        preview.focus(page.focus);
+        if (action.kind == nbt::ui::Action::kChoose) {
+          preview.select(action.index);
+          page = Page();
+          draw_settings();
+        } else if (page.focus != focus_before) {
+          draw_settings();
+        }
+      }
 #endif
       if (action.kind == nbt::ui::Action::kQuit) {
         nbt::app::log_info("BACK held: closing");
@@ -199,7 +151,6 @@ int main(int argc, char** argv) {
 
     bool changed = false;
 #if defined(ME_HOST_PREVIEW)
-    if (settings_visible) preview.render(page);
     lifecycle.tick(now, "Desktop preview", &changed);
 #else
     lifecycle.tick(now, "Locked", &changed);

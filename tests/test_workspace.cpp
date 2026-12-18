@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: MPL-2.0
+#include "workspace.hpp"
+#include <assert.h>
+#include <math.h>
+
+using methanol::Workspace;
+
+static bool near(double a, double b) { return fabs(a - b) < 1e-6; }
+
+int main() {
+  Workspace w;
+  assert(w.gallons() && w.prefs().capacity == 0);
+  assert(w.accent_rgb() == Workspace::DefaultAccent);
+  assert(near(w.display_volume(3.785411784), 1));
+  assert(near(w.liters_from_display(1), 3.785411784));
+  assert(w.view(10).phase == ME_NOT_PARKED);
+  assert(!w.set_gallons(false) && !w.set_accent_rgb(0x123456));
+  assert(!w.set_partial_fill(10) && !w.save_profile(0));
+  assert(!w.lock(10));
+
+  // Host-only synthetic context; real builds need an independently verified provider.
+  me_context(&w.state, 1, 1, 1, 0, 20);
+  assert(w.view(21).phase == ME_SET_CAPACITY);
+  auto p = w.prefs();
+  p.capacity = 60;
+  p.gas = 10;
+  p.flex = 85;
+  p.target = 30;
+  p.ethanol_manual = 1;
+  p.level_manual = 1;
+  assert(w.update_prefs(p));
+  assert(!w.set_mode(Workspace::Mode::Partial, 22));
+  assert(!w.set_partial_fill(-1));
+  assert(w.set_gallons(false));
+  assert(near(w.display_volume(15), 15));
+  assert(w.set_accent_rgb(0x123456) && !w.set_accent_rgb(0x1000000));
+  assert(w.save_target(0) && w.save_profile(0));
+  assert(!w.save_profile(ME_PROFILE_COUNT) && !w.load_target(1));
+  p = w.prefs(); p.target = 40; p.gas = 5; p.flex = 70;
+  assert(w.update_prefs(p));
+  assert(w.load_profile(0) && w.load_target(0));
+  assert(w.prefs().gas == 10 && w.prefs().flex == 85 && w.prefs().target == 30);
+  assert(me_manual(&w.state, 1, 20));
+  assert(me_manual(&w.state, 0, 20));
+  assert(me_confirm(&w.state, 1, 1, 1, 22));
+  assert(w.mode() == Workspace::Mode::Full && w.view(22).phase == ME_READY);
+  assert(near(w.view(22).input.final_volume, 60));
+  assert(w.set_partial_fill(20) && w.mode() == Workspace::Mode::Partial);
+  assert(w.view(22).phase == ME_READY && near(w.view(22).input.final_volume, 40));
+  assert(w.set_partial_fill(41) && w.view(22).phase == ME_FULL);
+  assert(w.set_mode(Workspace::Mode::Minimum, 22) && w.mode() == Workspace::Mode::Minimum);
+  assert(w.view(22).phase == ME_READY);
+  assert(near(w.view(22).input.final_volume, 20 + 40.0 / 11.0));
+  assert(w.lock(22) && w.view(22).phase == ME_LOCKED);
+  assert(w.prefs().history_count == 1 && !w.set_gallons(true));
+  assert(w.begin_verify(23));
+  assert(w.prefs().history[0].status == ME_FILL_MATCHED);
+  assert(!w.verify_fill(23));
+  assert(me_manual(&w.state, 1, 33) && me_confirm(&w.state, 1, 0, 0, 24));
+  assert(w.verify_fill(24) && w.prefs().history[0].measured_mp == 33000);
+
+  unsigned char bytes[Workspace::PreferenceBytes];
+  assert(w.encode(bytes, sizeof bytes));
+  Workspace restored;
+  assert(restored.decode(bytes, sizeof bytes));
+  assert(!restored.gallons() && restored.accent_rgb() == 0x123456);
+  assert(restored.mode() == Workspace::Mode::Minimum);
+  assert(restored.prefs().history[0].status == ME_FILL_VERIFIED);
+  assert(restored.prefs().profile_mask == 1 && restored.prefs().saved_mask == 1);
+  assert(restored.view(25).phase == ME_NOT_PARKED);
+  assert(!restored.state.manual_ethanol_set && !restored.state.active_confirmed);
+  assert(!w.decode(bytes, sizeof bytes));
+  bytes[4] ^= 1;
+  assert(!restored.decode(bytes, sizeof bytes));
+  assert(restored.accent_rgb() == 0x123456);
+
+  unsigned char original[ME_PREF_BYTES];
+  assert(me_encode_prefs(&w.prefs(), original));
+  Workspace migrated;
+  assert(migrated.decode(original, sizeof original));
+  assert(migrated.accent_rgb() == Workspace::DefaultAccent && !migrated.gallons());
+  me_context(&w.state, 1, 1, 0, 0, 26);
+  assert(w.view(26).phase == ME_NOT_PARKED && !w.set_partial_fill(5));
+  assert(!w.state.active_confirmed && !w.state.manual_ethanol_set);
+}

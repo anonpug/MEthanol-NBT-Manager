@@ -1,0 +1,532 @@
+// SPDX-License-Identifier: MPL-2.0
+#ifndef METHANOL_SETTINGS_UI_HPP
+#define METHANOL_SETTINGS_UI_HPP
+#if !defined(ME_HOST_PREVIEW) || defined(__arm__) || defined(__QNXNTO__)
+#error "Desktop synthetic settings must never compile for the vehicle"
+#endif
+#include <stdio.h>
+#include <string.h>
+#include "dashboard.hpp"
+#include "workspace.hpp"
+#include "nbt/ui/nav.hpp"
+
+namespace methanol {
+class Preview {
+ public:
+  enum Screen { Menu, Plan, Sources, Profiles, Vehicle, Targets, Verify, History, Live, Appearance };
+  Preview() : screen_(Plan), now_(1000), adjust_(None), draft_(0), history_(0), focus_(0),
+              preset_focus_(0), notice_(NULL), categories_(true), view_{draw_settings, NULL, this, 1} {
+    // Deliberately isolated compile-time desktop fixture, not a trusted vehicle state.
+    me_context(&model_.state, 1, 1, 1, 0, now_);
+    me_prefs p = model_.prefs();
+    p.capacity = 60; p.target = 30; p.gas = 10; p.flex = 85;
+    p.ethanol_manual = p.level_manual = 1;
+    model_.update_prefs(p);
+    model_.set_partial_fill(20);
+    me_manual(&model_.state, 1, 20);
+    me_manual(&model_.state, 0, 20);
+    me_confirm(&model_.state, 1, 1, 1, now_);
+  }
+
+  void open(Screen screen = Menu) {
+    if (screen != Menu) screen_ = screen;
+    adjust_ = None; notice_ = NULL; focus_ = 0; categories_ = screen == Menu;
+  }
+  Screen screen() const { return screen_; }
+  bool up() {
+    if (categories_) return false;
+    categories_ = true;
+    focus_ = 0;
+    return true;
+  }
+  bool navigate(nbt::ui::NavKey key) {
+    using namespace nbt::ui;
+    if (key == kNavLeft && !categories_) { categories_ = true; return true; }
+    if (!categories_) return false;
+    if (key == kNavRight || key == kNavSelect) { categories_ = false; focus_ = 0; return true; }
+    if (key == kNavNext || key == kNavDown || key == kNavPrev || key == kNavUp) {
+      const int increment = key == kNavNext || key == kNavDown ? 1 : 8;
+      screen_ = static_cast<Screen>(Plan + (int(screen_) - Plan + increment) % 9);
+      focus_ = 0; notice_ = NULL;
+      return true;
+    }
+    return false;
+  }
+
+  void render(nbt::ui::Page& page) {
+    rows_.clear(); rows_used_ = 0;
+    const me_prefs& p = model_.prefs();
+    const me_view v = model_.view(now_);
+    page.title = "";
+    page.backdrop = nbt::ui::kBackdropDim;
+    page.line_count = 0;
+    page.add_line("Desktop preview only. Not for fueling.");
+    if (notice_) page.add_line(notice_);
+    switch (screen_) {
+      case Menu: break;
+      case Plan:
+        row("Full tank", Full, model_.mode() == Workspace::Mode::Full ? "Selected" : "");
+        row("Partial fill", Partial, model_.mode() == Workspace::Mode::Partial ? "Selected" : "");
+        row("Minimum fill", Minimum, model_.mode() == Workspace::Mode::Minimum ? "Selected" : "");
+        metric("Fill amount", Fill, p.fill, true);
+        metric("Target ethanol", Target, p.target, false);
+        metric("Tolerance (percentage points)", Tolerance, p.tolerance, false);
+        row("Use nearest achievable target", Smart);
+        row("Lock pre-refueling plan", Lock);
+        row("Reset plan / new fueling", Reset);
+        if (adjusted_blend(v, p)) {
+          snprintf(plan_status_, sizeof(plan_status_), "Plan ready: requested E%.2f, planned E%.2f",
+                   p.target, v.input.target_pct);
+          page.add_line(plan_status_);
+        } else page.add_line(phase(v.phase));
+        if (v.phase == ME_IMPOSSIBLE || v.phase == ME_READY) {
+          snprintf(summary_, sizeof(summary_), "Reachable range E%.1f to E%.1f", v.result.min_pct,
+                   v.result.max_pct);
+          page.add_line(summary_);
+        }
+        break;
+      case Sources:
+        row("Ethanol source", EthanolSource, p.ethanol_manual ? "Manual" : "Simulated live");
+        row("Fuel level source", LevelSource, p.level_manual ? "Manual" : "Simulated live");
+        metric("Manual ethanol", Ethanol, model_.state.manual_ethanol, false);
+        metric("Manual remaining fuel", Remaining, model_.state.manual_remaining, true);
+        row("Confirm ethanol (no override)", ConfirmE, model_.state.active_confirmed ? "Confirmed" : "");
+        row("Confirm pump compositions", ConfirmP, model_.state.pump_confirmed ? "Confirmed" : "");
+        row("Confirm tank and remaining fuel", ConfirmT, model_.state.tank_confirmed ? "Confirmed" : "");
+        break;
+      case Profiles:
+        metric("Gasoline ethanol", Gas, p.gas, false);
+        metric("Flex fuel ethanol", Flex, p.flex, false);
+        slots(p, true);
+        break;
+      case Vehicle: {
+        metric("Tank capacity", Capacity, p.capacity, true);
+        row("Tank capacity coarse -", CapDown);
+        row("Tank capacity coarse +", CapUp);
+        metric("Manual remaining fuel", Remaining, model_.state.manual_remaining, true);
+        row("Volume units", Units, model_.gallons() ? "US gallons" : "Liters");
+        double capacity;
+        const bool ready = me_capacity_suggest(&model_.state, now_, &capacity);
+        row("Use suggested capacity", UseCapacity, ready ? volume(capacity, scratch_) : "Unavailable");
+        break;
+      }
+      case Targets:
+        slots(p, false);
+        break;
+      case Verify:
+        row("Start post-fill verification", StartVerify);
+        metric("Measured ethanol", Ethanol, model_.state.manual_ethanol, false);
+        row("Confirm measured ethanol", ConfirmE);
+        row("Save verified reading", SaveVerify);
+        row("Mark fill unverified", DiscardVerify);
+        page.add_line(model_.state.verifying ? "Verification started" : "Waiting for a locked plan");
+        break;
+      case History:
+        if (p.history_count) {
+          if (history_ >= p.history_count) history_ = p.history_count - 1;
+          const me_fill_record& r = p.history[history_];
+          snprintf(summary_, sizeof(summary_), "Record %u of %u: E%.1f (%s)", history_ + 1,
+                   p.history_count, r.predicted_mp / 1000.0, record_status(r.status));
+          page.add_line(summary_);
+          row("Estimated flex fuel", None, volume(r.flex_ml / 1000.0, scratch_));
+          row("Estimated gasoline", None, volume(r.gas_ml / 1000.0, scratch_));
+          if (r.status == ME_FILL_VERIFIED) {
+            snprintf(scratch_, sizeof(scratch_), "E%.1f", r.measured_mp / 1000.0);
+            row("Confirmed measured reading", None, scratch_);
+          }
+        } else page.add_line("No refueling records yet");
+        row("Previous fill", Previous);
+        row("Next fill", Next);
+        break;
+      case Live:
+        row("Current reading", None, v.has_ethanol ? percent(v.ethanol, scratch_) : "Unavailable");
+        row("Ethanol source", None, p.ethanol_manual ? "Manual" : "Synthetic preview");
+        row("Sensor stabilization", None, me_stable(&model_.state, now_) ? "Stable" : "Waiting");
+        for (unsigned i = 0; i < model_.state.trend_count; ++i) {
+          snprintf(label_, sizeof(label_), "Sample %u", i + 1);
+          row(label_, None, percent(model_.state.trend[i], scratch_));
+        }
+        row("New simulated sample", Sample);
+        break;
+      case Appearance:
+        for (unsigned i = 0; i < 5; ++i)
+          row(accent_name(i), Accent + i, model_.accent_rgb() == accent(i) ? "Selected" : "");
+        break;
+    }
+    for (size_t i = 0; i < page.line_count; ++i) messages_[i] = page.lines[i];
+    messages_count_ = page.line_count;
+    page.line_count = 0;
+    // Leave page.items available to the SDK's rotary handling; the custom view
+    // draws a persistent navigator and scrolls the selected action into view.
+    page.items = &rows_;
+    page.custom = &view_;
+    ++view_.key;
+    page.focus = focus_ < rows_used_ ? focus_ : 0;
+    page.hint = NULL;
+  }
+
+  void focus(size_t f) { focus_ = f; }
+  bool edit(const nbt::ui::NavEvent& event) {
+    using namespace nbt::ui;
+    if (adjust_ == None) return false;
+    switch (event.key) {
+      case kNavPrev: case kNavUp: case kNavLeft: adjust_step(-1); break;
+      case kNavNext: case kNavDown: case kNavRight: adjust_step(1); break;
+      case kNavBack: adjust_ = None; notice_ = NULL; break;
+      case kNavOption: adjust_ = None; notice_ = NULL; return false;
+      case kNavSelect: {
+        const bool ok = set_number(adjust_, draft_);
+        adjust_ = None; notice_ = ok ? "Updated" : "Not changed: check plan and input range";
+        break;
+      }
+      case kNavQuit: adjust_ = None; return false;
+      default: break;
+    }
+    return true;
+  }
+
+  void select(size_t i) {
+    if (i >= rows_used_) return;
+    focus_ = i; notice_ = NULL;
+    const unsigned id = actions_[i];
+    if (id >= Jump + Plan && id <= Jump + Appearance) { open(static_cast<Screen>(id - Jump)); return; }
+    if (id >= Accent && id < Accent + 5) {
+      // Literal RGB interface lives in the workspace; only local display state is touched.
+      model_.set_accent_rgb(accent(id - Accent)); return;
+    }
+    if (id >= SaveProfile && id < SaveProfile + 3) { outcome(model_.save_profile(id - SaveProfile)); return; }
+    if (id >= LoadProfile && id < LoadProfile + 3) { outcome(model_.load_profile(id - LoadProfile)); return; }
+    if (id >= SaveTarget && id < SaveTarget + 3) { outcome(model_.save_target(id - SaveTarget)); return; }
+    if (id >= LoadTarget && id < LoadTarget + 3) { outcome(model_.load_target(id - LoadTarget)); return; }
+    me_prefs p = model_.prefs();
+    switch (id) {
+      case None: return;
+      case Capacity: case Remaining: case Ethanol: case Target: case Gas: case Flex:
+      case Fill: case Tolerance:
+        adjust_ = id; draft_ = number(id, p); return;
+      case Full: outcome(model_.set_mode(Workspace::Mode::Full, now_)); return;
+      case Partial:
+        if (model_.mode() != Workspace::Mode::Partial) {
+          adjust_ = Fill;
+          draft_ = 0;
+          if (focus_ != 3) focus_ = 3;
+          notice_ = "Enter a positive partial fill amount";
+        }
+        return;
+      case Minimum: outcome(model_.set_mode(Workspace::Mode::Minimum, now_)); return;
+      case Smart: outcome(model_.smart_target(now_)); return;
+      case Lock: outcome(model_.lock(now_)); return;
+      case Reset: outcome(model_.reset(now_)); return;
+      case Units: p.units = !p.units; outcome(model_.update_prefs(p)); return;
+      case CapDown: outcome(set_number(Capacity, p.capacity - (model_.gallons() ? 3.785411784 : 5))); return;
+      case CapUp: outcome(set_number(Capacity, p.capacity + (model_.gallons() ? 3.785411784 : 5))); return;
+      case UseCapacity: outcome(me_capacity_accept(&model_.state, now_)); return;
+      case EthanolSource: p.ethanol_manual = !p.ethanol_manual; outcome(model_.update_prefs(p)); return;
+      case LevelSource: p.level_manual = !p.level_manual; outcome(model_.update_prefs(p)); return;
+      case ConfirmE: case ConfirmP: case ConfirmT:
+        outcome(me_confirm(&model_.state, id == ConfirmE || model_.state.active_confirmed,
+                           id == ConfirmP || model_.state.pump_confirmed,
+                           id == ConfirmT || model_.state.tank_confirmed, now_)); return;
+      case StartVerify: outcome(model_.begin_verify(now_)); return;
+      case SaveVerify: outcome(model_.verify_fill(now_)); return;
+      case DiscardVerify: outcome(model_.discard_fill(now_)); return;
+      case Previous: if (history_ + 1 < p.history_count) ++history_; return;
+      case Next: if (history_) --history_; return;
+      case Sample: {
+        // A sample represents five synthetic seconds. Two interim transport
+        // frames keep the prior ethanol sample timestamp, so they maintain
+        // cadence without adding invented trend points or stretching freshness.
+        if (model_.state.ethanol.valid) {
+          const me_sample prior = model_.state.ethanol;
+          for (unsigned offset = 2000; offset <= 4000; offset += 2000) {
+            const uint64_t t = now_ + offset;
+            const me_sample level = {100.0 / 3.0, t, 1};
+            me_samples(&model_.state, t, t, prior, level);
+          }
+        }
+        now_ += 5000;
+        const me_sample e = {20.0, now_, 1};
+        const me_sample l = {100.0 / 3.0, now_, 1};
+        me_samples(&model_.state, now_, now_, e, l);
+        me_capacity_observe(&model_.state, now_, "{\"fuel\":{\"tanklevel\":20,\"range\":140,\"reserve\":4}}");
+        return;
+      }
+      default: return;
+    }
+  }
+
+  bool dashboard_event(nbt::ui::NavKey key) {
+    using namespace nbt::ui;
+    if (key == kNavPrev || key == kNavLeft) { preset_focus_ = (preset_focus_ + 5) % 6; return true; }
+    if (key == kNavNext || key == kNavRight) { preset_focus_ = (preset_focus_ + 1) % 6; return true; }
+    if (key != kNavSelect) return false;
+    if (preset_focus_ == 5) {
+      open(Plan); return false;
+    }
+    static const int presets[] = {30,40,50,60,85};
+    outcome(set_number(Target, presets[preset_focus_]));
+    return true;
+  }
+  unsigned preset_focus() const { return preset_focus_; }
+
+  void update_dashboard(Dashboard& d) {
+    const me_view v = model_.view(now_);
+    const me_prefs& p = model_.prefs();
+    if (v.has_ethanol) percent(v.ethanol, dash_[0]); else strcpy(dash_[0], "--");
+    if (v.has_level) volume(v.remaining, dash_[1]); else strcpy(dash_[1], "--");
+    percent(p.target, dash_[2]);
+    if (p.capacity > 0) volume(p.capacity, dash_[3]); else strcpy(dash_[3], "--");
+    if (v.phase == ME_READY || v.phase == ME_LOCKED || v.phase == ME_ALREADY_IN_BAND) {
+      volume(v.result.flex, dash_[4]); volume(v.result.gas, dash_[5]);
+      volume(v.result.gas + v.result.flex, dash_[6]);
+    } else for (unsigned i = 4; i < 7; ++i) strcpy(dash_[i], "--");
+    static const int presets[] = {30,40,50,60,85};
+    int selected = 5;
+    for (int i = 0; i < 5; ++i) if (presets[i] == p.target) selected = i;
+    d = {dash_[0], dash_[1], dash_[2], dash_[3], dash_[4], dash_[5], dash_[6],
+         v.has_ethanol ? int(v.ethanol * 42 / 100 + 0.5) : 0, selected, false};
+    d.accent = model_.accent_rgb();
+    d.focus = int(preset_focus_);
+    if (adjusted_blend(v, p)) {
+      snprintf(planned_blend_, sizeof(planned_blend_), "Planned E%.2f", v.input.target_pct);
+      d.planned = planned_blend_;
+    }
+  }
+
+ private:
+  enum Id { None, Capacity, Remaining, Ethanol, Target, Gas, Flex, Fill, Tolerance,
+     Full, Partial, Minimum, Smart, Lock, Reset, Units, CapDown, CapUp, UseCapacity,
+     EthanolSource, LevelSource, ConfirmE, ConfirmP, ConfirmT, StartVerify, SaveVerify,
+     DiscardVerify, Previous, Next, Sample, Jump = 40, Accent = 60,
+     SaveProfile = 70, LoadProfile = 80, SaveTarget = 90, LoadTarget = 100 };
+  Workspace model_;
+  Screen screen_;
+  uint64_t now_;
+  unsigned adjust_;
+  double draft_;
+  unsigned history_;
+  size_t focus_;
+  unsigned preset_focus_;
+  const char* notice_;
+  nbt::ui::ItemList<20> rows_;
+  unsigned actions_[20];
+  size_t rows_used_;
+  char label_[32], scratch_[32], summary_[96], dash_[7][32];
+  char plan_status_[96], planned_blend_[32];
+  bool categories_;
+  nbt::ui::Custom view_;
+  const char* messages_[nbt::ui::kPageLines];
+  size_t messages_count_;
+
+  static const char* title(Screen screen) {
+    static const char* const names[] = {"Fuel Settings", "Plan", "Sources and confirmation",
+      "Fuel profiles", "Vehicle and units", "Saved targets", "Verify fill", "Refueling history",
+      "Live data", "Appearance"};
+    return names[screen];
+  }
+
+  static int draw_settings(void* context, const nbt::ui::DrawContext& w) {
+    using namespace nbt::ui;
+    const Preview& p = *static_cast<const Preview*>(context);
+    lv_display_t* disp = lv_obj_get_display(w.screen);
+    if (!disp) return -1;
+    const int width = lv_display_get_horizontal_resolution(disp), height = lv_display_get_vertical_resolution(disp);
+    const double x_scale = width / 1280.0, y_scale = height / 480.0;
+    const double scale = x_scale < y_scale ? x_scale : y_scale;
+    const int ox = (width - int(1280 * scale)) / 2, oy = (height - int(480 * scale)) / 2;
+    const auto px = [&](double n) { return int(n * scale + 0.5); };
+    const uint32_t bg = 0x0d1013, panel = 0x1a1f23, stroke = 0x3f484f, white = 0xeff3f7,
+                   muted = 0xa6b0b9, cyan = 0x74cdef, accent = p.model_.accent_rgb();
+    bool ok = draw::box(w.screen, 0, 0, width, height, bg, LV_OPA_COVER, 0);
+    const auto box = [&](int x, int y, int bw, int bh, uint32_t color) {
+      const int ww = px(x+bw)-px(x), hh = px(y+bh)-px(y);
+      if (ww && hh) ok = draw::box(w.screen, ox+px(x), oy+px(y), ww, hh, color, LV_OPA_COVER, px(3)) && ok;
+    };
+    const auto label = [&](int x, int y, int lw, const char* text, uint32_t color,
+                           const lv_font_t* font, lv_text_align_t align) {
+      if (!text || !text[0]) return;
+      lv_obj_t* node = draw::label(w.screen, text, font, color, ox+px(x),
+          oy+px(y)-lv_font_get_line_height(font)/2, px(lw));
+      if (node) lv_obj_set_style_text_align(node, align, 0);
+      else ok = false;
+    };
+    const auto left = [&](int x, int y, int lw, const char* text, uint32_t color) {
+      label(x, y, lw, text, color, w.fonts.line, LV_TEXT_ALIGN_LEFT);
+    };
+    label(36, 30, 580, "MEthanol   |   FUEL SETTINGS", white, w.fonts.item, LV_TEXT_ALIGN_LEFT);
+    box(36, 53, 1208, 2, stroke);
+    box(36, 64, 350, 366, stroke); box(38, 66, 346, 362, panel);
+    box(400, 64, 844, 366, stroke); box(402, 66, 840, 362, panel);
+    for (unsigned i = Plan; i <= Appearance; ++i) {
+      const int y = 84 + 38 * int(i - Plan);
+      if (p.screen_ == static_cast<Screen>(i)) {
+        box(48, y-17, 324, 34, p.categories_ ? cyan : accent);
+        box(50, y-15, 320, 30, 0x23292e);
+      }
+      left(60, y, 304, i == Sources ? "Sources" : title(static_cast<Screen>(i)), p.screen_ == static_cast<Screen>(i) ? accent : white);
+    }
+    label(428, 91, 780, title(p.screen_), white, w.fonts.item, LV_TEXT_ALIGN_LEFT);
+    int y = 127;
+    if (p.messages_count_ > 1) {
+      for (size_t i = 1; i < p.messages_count_; ++i) {
+        left(428, y, 780, p.messages_[i], muted);
+        y += 30;
+      }
+    }
+    if (p.screen_ == Live) {
+      // Reserve twelve positions, oldest on the left. Never invent a point.
+      constexpr int chart_x = 464, chart_width = 696, chart_top = 140, chart_height = 90;
+      box(chart_x, chart_top, chart_width, 96, bg);
+      for (int i = 0; i <= 2; ++i) box(chart_x, chart_top + chart_height * i / 2, chart_width, 1, stroke);
+      int last_x = 0, last_y = 0;
+      for (unsigned i = 0; i < p.model_.state.trend_count; ++i) {
+        const int x = chart_x + 8 + int(i) * (chart_width - 20) / 11;
+        const int y_point = chart_top + chart_height - int(p.model_.state.trend[i] * chart_height / 100.0);
+        // The sample numbers are bounded; little joined segments avoid
+        // asking LVGL to retain a pointer to temporary polyline storage.
+        if (i) for (int at = last_x; at < x; at += 4) {
+          const int span = x-last_x;
+          const int from_y = last_y + (y_point-last_y) * (at-last_x) / span;
+          const int to_x = at+4 < x ? at+4 : x;
+          const int to_y = last_y + (y_point-last_y) * (to_x-last_x) / span;
+          box(at, from_y < to_y ? from_y : to_y, to_x-at+1,
+              (to_y >= from_y ? to_y-from_y : from_y-to_y)+2, cyan);
+        }
+        box(x-3, y_point-3, 7, 7, cyan);
+        last_x = x;
+        last_y = y_point;
+      }
+      y = 257;
+    }
+    const int row_height = 37;
+    const size_t visible = y < 415 ? size_t((415 - y) / row_height) + 1 : 1;
+    const size_t count = p.rows_.count();
+    const size_t first = w.focus >= visible ? w.focus - visible + 1 : 0;
+    for (size_t i = first; i < count && i < first + visible; ++i) {
+      Item item = {};
+      p.rows_.get(i, item);
+      const bool active = !p.categories_ && i == w.focus;
+      if (active) {
+        box(420, y-16, 800, 34, p.adjust_ != None ? accent : cyan);
+        box(422, y-14, 796, 30, 0x23292e);
+      }
+      left(430, y, 539, item.text, white);
+      label(975, y, 227, item.value, muted, w.fonts.line, LV_TEXT_ALIGN_RIGHT);
+      y += row_height;
+    }
+    box(0, 433, 1280, 2, stroke);
+    left(36, 457, 440, "Desktop preview only", muted);
+    label(480, 457, 764, p.adjust_ != None ? "Turn to change | BACK cancels" :
+          p.categories_ ? "Turn to browse | Press to open" : "Turn to choose | BACK returns",
+          muted, w.fonts.line, LV_TEXT_ALIGN_RIGHT);
+    return ok ? 0 : -1;
+  }
+
+  char* volume(double liters, char (&out)[32]) const {
+    snprintf(out, sizeof(out), "%.2f %s", model_.display_volume(liters), model_.gallons() ? "gal" : "L");
+    return out;
+  }
+  static char* percent(double eth, char (&out)[32]) {
+    snprintf(out, sizeof(out), "E%.0f", eth); return out;
+  }
+  static bool adjusted_blend(const me_view& view, const me_prefs& prefs) {
+    return view.phase == ME_READY && view.input.target_pct != prefs.target;
+  }
+  static const char* accent_name(unsigned i) {
+    static const char* const names[] = {"BMW Orange", "Blue", "Green", "Lavender", "Rose"};
+    return names[i];
+  }
+  static uint32_t accent(unsigned i) {
+    static const uint32_t rgb[] = {0xffae63, 0x60aaec, 0x9ee0a3, 0xc5b5ff, 0xef7777};
+    return rgb[i];
+  }
+  static const char* phase(me_phase state) {
+    switch (state) {
+      case ME_SET_CAPACITY: return "Set tank capacity first";
+      case ME_CONFIRM_ETHANOL: return "Confirm current ethanol";
+      case ME_CONFIRM_PUMP: return "Confirm pump compositions";
+      case ME_CONFIRM_TANK: return "Confirm tank and remaining fuel";
+      case ME_READY: return "Plan ready";
+      case ME_IMPOSSIBLE: return "Target is not achievable with these inputs";
+      case ME_FULL: return "No room to add fuel";
+      case ME_BAD_INPUT: return "Check fuel inputs";
+      case ME_LOCKED: return "Plan locked";
+      case ME_ALREADY_IN_BAND: return "Already within tolerance";
+      case ME_CHOOSE_AMOUNT: return "Choose a fill amount";
+      default: return "Waiting for fuel inputs";
+    }
+  }
+  static const char* record_status(unsigned status) {
+    switch (status) {
+      case ME_FILL_VERIFIED: return "verified";
+      case ME_FILL_MATCHED: return "matching";
+      case ME_FILL_UNVERIFIED: return "unverified";
+      default: return "estimated";
+    }
+  }
+  void outcome(bool ok) { notice_ = ok ? "Updated" : "Not changed: check plan and inputs"; }
+  void row(const char* label, unsigned id, const char* value = "") {
+    if (rows_.add(label, nbt::ui::kItemEntry, value, id != None && adjust_ == id ? nbt::ui::kItemPicked : 0))
+      actions_[rows_used_++] = id;
+  }
+  void metric(const char* label, unsigned id, double value, bool is_volume) {
+    if (adjust_ == id) value = draft_;
+    if (is_volume) volume(value, scratch_);
+    else snprintf(scratch_, sizeof(scratch_), "%.0f", value);
+    row(label, id, scratch_);
+  }
+  void slots(const me_prefs& p, bool profiles) {
+    for (unsigned i = 0; i < 3; ++i) {
+      const bool present = (profiles ? p.profile_mask : p.saved_mask) & (1u << i);
+      snprintf(label_, sizeof(label_), "Load %s %u", profiles ? "fuel profile" : "target", i + 1);
+      if (!present) strcpy(scratch_, "Empty");
+      else if (profiles) snprintf(scratch_, sizeof(scratch_), "E%u / E%u", p.profile_gas[i], p.profile_flex[i]);
+      else percent(p.saved_target[i], scratch_);
+      row(label_, (profiles ? LoadProfile : LoadTarget) + i, scratch_);
+      snprintf(label_, sizeof(label_), "Save %s %u", profiles ? "fuel profile" : "target", i + 1);
+      row(label_, (profiles ? SaveProfile : SaveTarget) + i);
+    }
+  }
+  double number(unsigned id, const me_prefs& p) const {
+    switch (id) {
+      case Capacity: return p.capacity;
+      case Remaining: return model_.state.manual_remaining;
+      case Ethanol: return model_.state.manual_ethanol;
+      case Target: return p.target;
+      case Gas: return p.gas;
+      case Flex: return p.flex;
+      case Fill: return p.fill;
+      case Tolerance: return p.tolerance;
+      default: return 0;
+    }
+  }
+  void adjust_step(int dir) {
+    const bool is_volume = adjust_ == Capacity || adjust_ == Remaining || adjust_ == Fill;
+    const double hi = adjust_ == Capacity ? 200 : adjust_ == Remaining || adjust_ == Fill ?
+        model_.prefs().capacity : adjust_ == Tolerance ? 10 : 100;
+    const double lo = adjust_ == Capacity ? 1 : 0;
+    draft_ += dir * (is_volume ? (model_.gallons() ? 0.1 * 3.785411784 : 1.0) : 1.0);
+    if (draft_ < lo) draft_ = lo;
+    if (draft_ > hi) draft_ = hi;
+  }
+  bool set_number(unsigned id, double value) {
+    me_prefs p = model_.prefs();
+    switch (id) {
+      case Capacity:
+        p.capacity = value < 1 ? 1 : value > 200 ? 200 : value;
+        if (p.fill > p.capacity) return false;
+        break;
+      case Remaining: return me_manual(&model_.state, 0, value);
+      case Ethanol: return me_manual(&model_.state, 1, value);
+      case Target: p.target = value; break;
+      case Gas: p.gas = value; break;
+      case Flex: p.flex = value; break;
+      case Fill: return value > 0 && model_.set_partial_fill(value);
+      case Tolerance: p.tolerance = static_cast<unsigned>(value); break;
+      default: return false;
+    }
+    return model_.update_prefs(p);
+  }
+};
+}
+#endif

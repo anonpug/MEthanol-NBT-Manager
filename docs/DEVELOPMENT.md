@@ -2,7 +2,7 @@
 
 These are development builds, not install packages. The editable UI uses synthetic inputs and is excluded from ARM builds.
 
-## Test the planner
+## Test the portable planner
 
 With Make, GCC and G++ installed:
 
@@ -10,7 +10,7 @@ With Make, GCC and G++ installed:
 make test
 ```
 
-This covers the expected synthetic blend, input bounds, confirm/cancel, an unreachable blend, insufficient room, and invalid input.
+The tests cover blend math and input bounds, fill modes, profiles, saved targets, verification state, US-gallon conversion, and validated preference serialization.
 
 ## Build the locked ARM module
 
@@ -31,4 +31,4 @@ make host NBT_SDK_DIR=/absolute/path/to/sdk
 ./build/methanol-host
 ```
 
-Press OPTION (Tab on desktop) to open Fuel Settings from the dashboard. In settings, turn the controller or use the arrow keys to select and adjust. BACK or Backspace returns to the dashboard when no field is being edited. Press the controller or Enter to edit or confirm. BACK or Backspace cancels an edit. Do not use sample values for fueling.
+Press OPTION (Tab on desktop) to open Fuel Settings from the dashboard. In settings, turn the controller or use the arrow keys to select and adjust. BACK or Backspace returns to the dashboard when no field is being edited. Press the controller or Enter to edit or confirm. BACK or Backspace cancels an edit. The preview starts in US gallons with BMW Orange selected. Change units in Vehicle and units and the accent in Appearance. Screen data are synthetic. Preferences and history are not saved across app restarts by this build. Do not use sample values for fueling.

@@ -9,28 +9,67 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 [What it does](#what-it-does) · [Preview](#preview) · [Compatibility](#compatibility) · [Build and test](#build-and-test) · [Credits](#credits)
 
 > [!IMPORTANT]
-> **Development only. No car installer is available.** The ARM build shows the styled dashboard with blank readings and locked controls and runs a synthetic math check. The editable preview runs on desktop only.
+> **Development only. No car installer is available.** The ARM build shows the styled dashboard with blank readings and locked controls and runs a synthetic math check. The settings and screenshots are development checks only. No desktop product is being shipped.
 
 ## What it does
 
+The dashboard keeps the original three-panel layout and six presets. **US gallons** are the default; choose **Liters** under **Vehicle and units**. **BMW Orange** is the default accent; change it under **Appearance**. The gauge and signal colors stay distinct from the customizable accent.
+
 | Feature | Where it stands |
 | --- | --- |
-| **Manual blend planning** | The planner calculates how much of two fuels to add from the entered tank volume, ethanol percentages and target. It does not read an ethanol sensor. |
-| **iDrive-style rotary controls** | The desktop preview keeps the dashboard on one screen. Open settings with OPTION to select a field, adjust a value, and confirm or cancel with the controller-style controls. |
-| **Input checks** | The planner flags invalid values, mixes that cannot reach the target, and plans that exceed available tank space. |
+| **Blend planner** | Full, partial, and minimum fills; target and tolerance; achievable range; review and lock a plan. |
+| **Fuel setup** | Manual ethanol and fuel-level inputs, independent confirmations, three fuel profiles, and three saved targets. |
+| **Verify and review** | The desktop preview exercises post-fill verification, fill history, and the sample trend with synthetic data. |
+| **iDrive controls** | Turn and press to select presets. **OPTION** opens the two-pane settings menu. **BACK** cancels an edit or returns to the previous view. |
 
 ## Preview
 
-<img src="docs/assets/methanol-desktop.png" alt="MEthanol desktop render showing Current Ethanol, Target Blend, Add Fuel, and six preset buttons" width="960">
+<img src="docs/assets/methanol-desktop.png" alt="MEthanol dashboard showing the ethanol gauge, blend target and fuel amounts in US gallons" width="960">
 
-*The app’s dashboard rendered at 1280 × 480 with the NBTFoundry UI toolkit and synthetic desktop inputs. This is not an in-car screenshot.*
+*Actual 1280 × 480 app renders from the NBTFoundry UI toolkit with synthetic desktop inputs. These are not in-car screenshots or fueling instructions.*
 
 <details>
-<summary>Original design reference</summary>
+<summary>Fuel Settings menu and all nine settings pages</summary>
 
-<img src="docs/assets/planner-preview.svg" alt="Illustration of the original MEthanol dashboard with current ethanol, target blend, fuel amounts and presets" width="960">
+**Fuel settings**
 
-*Original design reference: graphite panels, a cyan ethanol gauge, and a single E30–E85/Custom preset row. The dashboard is designed to fit on one screen, with advanced settings behind the OPTION button. This is an illustration with sample values, not a screenshot or fueling guidance.*
+<img src="docs/assets/settings/01-fuel-settings.png" alt="MEthanol Fuel settings settings" width="960">
+
+**Plan**
+
+<img src="docs/assets/settings/02-plan.png" alt="MEthanol Plan settings" width="960">
+
+**Sources and confirmation**
+
+<img src="docs/assets/settings/03-sources-confirmation.png" alt="MEthanol Sources and confirmation settings" width="960">
+
+**Fuel profiles**
+
+<img src="docs/assets/settings/04-fuel-profiles.png" alt="MEthanol Fuel profiles settings" width="960">
+
+**Vehicle and units**
+
+<img src="docs/assets/settings/05-vehicle-units.png" alt="MEthanol Vehicle and units settings" width="960">
+
+**Saved targets**
+
+<img src="docs/assets/settings/06-saved-targets.png" alt="MEthanol Saved targets settings" width="960">
+
+**Verify fill**
+
+<img src="docs/assets/settings/07-verify-fill.png" alt="MEthanol Verify fill settings" width="960">
+
+**Refueling history**
+
+<img src="docs/assets/settings/08-refueling-history.png" alt="MEthanol Refueling history settings" width="960">
+
+**Live data**
+
+<img src="docs/assets/settings/09-live-data.png" alt="MEthanol Live data settings" width="960">
+
+**Appearance**
+
+<img src="docs/assets/settings/10-appearance.png" alt="MEthanol Appearance settings" width="960">
 
 </details>
 
@@ -38,7 +77,7 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 
 | Target | Status |
 | --- | --- |
-| Linux desktop | Planner tests passed. The graphical preview requires X11, EGL and GLES development libraries. |
+| Linux desktop | Planner tests and SDK-rendered dashboard and settings checks passed. The graphical preview requires X11, EGL and GLES development libraries. |
 | NBT Manager ARM module | Built with the pinned SDK and passed the NBTFoundry ABI 1.1 checker. This verifies the module format, not vehicle behavior. |
 | BMW NBT Evo ID6, `NBTevo_P18362I` | Development target; no in-car test yet. Running alongside M Apps has not been verified. |
 
@@ -46,13 +85,13 @@ MEthanol is intended to open in **NBT Manager’s App Manager**, not as an app u
 
 ## Build and test
 
-Run `make test` with Make, GCC and G++ to test the planner without an SDK or a vehicle. See the [developer guide](docs/DEVELOPMENT.md) for the pinned SDK, ARM build, and desktop controls.
+Run `make test` with Make, GCC and G++ to test the planner without an SDK or a vehicle. See the [developer guide](docs/DEVELOPMENT.md) for the pinned SDK, ARM build, and desktop controls. The [parity and release checklist](docs/PARITY.md) separates the preview from vehicle features that still need validation.
 
 ## Before a vehicle release
 
 - Confirm fresh, independent Park and zero-speed readings on the target firmware. Missing, stale or conflicting values must keep editing locked.
 - Verify camera and parking-sensor priority, loss of focus, clean close/reopen and reboot behavior.
-- Confirm the manager/runner combination, installation path and recovery plan before packaging. Do not use simulated vehicle inputs or disable safety checks.
+- Confirm the manager/runner combination and recovery path. A private release uses NBT Manager’s [supported developer-signing route](https://nbtfoundry.github.io/developers.html) and approval on iDrive. Do not use simulated vehicle inputs or disable safety checks.
 
 ## Credits
 

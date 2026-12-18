@@ -17,6 +17,13 @@ struct Dashboard {
   int ticks;
   int selected;
   bool locked;
+  uint32_t accent;
+  int focus;
+  const char* planned;
+  Dashboard(const char* e, const char* r, const char* t, const char* c, const char* f,
+            const char* g, const char* total_text, int marks, int picked, bool closed)
+      : ethanol(e), remaining(r), target(t), capacity(c), flex(f), gas(g), total(total_text),
+        ticks(marks), selected(picked), locked(closed), accent(0xffae63), focus(-1), planned(NULL) {}
 };
 
 inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
@@ -35,6 +42,7 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
   const int32_t offset_y = (height - int32_t(480 * scale)) / 2;
   const uint32_t bg = 0x0d1013, panel = 0x1a1f23, border = 0x3f484f, white = 0xeff3f7,
                  muted = 0xa6b0b9, cyan = 0x74cdef, orange = 0xffa84c;
+  const uint32_t selection = d.accent == 0xffae63 ? orange : d.accent;
   bool ok = true;
   const auto px = [&](double value) -> int32_t { return int32_t(value * scale + 0.5); };
   const auto rect = [&](double x, double y, double w, double h, uint32_t color, int radius) {
@@ -68,7 +76,7 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
   text(100, 27, 440, "MEthanol", where.fonts.item, white, LV_TEXT_ALIGN_LEFT);
   rect(36, 51, 1208, 2, border, 0);
   text(36, 82, 384, "CURRENT ETHANOL", where.fonts.line, muted, LV_TEXT_ALIGN_CENTER);
-  text(435, 82, 395, "TARGET BLEND", where.fonts.line, muted, LV_TEXT_ALIGN_CENTER);
+  text(435, 82, 395, d.planned ? "REQUESTED BLEND" : "TARGET BLEND", where.fonts.line, muted, LV_TEXT_ALIGN_CENTER);
   text(845, 82, 399, "ADD FUEL", where.fonts.line, muted, LV_TEXT_ALIGN_CENTER);
   for (int i = 0; i < 42; ++i) {
     const double a = (135.0 + i * 270.0 / 41.0) * 3.141592653589793 / 180.0;
@@ -81,6 +89,7 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
   text(36, 293, 384, "EST. FUEL REMAINING", where.fonts.line, muted, LV_TEXT_ALIGN_CENTER);
   text(36, 327, 384, d.remaining, where.fonts.item, white, LV_TEXT_ALIGN_CENTER);
   text(475, 192, 315, d.target, where.fonts.title, white, LV_TEXT_ALIGN_CENTER);
+  if (d.planned) text(475, 240, 315, d.planned, where.fonts.line, muted, LV_TEXT_ALIGN_CENTER);
   text(435, 308, 395, "TANK CAPACITY", where.fonts.line, muted, LV_TEXT_ALIGN_CENTER);
   text(435, 337, 395, d.capacity, where.fonts.line, white, LV_TEXT_ALIGN_CENTER);
   text(870, 118, 347, "FLEX FUEL", where.fonts.line, muted, LV_TEXT_ALIGN_LEFT);
@@ -93,8 +102,12 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
   static const char* const presets[] = {"E30","E40","E50","E60","E85","Custom"};
   for (int i = 0; i < 6; ++i) {
     const int x = 36 + 203 * i;
-    outlined(x, 374, 192, 47, 0x23292e, i == d.selected ? orange : border, 2);
-    text(x, 398, 192, presets[i], where.fonts.item, d.locked ? muted : (i == d.selected ? orange : white), LV_TEXT_ALIGN_CENTER);
+    outlined(x, 374, 192, 47, 0x23292e, i == d.selected ? selection : border, 2);
+    if (!d.locked && i == d.focus) {
+      rect(x + 4, 378, 184, 39, cyan, 4);
+      rect(x + 7, 381, 178, 33, 0x23292e, 3);
+    }
+    text(x, 398, 192, presets[i], where.fonts.item, d.locked ? muted : (i == d.selected ? d.accent : white), LV_TEXT_ALIGN_CENTER);
   }
   rect(0, 433, 1280, 2, border, 0);
 #if defined(ME_HOST_PREVIEW)
