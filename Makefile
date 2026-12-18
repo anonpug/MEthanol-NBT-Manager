@@ -18,7 +18,7 @@ test_c = $(CPPFLAGS) -O2 $(C_WARN) $(CFLAGS) -UNDEBUG -Isrc
 test_cxx = $(CPPFLAGS) -O2 $(CXX_WARN) $(CXXFLAGS) -UNDEBUG -Isrc
 test_link = $(LDFLAGS) $(LDLIBS) -lm
 test_objs := $(BUILD_DIR)/mix-test.o $(BUILD_DIR)/state-test.o
-test_bins := $(addprefix $(BUILD_DIR)/,test-planner test-workspace test-math-regressions test-state-regressions test-target-context)
+test_bins := $(addprefix $(BUILD_DIR)/,test-planner test-workspace test-math-regressions test-state-regressions test-target-context test-park-only-gate)
 test_stamp := $(BUILD_DIR)/.test-config
 dep = -MMD -MP -MF "$@.d" -MT "$@"
 
@@ -53,6 +53,9 @@ $(BUILD_DIR)/test-state-regressions: tests/test_state_regressions.c $(test_objs)
 	$(CC) $(test_c) $(dep) $< $(test_objs) $(test_link) -o $@
 
 $(BUILD_DIR)/test-target-context: tests/test_target_context.cpp $(test_stamp)
+	$(CXX) $(test_cxx) $(dep) $< $(test_link) -o $@
+
+$(BUILD_DIR)/test-park-only-gate: tests/test_park_only_gate.cpp $(test_stamp)
 	$(CXX) $(test_cxx) $(dep) $< $(test_link) -o $@
 
 $(BUILD_DIR)/mix-test.o: src/core/methanol_mix.c $(test_stamp)
