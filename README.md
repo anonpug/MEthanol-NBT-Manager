@@ -80,7 +80,7 @@ The dashboard keeps the original three-panel layout and six presets. **US gallon
 <details>
 <summary>What the current locked build shows</summary>
 
-<img src="docs/assets/target-locked.png" alt="Locked dashboard with blank readings; Park and zero speed not verified" width="960">
+<img src="docs/assets/target-locked.png" alt="Locked dashboard with blank readings; Verified Park required" width="960">
 
 *Off-car render of the locked layout, without simulated vehicle data.*
 
