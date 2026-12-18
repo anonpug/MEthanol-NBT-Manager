@@ -2,15 +2,15 @@
 #ifndef METHANOL_TARGET_MANUAL_SESSION_HPP
 #define METHANOL_TARGET_MANUAL_SESSION_HPP
 
+#include "park_only_gate.hpp"
 #include "planner_access.hpp"
-#include "target_context.hpp"
 #include "workspace.hpp"
 
 namespace methanol {
 namespace target {
 
 struct ManualPolicy {
-  EditPolicy parked;
+  ParkOnlyPolicy parked;
   Source foreground_source;
   uint32_t foreground_max_age_ms;
   Source controller_source;
@@ -30,12 +30,10 @@ struct InputObservation {
   InputEdge edge;
 };
 
-// Manual, stationary planner only. Unwired until a trusted, independently
-// validated producer can supply all three observations under an explicit
-// policy. No caller data is authenticated by an enum cast: the future adapter
-// must authenticate origin, clock and meanings before calling observe().
-// Do not call this with a descriptor payload, a SHOW notification, guessed
-// encodings, settings, UI events, or a local timestamp for a cached sample.
+// Manual, Park-only planner. Remains unwired until an adapter can independently
+// authenticate engaged transmission Park, foreground ownership, and fresh physical
+// input. There is no speed input. A selector request, an unmapped gear number,
+// cached Manager reads, SHOW, or a local receipt time do not prove these facts.
 class ManualSession {
  public:
   using Clock = uint64_t (*)();  // Manager-supported local monotonic clock.
@@ -55,12 +53,6 @@ class ManualSession {
     gate_.observe(event, now);
     sync(now);
   }
-  void observe(const SpeedObservation& event) {
-    const uint64_t now = time();
-    sync(now);
-    gate_.observe(event, now);
-    sync(now);
-  }
   void observe(const ViewObservation& event) {
     const uint64_t now = time();
     sync(now);
@@ -68,15 +60,19 @@ class ManualSession {
     if (!foreground_configured() || !now || s.source != policy_.foreground_source ||
         !s.sequence || !s.sampled_ms || s.sampled_ms > now ||
         now - s.sampled_ms >= policy_.foreground_max_age_ms) {
+      if (foreground_configured() && s.source == policy_.foreground_source)
+        consume(view_seq_, view_at_, s, now);
       drop_view(now);
       return;
     }
-    const bool affirmative = s.quality == Quality::Verified && event.value == View::Foreground;
+    const bool says_foreground = s.quality == Quality::Verified && event.value == View::Foreground;
+    const bool affirmative = says_foreground && s.sampled_ms > view_after_;
     if (s.sequence == view_seq_ && s.sampled_ms == view_at_) {
       if (affirmative != view_positive_) drop_view(now);
       return;  // A duplicate never extends a foreground lease or rearms it.
     }
     if (s.sequence <= view_seq_ || s.sampled_ms <= view_at_) {
+      consume(view_seq_, view_at_, s, now);
       drop_view(now);
       return;
     }
@@ -91,6 +87,7 @@ class ManualSession {
     view_seq_ = s.sequence;
     view_at_ = s.sampled_ms;
     view_positive_ = affirmative;
+    if (!says_foreground && now > view_after_) view_after_ = now;
     gate_.set_view(affirmative ? View::Foreground : View::Unknown, now);
     sync(now);
   }
@@ -117,13 +114,22 @@ class ManualSession {
   bool dispatch(const InputObservation& event, Action action) {
     const uint64_t now = time();
     const PlannerAccess a = sync(now);
-    if (dispatching_ || !a.available || !page_ || a.epoch != event.epoch) return false;
     const Stamp& s = event.stamp;
-    if (s.source != policy_.controller_source || s.quality != Quality::Verified ||
-        !s.sequence || !s.sampled_ms || s.sampled_ms > now ||
-        now - s.sampled_ms >= policy_.controller_max_age_ms ||
-        (event.edge != InputEdge::Neutral && event.edge != InputEdge::NewAction)) {
+    const bool from_controller = policy_.controller_source != Source::Unknown &&
+                                 s.source == policy_.controller_source;
+    // A controller fault is not a UI action: it can revoke even without a
+    // presented-page ticket. Never turn a faulty frame into a grant on replay.
+    if (from_controller &&
+        (s.quality != Quality::Verified || !s.sequence || !s.sampled_ms || s.sampled_ms > now ||
+         now - s.sampled_ms >= policy_.controller_max_age_ms ||
+         (event.edge != InputEdge::Neutral && event.edge != InputEdge::NewAction))) {
+      consume(input_seq_, input_at_, s, now);
+      input_edge_ = InputEdge::Unknown;
       drop_view(now);
+      return false;
+    }
+    if (!from_controller) {
+      if (a.available && page_ && a.epoch == event.epoch) drop_view(now);
       return false;
     }
     if (s.sequence == input_seq_ && s.sampled_ms == input_at_) {
@@ -131,14 +137,20 @@ class ManualSession {
       return false;  // One producer event, at most one physical action.
     }
     if (s.sequence <= input_seq_ || s.sampled_ms <= input_at_ ||
-        (input_armed_ && s.sequence - input_seq_ != 1)) {
+        (input_stream_ && s.sequence - input_seq_ != 1)) {
+      consume(input_seq_, input_at_, s, now);
+      input_edge_ = InputEdge::Unknown;
       drop_view(now);  // Do not infer a release across a transport gap.
       return false;
     }
+    // Consume an authenticated report even if it had no valid destination.
+    // A later enqueue must not retag the same physical press to a new frame.
+    input_stream_ = a.available;
     input_seq_ = s.sequence;
     input_at_ = s.sampled_ms;
     input_edge_ = event.edge;
-    if (event.page != page_ || s.sampled_ms <= presentation_at_) {
+    if (dispatching_ || !a.available || !page_ || event.epoch != a.epoch ||
+        event.page != page_ || s.sampled_ms <= presentation_at_) {
       input_armed_ = false;
       return false;
     }
@@ -180,27 +192,33 @@ class ManualSession {
 
   const Clock clock_;
   const ManualPolicy policy_;
-  EditGate gate_;
+  ParkOnlyGate gate_;
   Workspace model_;
   uint64_t epoch_ = 0;
   uint64_t view_seq_ = 0, view_at_ = 0, view_after_ = 0;
   uint64_t page_ = 0, input_seq_ = 0, input_at_ = 0, presentation_at_ = 0;
   bool active_ = false, view_positive_ = false;
-  bool input_armed_ = false, dispatching_ = false;
+  // A page mismatch disarms actions, but cannot turn off controller-loss checks.
+  bool input_stream_ = false, input_armed_ = false, dispatching_ = false;
   InputEdge input_edge_ = InputEdge::Unknown;
   unsigned pumps_entered_ = 0;
 
   uint64_t time() const { return clock_ ? clock_() : 0; }
 
+  // Consume a rejected observation's usable watermarks separately. An
+  // impossible future time must never become valid just because time passed.
+  static void consume(uint64_t& sequence, uint64_t& at, const Stamp& s, uint64_t now) {
+    if (s.sequence > sequence) sequence = s.sequence;
+    if (s.sampled_ms <= now && s.sampled_ms > at) at = s.sampled_ms;
+  }
+
   bool foreground_configured() const {
     return policy_.foreground_source != Source::Unknown &&
            policy_.foreground_source != policy_.parked.park_source &&
-           policy_.foreground_source != policy_.parked.speed_source &&
            policy_.foreground_max_age_ms != 0 &&
            policy_.controller_source != Source::Unknown &&
            policy_.controller_source != policy_.foreground_source &&
            policy_.controller_source != policy_.parked.park_source &&
-           policy_.controller_source != policy_.parked.speed_source &&
            policy_.controller_max_age_ms != 0;
   }
 
@@ -217,17 +235,23 @@ class ManualSession {
   }
 
   PlannerAccess sync(uint64_t now) {
-    if (input_armed_ && (now < input_at_ || now - input_at_ >= policy_.controller_max_age_ms)) {
+    if (input_stream_ && (now < input_at_ || now - input_at_ >= policy_.controller_max_age_ms)) {
       if (now > view_after_) view_after_ = now;
       view_positive_ = false;
     }
-    if (!fresh_view(now)) gate_.set_view(View::Unknown, now);
+    if (!fresh_view(now)) {
+      // The first witnessed lapse ends this lease. A delayed pre-lapse
+      // observation cannot restore foreground, even if its own age is small.
+      if (view_positive_ && now > view_after_) view_after_ = now;
+      view_positive_ = false;
+      gate_.set_view(View::Unknown, now);
+    }
     const bool permitted = gate_.allows_edit(now);
     if (permitted != active_) {
       active_ = permitted;
       ++epoch_;  // UI drops actions left over from the previous lease.
       page_ = presentation_at_ = 0;
-      input_armed_ = dispatching_ = false;
+      input_stream_ = input_armed_ = dispatching_ = false;
       me_context(&model_.state, permitted, permitted, permitted, !permitted, now);
       if (!permitted) {
         reset_pumps();
