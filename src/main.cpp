@@ -12,6 +12,9 @@
 #if defined(ME_HOST_PREVIEW)
 #include <stdio.h>
 #include "settings_ui.hpp"
+#else
+#include <errno.h>
+#include <time.h>
 #endif
 
 #include "nbt/app/clock.hpp"
@@ -57,6 +60,23 @@ struct ResizeObserver : nbt::ui::InputObserver {
   }
 };
 #endif
+
+bool wait_for_work(nbt::ui::Window& window, bool check) {
+#if defined(ME_HOST_PREVIEW)
+  (void)check;
+  window.wait(1000);  // the desktop SDK has a real event-descriptor poll
+  return true;
+#else
+  (void)window;
+  // The NBT runner module's poll() returns ENOSYS; Window::wait would spin.
+  // nanosleep uses the runner's time ABI. Check mode needs only a heartbeat;
+  // keep user mode responsive to controller input, SHOW and stop requests.
+  const timespec delay = {0, check ? 250000000L : 25000000L};
+  if (nanosleep(&delay, NULL) == 0 || errno == EINTR) return true;
+  nbt::app::log_info("idle wait failed (%d); stopping", errno);
+  return false;
+#endif
+}
 
 void apply_settings(const nbt::app::Lifecycle& lifecycle) {
   nbt::app::log_set_debug(!strcmp(lifecycle.settings().get("debug_log", "off"), "on"));
@@ -159,7 +179,7 @@ int main(int argc, char** argv) {
     if (changed) apply_settings(lifecycle);
     const bool show_requested = lifecycle.consume_show_requested();
     if (check) {
-      window.wait(1000);
+      if (!wait_for_work(window, true)) return 1;
       continue;
     }
 
@@ -249,7 +269,7 @@ int main(int argc, char** argv) {
     }
     needs_frame = false;
     if (show_requested) nbt::app::log_debug("SHOW: dashboard repainted");
-    window.wait(1000);
+    if (!wait_for_work(window, false)) return 1;
   }
 
   // A clean end: status 0 when asked to stop.
