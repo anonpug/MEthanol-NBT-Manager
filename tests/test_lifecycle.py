@@ -3,7 +3,7 @@
 """The locked entry point, real SDK, no vehicle or network.
 
 A check launch is always headless. With xvfb-run/Xvfb installed, also use an
-isolated software-rendered user surface for real SHOW and live settings. The
+isolated software-rendered user surface for SHOW, live settings and BACK. The
 ambient DISPLAY is never used. Run: python3 tests/test_lifecycle.py <binary>
 """
 from contextlib import contextmanager
@@ -16,6 +16,7 @@ import select
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -72,7 +73,7 @@ class Launch:
 
 
 @contextmanager
-def launch(binary, *, mode="check", reject_ready=False, options=None, display=None):
+def launch(binary, *, mode="check", reject_ready=False, options=None, display=None, controller=None):
     env = {k: v for k, v in os.environ.items() if not k.startswith("NBT_") and k != "DISPLAY"}
     env.update(NBT_LAUNCH=mode, NBT_SETTING_DEBUG_LOG="on")
     env.update(options or {})
@@ -84,10 +85,14 @@ def launch(binary, *, mode="check", reject_ready=False, options=None, display=No
           tempfile.TemporaryFile() as lease,
           tempfile.TemporaryFile() as log):
         ready_fd = (reader if reject_ready else writer).fileno()
+        inherited = (ready_fd, lease.fileno())
+        if controller is not None:
+            inherited += (controller.fileno(),)
+            env["NBT_CONTROLLER_FD"] = str(controller.fileno())
         start = time.monotonic()
         child = subprocess.Popen([str(binary), "--ready-fd", str(ready_fd),
                                   "--lease-fd", str(lease.fileno())], env=env,
-                                 stdout=log, stderr=log, pass_fds=(ready_fd, lease.fileno()))
+                                 stdout=log, stderr=log, pass_fds=inherited)
         writer.close()
         app = Launch(child, reader, lease, log, start)
         try:
@@ -196,6 +201,38 @@ def x11_pixel():
         close(d)
 
 
+def controller_cases(binary, display=None):
+    # Real SDK-decoded controller datagrams; no vehicle data or network here.
+    back, option = 1 << 2, 1 << 3  # pinned SDK include/nbt/controller_wire.h
+    for hold in (False, True):
+        sender, receiver = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+        options = {"NBT_SURFACE": "1291", "NBT_BRIDGE_CAPS": "show,controller"}
+        with (sender, receiver,
+              launch(binary, mode="user", options=options, display=display, controller=receiver) as app):
+            sender.settimeout(1)
+            def send(seq, keys=0, rotation=0):
+                # Magic C, version 1, connected, reserved, sequence, keys, detents.
+                sender.sendall(struct.pack("<BBBBIIi", 0x43, 1, 1, 0, seq, keys, rotation))
+            app.ready()
+            send(1, back)  # a button held when launch starts must not count
+            send(2)
+            send(3, option)  # normal locked input must not trigger exit
+            send(4, rotation=1)
+            start = time.monotonic()
+            send(5, back, rotation=1)
+            if not hold:
+                time.sleep(.08)
+                require(app.child.poll() is None, "BACK exited before release")
+                send(6, rotation=1)
+            require(app.child.wait(timeout=5) == 0, "BACK did not cleanly return to iDrive")
+            reason = "quit requested: closing" if hold else "BACK tapped: closing"
+            require(reason in app.output(), f"wrong exit for {'held' if hold else 'tapped'} BACK")
+            if hold:
+                require(time.monotonic() - start >= 1, "BACK hold was treated as an immediate exit")
+            fcntl.lockf(app.lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    print("PASS: isolated real SDK controller BACK tap and hold; clean exit and lease release", flush=True)
+
+
 def visible_case(binary):
     # Called only as the child of xvfb-run, never on the caller's own display.
     with tempfile.TemporaryDirectory() as scratch, x11_pixel() as pixel:
@@ -220,6 +257,7 @@ def visible_case(binary):
             app.stop()
     print("PASS: isolated X11/Mesa user surface, startup snapshot, malformed and live setting,"
           " unchanged locked preset, real SHOW and clean exit", flush=True)
+    controller_cases(binary, os.environ["DISPLAY"])
 
 
 def private_x11_available():
@@ -250,7 +288,7 @@ def main():
         subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 1280x480x24 -nolisten tcp",
                         sys.executable, __file__, str(binary), "--private-x11"], check=True, timeout=30)
     else:
-        print("SKIP: real user-surface SHOW/live settings need Xvfb, xauth and local Unix sockets")
+        print("SKIP: real user-surface SHOW/live settings/BACK need Xvfb, xauth and local Unix sockets")
 
 
 if __name__ == "__main__":
