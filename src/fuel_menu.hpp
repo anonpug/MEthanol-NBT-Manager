@@ -125,6 +125,17 @@ class FuelMenu {
   // it feeds. Also keeps the car's value fresh. Redraw when this changes.
   uint64_t live_key() {
     refresh();
+    return key_now();
+  }
+  // True when the car's data has changed since the last drawn frame (the
+  // dashboard or a settings page). Every draw records the key of the
+  // snapshot it drew, so a reading that arrives just after a draw is never
+  // mistaken for one already on screen.
+  bool live_changed() {
+    refresh();
+    return key_now() != drawn_key_;
+  }
+  uint64_t key_now() const {
     const me_view r = me_get_readings(&model_.state, now_);
     const me_view v = plan_view();
     uint64_t key = uint64_t(level()) | uint64_t(v.phase) << 4 | uint64_t(r.has_level) << 9 |
@@ -169,6 +180,12 @@ class FuelMenu {
 
   void render(nbt::ui::Page& page) {
     refresh();
+    // The row the knob is on, so a change in the rows above it (a fuel
+    // reading can add or remove one) never moves the focus onto another
+    // action. If that action is gone, the focus goes to the first row,
+    // which only opens an editor or a message.
+    const unsigned focused = focus_ < used_ ? actions_[focus_] : unsigned(None);
+    const Screen drawn = screen_;
     rows_.clear(); used_ = 0; lines_ = 0;
     page.title = "";
     page.backdrop = nbt::ui::kBackdropDim;
@@ -182,7 +199,15 @@ class FuelMenu {
     page.items = &rows_;
     page.custom = &view_;
     ++view_.key;
+    if (focused != None && drawn == shown_screen_ && !categories_ &&
+        (focus_ >= used_ || actions_[focus_] != focused)) {
+      size_t at = 0;
+      for (size_t i = 0; i < used_; ++i) if (actions_[i] == focused) { at = i; break; }
+      focus_ = at;
+    }
+    shown_screen_ = drawn;
     if (focus_ >= used_) focus_ = used_ ? used_ - 1 : 0;
+    drawn_key_ = key_now();
     page.focus = focus_;
     page.hint = NULL;
   }
@@ -195,8 +220,12 @@ class FuelMenu {
       case kNavNext: case kNavDown: case kNavRight: step(1); break;
       case kNavSelect: {
         const bool ok = set_number(adjust_, draft_);
-        adjust_ = None; notice_ = ok ? "Saved." : "Not saved: value out of range.";
-        persist();
+        adjust_ = None;
+        // "Saved." only when the settings on the head unit hold this value.
+        const char* warning = persist();
+        notice_ = !ok ? "Not saved: value out of range." : warning ? warning :
+                  store_blocked_ ? "Changed for now. Saved settings could not be read." :
+                  failed_valid_ ? kNotSaved : "Saved.";
         break;
       }
       case kNavBack: adjust_ = None; notice_ = "Not changed."; break;
@@ -300,8 +329,9 @@ class FuelMenu {
       return false;
     }
     if (preset_focus_ == FuelButton) {
-      if (held_) filled(); else hold_plan();
-      dash_notice_ = held_ ? "Plan held. Press Fill done after fueling." : notice_;
+      const bool was_held = held_;
+      if (was_held) filled(); else hold_plan();
+      dash_notice_ = !was_held && held_ ? "Plan held. Press Fill done after fueling." : notice_;
       return true;
     }
     if (held_) { dash_notice_ = "Plan held: press Fill done first."; return true; }
@@ -349,6 +379,7 @@ class FuelMenu {
       snprintf(planned_, sizeof planned_, "Planned %s", me_format_blend(v.input.target_pct, 2, scratch_, sizeof scratch_));
       d.planned = planned_;
     }
+    drawn_key_ = key_now();
   }
 
   Level level() const {
@@ -403,7 +434,13 @@ class FuelMenu {
   bool held_ = false;
   me_view held_view_ = {};
   const char* dash_notice_ = NULL;  // what the last dashboard press did, in the footer
+  uint64_t drawn_key_ = 0;          // key_now() of the last frame drawn
+  Screen shown_screen_ = Menu;      // the page the last render drew
+  // The settings record of the last failed write: retried only once it changes.
+  unsigned char failed_[Workspace::PreferenceBytes] = {};
+  bool failed_valid_ = false;
   static constexpr const char* kNoPlanToHold = "No plan to hold yet.";
+  static constexpr const char* kNotSaved = "Changed, but not saved on the head unit.";
   unsigned char saved_[Workspace::PreferenceBytes] = {};
   // Saves what an input changed once it is handled. With `note`, a save
   // warning also replaces that message (the dashboard's footer).
@@ -447,16 +484,22 @@ class FuelMenu {
   const char* persist() {
     if (!store_) return NULL;
     unsigned char record[Workspace::PreferenceBytes];
-    if (!model_.encode(record, sizeof record) || (saved_valid_ && !memcmp(record, saved_, sizeof record))) return NULL;
+    if (!model_.encode(record, sizeof record)) return NULL;
+    if (saved_valid_ && !memcmp(record, saved_, sizeof record)) { failed_valid_ = false; return NULL; }
     if (store_blocked_) {
       notice_ = "Changed for now. Saved settings could not be read.";
       memcpy(saved_, record, sizeof saved_); saved_valid_ = true;  // say so once per change
       return notice_;
     }
+    // A write that failed is tried again once the settings change, not on
+    // every knob click in between.
+    if (failed_valid_ && !memcmp(record, failed_, sizeof record)) return kNotSaved;
     const SettingsStore::Saved result = store_->save(model_);
     save_failed_ = result == SettingsStore::Saved::Failed;
+    failed_valid_ = save_failed_;
+    if (save_failed_) memcpy(failed_, record, sizeof failed_);
     save_uncertain_ = result == SettingsStore::Saved::Uncertain;
-    if (save_failed_) notice_ = "Changed, but not saved on the head unit.";
+    if (save_failed_) notice_ = kNotSaved;
     else if (save_uncertain_) notice_ = "Changed. The head unit did not confirm the save.";
     if (!save_failed_) { memcpy(saved_, record, sizeof saved_); saved_valid_ = true; }  // a failure retries next change
     return save_failed_ || save_uncertain_ ? notice_ : NULL;
@@ -472,9 +515,12 @@ class FuelMenu {
 
   // The plan on screen: the held one while fueling, else the live one.
   me_view plan_view() const { return held_ ? held_view_ : model_.view(now_); }
+  // What a held plan depends on: changing any of them waits for the hold to
+  // end, so Fill done never overwrites a correction made while fueling.
   static bool changes_plan(unsigned id) {
     return id == Target || id == FillMode || id == FillAmount || id == Tolerance || id == Closest ||
-           id == Capacity || id == Gas || id == Flex;
+           id == Capacity || id == Gas || id == Flex || id == EthanolValue || id == EthanolSource ||
+           id == Remaining || id == LevelSource;
   }
 
   void refresh() {
@@ -549,6 +595,13 @@ class FuelMenu {
   void filled() {
     const me_view v = plan_view();
     if (v.phase != ME_READY) { notice_ = "No plan to apply yet."; return; }
+    // The held amounts stay fixed while fueling, but a reading that
+    // contradicts the tank (more fuel than Tank size) means the plan can't
+    // be trusted: say so and keep the hold.
+    if (model_.view(now_).phase == ME_TANK_CAPACITY_CONFLICT) {
+      notice_ = "Fuel in tank is more than Tank size. Check Tank page.";
+      return;
+    }
     const double blend_now = v.input.target_pct;
     const double volume_now = v.input.final_volume;
     // With Auto ethanol the engine reports the new blend itself; keep the
@@ -750,10 +803,16 @@ class FuelMenu {
       case ME_BAD_INPUT: *what = "Check the inputs"; *detail = "Tank and Pump pages"; return;
       default: break;
     }
-    const bool manual_e = model_.prefs().ethanol_manual, manual_l = model_.prefs().level_manual;
+    const bool manual_l = model_.prefs().level_manual;
     if (!r.has_ethanol) {
-      *what = manual_e ? "Enter ethanol" : "Waiting for ethanol";
-      *detail = manual_e ? "On the Tank page" : "Turn the ignition on";
+      switch (ethanol()) {
+        case Ethanol::Manual: *what = "Enter ethanol"; *detail = "On the Tank page"; return;
+        case Ethanol::NoAccess: *what = "Engine data off"; *detail = "Allow it in NBT Manager"; return;
+        case Ethanol::NotAllowed: *what = "Engine data refused"; *detail = "Update NBT Manager"; return;
+        case Ethanol::NoMhd: *what = "No MHD ethanol"; *detail = "Set Manual on Tank page"; return;
+        case Ethanol::Unreadable: *what = "Ethanol unreadable"; *detail = "Set Manual on Tank page"; return;
+        default: *what = "Waiting for ethanol"; *detail = "Turn the ignition on"; return;
+      }
     } else if (!r.has_level) {
       *what = manual_l ? "Enter fuel in tank" : "Waiting for fuel";
       *detail = manual_l ? "On the Tank page" : "Level from the car";
@@ -765,8 +824,16 @@ class FuelMenu {
     if (held_) return "Plan held while fueling";
     if (v.phase != ME_READY) {
       const me_view r = me_get_readings(&model_.state, now_);
-      if (!r.has_ethanol) return model_.prefs().ethanol_manual ? "Enter ethanol in tank (Tank page)" :
-                                                                 "Waiting for engine ethanol";
+      if (!r.has_ethanol) {
+        switch (ethanol()) {
+          case Ethanol::Manual: return "Enter ethanol in tank (Tank page)";
+          case Ethanol::NoAccess: return "Engine data not allowed in NBT Manager";
+          case Ethanol::NotAllowed: return "Engine data needs NBT Manager 0.45 or later";
+          case Ethanol::NoMhd: return "No MHD ethanol: use Manual (Tank page)";
+          case Ethanol::Unreadable: return "Engine ethanol unreadable: use Manual";
+          default: return "Waiting for engine ethanol";
+        }
+      }
       if (!r.has_level) return model_.prefs().level_manual ? "Enter fuel in tank (Tank page)" :
                                                              "Waiting for car fuel level";
     }
