@@ -68,3 +68,21 @@ The owner chose to remove the Park gate for this build: the manual fuel planner 
 - Signed package SHA-256: `669c3bd8efc580a62e717cc733269fa6dbbca35753c57dbf561fc207a01a6a55` (1,987,059 bytes).
 
 Not run on this Windows machine: `make test-ui`, `make check-lifecycle` and the host preview (they need Linux X11/EGL/GLES). Not yet confirmed on the car: install/update over smoke.2, launch, dashboard layout and BMW orange, OPTION opens Fuel Settings, knob editing of every manual field, gallons default and liters switch, accent change from Manager and in-app Appearance, settings BACK steps up one level, short BACK on the dashboard exits, held BACK, and camera/warning preemption and resume. Preferences are not persisted by this build; entries reset when the app restarts.
+
+## Simplified settings and car fuel level: 0.2.0-beta.2 (sequence 4)
+
+Source `56970d7`. Built with the pinned SDK (`0ea6d57`) and toolchain 1.3.0; packaged with NBT Manager v0.42.0 `tools/package.py` (`--compress none`) and signed locally with the owner's existing developer key.
+
+- Module SHA-256 `61f578a69161028a926e644102bdd91a2620521dc643d4390dc19d3c7ae4e05a` (1,981,900 bytes); package SHA-256 `d6b80ca08b76f09a80e3b98d196573e4f3897d7f6bd72c9783380e41ac2c5294` (1,982,952 bytes).
+- Independent check: NBTMGR1 framing, exact manifest, payload identical to the built module, RSA-3072/SHA-256 signature verified with the owner's public key, which also verifies 0.1.0-smoke.2 (sequence 2) and 0.2.0-beta.1 (sequence 3). Sequence 4 is higher than both.
+- Permission change, the only one: `bridge-optional` gains `car-data`, and `bridge-cds=sensors.fuel` is new. NBT Manager may ask to approve it on update.
+
+Passed off the car: `make test` (all portable suites, 10 package-contract tests, new `sensors.fuel` parser cases), `make test-ui` under Cygwin GCC (existing UI regressions, the old manual UI suite, and the new `test-fuel-menu`), `make check-package` (SDK `check_module.py`: valid NBT module ABI 1.1; repository preflight). Not run here: `make check-lifecycle` and the host window preview (they need the SDK's GLES2 host back end).
+
+Needs a parked on-car check:
+
+1. Installs as an update (NBT Manager shows and accepts the `car-data` permission for `sensors.fuel`) and launches.
+2. Tank page shows **Fuel level: Auto (from car)** and a **Fuel in tank** value that matches the fuel gauge within a gallon, and the value stays after a minute with the engine running and the car parked. If it reads about 3.8 times too high or low, `tanklevel` is not liters on this car: report the value.
+3. If the Tank page says *Car data is off* or *Waiting for the car's fuel level* for more than a few seconds, `sensors.fuel` is not delivered on this car; Manual still works. With `debug_log=on`, the app logs each `sensors.fuel` value it receives.
+4. OPTION opens the four pages; turn, press and BACK behave as on the Fuel Settings footer; Units switches gallons and liters; Display changes the accent and restores BMW Orange; short BACK on the dashboard exits.
+5. With ethanol entered, the dashboard shows flex fuel, gasoline and total to add for the target; *Done fueling: update tank* sets the tank ethanol to the planned blend.
