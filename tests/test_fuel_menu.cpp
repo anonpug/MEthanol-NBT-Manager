@@ -488,6 +488,46 @@ void hold_plan_while_fueling() {
   assert(!d.ui.plan_held() && same(d.ui.notice(), "Plan released.") && d.has("Target blend"));
 }
 
+// The dashboard's fueling button, in E85's old place: Start fill holds the
+// plan, Fill done updates the tank and releases it, without opening settings.
+void dashboard_fueling_button() {
+  FakeEngine engine;
+  Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  methanol::Dashboard dash = d.dashboard();
+  assert(same(dash.fuel_button, "Start fill") && !dash.fuel_active);
+  const std::string flex = dash.flex, gas = dash.gas;
+  for (int i = 0; i < 4; ++i) assert(d.ui.dashboard_event(kNavNext));
+  assert(d.ui.preset_focus() == 4 && d.ui.dashboard_event(kNavSelect));
+  dash = d.dashboard();
+  assert(d.ui.plan_held() && same(dash.fuel_button, "Fill done") && dash.fuel_active);
+  assert(same(dash.footer, "Plan held. Press Fill done after fueling."));
+  d.capture_dashboard("dashboard-fueling");
+  unsigned seq = 1;
+  for (unsigned liters : {30u, 45u}) {
+    now += 1000; d.feed.set(++seq, liters); engine.set(10);
+    dash = d.dashboard();
+    assert(flex == dash.flex && gas == dash.gas);
+  }
+  // A preset waits for the hold to end and says why.
+  for (int i = 0; i < 4; ++i) d.ui.dashboard_event(kNavPrev);
+  assert(d.ui.preset_focus() == 0 && d.ui.dashboard_event(kNavSelect));
+  assert(d.ui.model().prefs().target == 40 && same(d.dashboard().footer, "Plan held: press Fill done first."));
+  for (int i = 0; i < 4; ++i) d.ui.dashboard_event(kNavNext);
+  assert(d.ui.dashboard_event(kNavSelect));
+  dash = d.dashboard();
+  assert(!d.ui.plan_held() && same(dash.fuel_button, "Start fill") && !dash.fuel_active);
+  assert(same(dash.footer, "Tank updated to the planned blend."));
+  // Moving along the row clears the message.
+  d.ui.dashboard_event(kNavNext);
+  assert(!same(d.dashboard().footer, "Tank updated to the planned blend."));
+  // No plan yet: nothing is held, and the footer says so.
+  Dial empty;
+  for (int i = 0; i < 4; ++i) empty.ui.dashboard_event(kNavNext);
+  assert(empty.ui.dashboard_event(kNavSelect) && !empty.ui.plan_held());
+  assert(same(empty.dashboard().footer, "No plan to hold yet."));
+}
+
 // 2 and 7: a file that can't be read now is never overwritten, and a change
 // that isn't saved says so where it was made.
 void unreadable_settings_are_kept() {
@@ -712,6 +752,7 @@ int main(int argc, char** argv) {
   engine_answers();
   engine_answer_after_clock();
   hold_plan_while_fueling();
+  dashboard_fueling_button();
   unreadable_settings_are_kept();
   volumes_keep_their_value();
   closest_and_footer();

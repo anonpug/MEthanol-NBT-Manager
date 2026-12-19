@@ -139,7 +139,7 @@ class FuelMenu {
   void open(Screen screen = Menu) {
     refresh();
     if (screen != Menu) screen_ = screen;
-    adjust_ = None; notice_ = NULL;
+    adjust_ = None; notice_ = NULL; dash_notice_ = NULL;
     categories_ = screen == Menu;
     focus_ = categories_ ? 0 : entry_focus();
   }
@@ -223,13 +223,9 @@ class FuelMenu {
     switch (id) {
       case Target: case FillAmount: case Tolerance: case Capacity: case Gas: case Flex:
         start_edit(id); return;
-      case StartFill: {
-        const me_view v = model_.view(now_);
-        if (v.phase != ME_READY) { notice_ = "No plan to hold yet."; return; }
-        held_ = true; held_view_ = v;
-        notice_ = "Plan held until Done fueling or Cancel.";
+      case StartFill:
+        hold_plan();
         return;
-      }
       case CancelFill:
         held_ = false;
         notice_ = "Plan released.";
@@ -286,13 +282,15 @@ class FuelMenu {
     }
   }
 
-  // The dashboard's preset row: E30..E85, then Custom (opens the target).
+  // The dashboard's button row: E30..E60, the fueling button (Start fill
+  // holds the plan; Fill done updates the tank and releases it), then
+  // Custom (opens the target). The footer says what a press did.
   bool dashboard_event(nbt::ui::NavKey key) {
     using namespace nbt::ui;
     const KeepChanges keep(*this);
     refresh();
-    if (key == kNavPrev || key == kNavLeft) { preset_focus_ = (preset_focus_ + 5) % 6; return true; }
-    if (key == kNavNext || key == kNavRight) { preset_focus_ = (preset_focus_ + 1) % 6; return true; }
+    if (key == kNavPrev || key == kNavLeft) { preset_focus_ = (preset_focus_ + 5) % 6; dash_notice_ = NULL; return true; }
+    if (key == kNavNext || key == kNavRight) { preset_focus_ = (preset_focus_ + 1) % 6; dash_notice_ = NULL; return true; }
     if (key != kNavSelect) return false;
     if (preset_focus_ == 5) {
       open(Plan);
@@ -300,9 +298,14 @@ class FuelMenu {
       if (!held_) start_edit(Target);
       return false;
     }
-    if (held_) return true;  // the held plan keeps its target
-    static const int presets[] = {30, 40, 50, 60, 85};
-    set_number(Target, presets[preset_focus_]);
+    if (preset_focus_ == FuelButton) {
+      if (held_) filled(); else hold_plan();
+      dash_notice_ = held_ ? "Plan held. Press Fill done after fueling." : notice_;
+      return true;
+    }
+    if (held_) { dash_notice_ = "Plan held: press Fill done first."; return true; }
+    dash_notice_ = NULL;
+    set_number(Target, preset(int(preset_focus_)));
     return true;
   }
 
@@ -318,9 +321,8 @@ class FuelMenu {
     if (v.phase == ME_READY || v.phase == ME_ALREADY_IN_BAND) {
       me_format_fuel_volumes(v.result.flex, v.result.gas, p.units, dash_[4], dash_[5], dash_[6], sizeof dash_[6]);
     } else for (unsigned i = 4; i < 7; ++i) strcpy(dash_[i], "--");
-    static const int presets[] = {30, 40, 50, 60, 85};
-    int selected = 5;
-    for (int i = 0; i < 5; ++i) if (presets[i] == p.target) selected = i;
+    int selected = 5;  // Custom, unless the target is one of the presets
+    for (int i = 0; i < FuelButton; ++i) if (preset(i) == p.target) selected = i;
     d = {dash_[0], dash_[1], dash_[2], dash_[3], dash_[4], dash_[5], dash_[6],
          current.has_ethanol ? int(current.ethanol * 42 / 100 + 0.5) : 0, selected, false};
     d.accent = model_.accent_rgb();
@@ -328,7 +330,9 @@ class FuelMenu {
     snprintf(dash_info_, sizeof dash_info_, "%s  |  %s", held_ ? "Plan held while fueling" : level_brief(),
              model_.mode() == Workspace::Mode::Minimum ? "Minimum fill" : mode_name());
     d.info = dash_info_;
-    d.footer = hint_line(v);
+    d.footer = dash_notice_ ? dash_notice_ : hint_line(v);
+    d.fuel_button = held_ ? "Fill done" : "Start fill";
+    d.fuel_active = held_;
     snprintf(dash_flex_, sizeof dash_flex_, "FLEX FUEL   %s", blend(p.flex, scratch_));
     snprintf(dash_gas_, sizeof dash_gas_, "GASOLINE   %s", blend(p.gas, scratch_));
     d.flex_label = dash_flex_;
@@ -372,6 +376,9 @@ class FuelMenu {
             EthanolValue, LevelSource, Remaining, Capacity, Units, Gas, Flex, EthanolSource,
             StartFill, CancelFill, Accent = 40, RestoreAccent = Accent + theme::Count };
   enum { Rows = 16, Lines = 3, CarText = 201 };
+  // The dashboard's target presets; the fueling button takes the fifth place.
+  enum { FuelButton = 4 };
+  static int preset(int i) { static const int targets[FuelButton] = {30, 40, 50, 60}; return targets[i]; }
 
   Workspace model_;
   Clock clock_;
@@ -391,6 +398,7 @@ class FuelMenu {
   // that stops answering with the ignition off) must not change it.
   bool held_ = false;
   me_view held_view_ = {};
+  const char* dash_notice_ = NULL;  // what the last dashboard press did, in the footer
   unsigned char saved_[Workspace::PreferenceBytes] = {};
   struct KeepChanges {
     FuelMenu& menu;
@@ -439,6 +447,14 @@ class FuelMenu {
     if (save_failed_) notice_ = "Changed, but not saved on the head unit.";
     else if (save_uncertain_) notice_ = "Changed. The head unit did not confirm the save.";
     if (!save_failed_) { memcpy(saved_, record, sizeof saved_); saved_valid_ = true; }  // a failure retries next change
+  }
+
+  // Start fueling: keep the plan on screen as it is now.
+  void hold_plan() {
+    const me_view v = model_.view(now_);
+    if (v.phase != ME_READY) { notice_ = "No plan to hold yet."; return; }
+    held_ = true; held_view_ = v;
+    notice_ = "Plan held until Done fueling or Cancel.";
   }
 
   // The plan on screen: the held one while fueling, else the live one.
