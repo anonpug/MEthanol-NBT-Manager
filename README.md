@@ -13,7 +13,7 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 
 ## Current build
 
-**MEthanol 0.3.0-beta.1**: app `methanol`, sequence 7, for **NBT Manager 0.45.0 or later** (0.46.0 is the latest).
+**[MEthanol 0.3.0-beta.1](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.1)**: app `methanol`, sequence 7, for **NBT Manager 0.45.0 or later** (0.46.0 is the latest).
 `MEthanol-0.3.0-beta.1.nbt` SHA-256 `98ba1cfad807b00e2d7910cef59262e1c59262af4b86fd1da48b12ce5690346f`.
 
 - **Update NBT Manager first.** Reading MHD's ethanol needs its `mhd-monitor` permission, new in 0.45.0; older managers refuse the package and ask for an update.
@@ -24,7 +24,7 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 
 | Version | Sequence | What changed |
 | --- | --- | --- |
-| 0.3.0-beta.1 | 7 | Ethanol in tank read live from the engine (MHD); native program; app icon. |
+| [0.3.0-beta.1](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.1) | 7 | Ethanol in tank read live from the engine (MHD); native program; app icon. |
 | [0.2.0-beta.4](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.2.0-beta.4) | 6 | Park and speed lock code removed from the app and the core planner. Works the same as beta.3. |
 | [0.2.0-beta.3](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.2.0-beta.3) | 5 | Settings kept between launches; the dashboard updates by itself when the car's fuel level changes. |
 | [0.2.0-beta.2](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.2.0-beta.2) | 4 | Four-page Fuel Settings menu; fuel level read from the car. |
