@@ -29,12 +29,16 @@ struct Dashboard {
   // shows its fueling button there, highlighted while a plan is held.
   const char* fuel_button;
   bool fuel_active;
+  // Why there is nothing to add (car only): shown in the ADD FUEL panel in
+  // place of the amounts. NULL draws the amounts (or their dashes).
+  const char* reason;
+  const char* reason_detail;
   Dashboard(const char* e, const char* r, const char* t, const char* c, const char* f,
             const char* g, const char* total_text, int marks, int picked, bool closed)
       : ethanol(e), remaining(r), target(t), capacity(c), flex(f), gas(g), total(total_text),
         ticks(marks), selected(picked), locked(closed), accent(theme::DefaultAccent), focus(-1), planned(NULL),
         plan_locked(false), info(NULL), flex_label("FLEX FUEL"), gas_label("GASOLINE"), footer(NULL),
-        fuel_button(NULL), fuel_active(false) {}
+        fuel_button(NULL), fuel_active(false), reason(NULL), reason_detail(NULL) {}
 };
 
 namespace dash_art {
@@ -180,13 +184,18 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
   if (d.planned) text(475, 240, 315, d.planned, where.fonts.line, muted, LV_TEXT_ALIGN_CENTER);
   text(435, 308, 395, "TANK CAPACITY", where.fonts.line, muted, LV_TEXT_ALIGN_CENTER);
   text(435, 337, 395, d.capacity, where.fonts.line, white, LV_TEXT_ALIGN_CENTER);
-  text(870, 118, 347, d.flex_label, where.fonts.line, muted, LV_TEXT_ALIGN_LEFT);
-  text(870, 163, 347, d.flex, where.fonts.title, cyan, LV_TEXT_ALIGN_RIGHT);
-  rect(870, 204, 348, 2, border, 0);
-  text(870, 226, 347, d.gas_label, where.fonts.line, muted, LV_TEXT_ALIGN_LEFT);
-  text(870, 264, 347, d.gas, where.fonts.title, white, LV_TEXT_ALIGN_RIGHT);
-  text(870, 333, 200, "TOTAL ADD", where.fonts.line, muted, LV_TEXT_ALIGN_LEFT);
-  text(1070, 333, 147, d.total, where.fonts.line, white, LV_TEXT_ALIGN_RIGHT);
+  if (d.reason) {
+    text(860, 190, 369, d.reason, where.fonts.item, white, LV_TEXT_ALIGN_CENTER);
+    if (d.reason_detail) text(860, 236, 369, d.reason_detail, where.fonts.line, muted, LV_TEXT_ALIGN_CENTER);
+  } else {
+    text(870, 118, 347, d.flex_label, where.fonts.line, muted, LV_TEXT_ALIGN_LEFT);
+    text(870, 163, 347, d.flex, where.fonts.title, cyan, LV_TEXT_ALIGN_RIGHT);
+    rect(870, 204, 348, 2, border, 0);
+    text(870, 226, 347, d.gas_label, where.fonts.line, muted, LV_TEXT_ALIGN_LEFT);
+    text(870, 264, 347, d.gas, where.fonts.title, white, LV_TEXT_ALIGN_RIGHT);
+    text(870, 333, 200, "TOTAL ADD", where.fonts.line, muted, LV_TEXT_ALIGN_LEFT);
+    text(1070, 333, 147, d.total, where.fonts.line, white, LV_TEXT_ALIGN_RIGHT);
+  }
   static const char* const presets[] = {"E30","E40","E50","E60","E85","Custom"};
   for (int i = 0; i < 6; ++i) {
     const int x = 36 + 203 * i;

@@ -336,6 +336,7 @@ class FuelMenu {
     d.footer = dash_notice_ ? dash_notice_ : hint_line(v);
     d.fuel_button = held_ ? "Fill done" : "Start fill";
     d.fuel_active = held_;
+    if (v.phase != ME_READY && v.phase != ME_ALREADY_IN_BAND) no_plan_reason(v, current, &d.reason, &d.reason_detail);
     snprintf(dash_flex_, sizeof dash_flex_, "FLEX FUEL   %s", blend(p.flex, scratch_));
     snprintf(dash_gas_, sizeof dash_gas_, "GASOLINE   %s", blend(p.gas, scratch_));
     d.flex_label = dash_flex_;
@@ -730,6 +731,35 @@ class FuelMenu {
                                                            "Waiting for the car's fuel level (Tank page).";
     snprintf(status_, sizeof status_, "Waiting for fuel inputs.");
     return status_;
+  }
+  // Why the dashboard has nothing to add: a short headline for the ADD FUEL
+  // panel and where to fix it.
+  void no_plan_reason(const me_view& v, const me_view& r, const char** what, const char** detail) const {
+    const Workspace::Mode mode = model_.mode();
+    *detail = NULL;
+    switch (v.phase) {
+      case ME_FULL:
+        if (mode == Workspace::Mode::Full) { *what = "Tank is full"; *detail = "Nothing to add"; }
+        else if (mode == Workspace::Mode::Partial) { *what = "No room for this fill"; *detail = "Lower Fill amount"; }
+        else { *what = "Not enough room"; *detail = "for this target"; }
+        return;
+      case ME_IMPOSSIBLE: *what = "Target out of reach"; *detail = "Closest blend: Plan page"; return;
+      case ME_CHOOSE_AMOUNT: *what = "Set a Fill amount"; *detail = "On the Plan page"; return;
+      case ME_SET_CAPACITY: *what = "Set Tank size"; *detail = "On the Tank page"; return;
+      case ME_TANK_CAPACITY_CONFLICT: *what = "Check Tank size"; *detail = "Fuel in tank is more"; return;
+      case ME_BAD_INPUT: *what = "Check the inputs"; *detail = "Tank and Pump pages"; return;
+      default: break;
+    }
+    const bool manual_e = model_.prefs().ethanol_manual, manual_l = model_.prefs().level_manual;
+    if (!r.has_ethanol) {
+      *what = manual_e ? "Enter ethanol" : "Waiting for ethanol";
+      *detail = manual_e ? "On the Tank page" : "Turn the ignition on";
+    } else if (!r.has_level) {
+      *what = manual_l ? "Enter fuel in tank" : "Waiting for fuel";
+      *detail = manual_l ? "On the Tank page" : "Level from the car";
+    } else {
+      *what = "Waiting for inputs";
+    }
   }
   const char* hint_line(const me_view& v) const {
     if (held_) return "Plan held while fueling";
