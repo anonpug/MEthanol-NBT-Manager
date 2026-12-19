@@ -166,3 +166,20 @@ Needs an on-car check, with the car stopped:
 3. *Fill done* updates the tank and the button returns to *Start fill*.
 4. While the plan is held, E30 to E60 leave the target alone and the footer says to press *Fill done* first.
 5. Everything still open from 0.3.0-beta.2 above.
+
+## Dashboard footer fixes: 0.3.0-beta.4 (sequence 10)
+
+Built from `main` at `95d1c82` (PR #19) as a native QNX program (`make check-native`) in a fresh build folder, with the pinned SDK (`0ea6d572`) and toolchain 1.3.0. Packaged with NBT Manager 0.46.0's `tools/package.py` (`--compress zstd`, `--icon release/icon.png --name MEthanol`) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows `zstd` and `--name` workarounds as 0.3.0-beta.1.
+
+- Program SHA-256 `d2c86445743886b11b19b8b18775c55137bee7faee0388b4f33c2b0df617c564` (2,287,716 bytes), identical to the build from the PR branch. `check_package.py --native` passed.
+- Package SHA-256 `467f6b5aa2d05da7db6c5bba2627712a0580d3607376b957994cf7ae247d3218`.
+- Independent check: NBTMGR2 framing and exact manifest; the executable frame (8 MiB window) decodes to the built program; the asset frame holds only `nbt/icon.png` (identical to `release/icon.png`) and `nbt/name.txt` (`MEthanol`); the RSA-3072/SHA-256 signature verifies with the owner's public key, which also verifies smoke.2 and 0.2.0-beta.1 to 0.3.0-beta.3. Sequence 10 is higher than all of them (2 to 9).
+- Permissions unchanged from 0.3.0-beta.3.
+
+Passed off the car: `make test`; `make test-ui` under Cygwin GCC, including the new `dashboard_save_warning` test and a ready-plan case in `dashboard_fueling_button`; `tests/run_preference_store.sh`; `make check-native`. Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
+
+Needs an on-car check, with the car stopped:
+
+1. It installs as an update over 0.3.0-beta.3 and keeps the saved settings.
+2. Pressing *Start fill* before the engine answers shows *No plan to hold yet.*; once the amounts appear, the footer returns to the source line.
+3. Everything still open from 0.3.0-beta.3 above.
