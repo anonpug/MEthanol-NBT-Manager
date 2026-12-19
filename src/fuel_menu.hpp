@@ -5,6 +5,7 @@
 #include <string.h>
 #include "core/methanol_display.h"
 #include "dashboard.hpp"
+#include "engine_ethanol.hpp"
 #include "workspace.hpp"
 #include "nbt/ui/nav.hpp"
 
@@ -41,6 +42,8 @@ class FuelMenu {
   // Live is the page main.cpp's UP shortcut opens: the one with the fuel level.
   enum Screen { Menu, Plan, Tank, Pumps, Display, Live = Tank };
   enum class Level { Manual, NoAccess, Waiting, Unreadable, TooHigh, Ready };
+  // Ethanol in tank: hand-entered, or the engine's reading and why it is missing.
+  enum class Ethanol { Manual, NoAccess, NotAllowed, NoMhd, Waiting, NoAnswer, Unreadable, Ready };
   typedef uint64_t (*Clock)();
   // A US 2017 340i xDrive sedan's tank: about 60 L / 15.8 US gal.
   static constexpr double factory_liters() { return 60.0; }
@@ -49,12 +52,14 @@ class FuelMenu {
   // planner again well inside the planner's 15-second freshness window.
   static constexpr uint64_t repeat_ms() { return 5000; }
 
-  FuelMenu(Clock clock, FuelFeed* feed)
-      : clock_(clock), feed_(feed), view_{draw_settings, NULL, this, 1} {
+  FuelMenu(Clock clock, FuelFeed* feed, EthanolFeed* engine = NULL)
+      : clock_(clock), feed_(feed), engine_(engine), view_{draw_settings, NULL, this, 1} {
     now_ = clock_();
     me_context(&model_.state, 1, 1, 0, now_);
     me_prefs p = model_.prefs();
-    p.ethanol_manual = 1;  // the car has no ethanol-content sensor to read
+    // Ethanol from the engine (MHD) unless Manual is picked; Manual only
+    // where nothing can read the engine (the desktop and module builds).
+    p.ethanol_manual = engine_ ? 0 : 1;
     p.level_manual = 0;    // fuel level from the car unless Manual is picked
     p.capacity = factory_liters();
     model_.update_prefs(p);
@@ -76,7 +81,9 @@ class FuelMenu {
     bool outdated = false;
     if (store_->load(fresh)) {
       me_prefs p = fresh.prefs();
-      p.ethanol_manual = 1;
+      // Before MEW3, Manual was the only choice, so it was not picked: start in Auto.
+      if (!engine_) p.ethanol_manual = 1;
+      else if (!fresh.ethanol_choice_saved()) p.ethanol_manual = 0;
       if (!(p.capacity > 0)) p.capacity = factory_liters();
       restored_ = model_.update_prefs(p);
       if (restored_) {
@@ -85,7 +92,10 @@ class FuelMenu {
           model_.set_accent_rgb(fresh.accent_rgb());
         else outdated = true;  // record it, so a later change back is not mistaken for no change
         double ethanol = 0;
-        if (fresh.saved_ethanol(&ethanol)) me_manual(&model_.state, 1, ethanol);
+        if (fresh.saved_ethanol(&ethanol)) {
+          if (model_.prefs().ethanol_manual) me_manual(&model_.state, 1, ethanol);
+          else keep_fallback(ethanol);
+        }
       }
     }
     saved_valid_ = model_.encode(saved_, sizeof saved_) && !outdated;  // what the store holds, or defaults
@@ -107,8 +117,10 @@ class FuelMenu {
     refresh();
     const me_view r = me_get_readings(&model_.state, now_);
     const me_view v = model_.view(now_);
-    uint64_t key = uint64_t(level()) | uint64_t(v.phase) << 4 | uint64_t(r.has_level) << 9;
-    const double parts[] = {r.has_level ? r.remaining : -1, v.result.flex, v.result.gas};
+    uint64_t key = uint64_t(level()) | uint64_t(v.phase) << 4 | uint64_t(r.has_level) << 9 |
+                   uint64_t(ethanol()) << 10 | uint64_t(r.has_ethanol) << 14;
+    const double parts[] = {r.has_level ? r.remaining : -1, r.has_ethanol ? r.ethanol : -1,
+                            v.result.flex, v.result.gas};
     for (double x : parts) key = key * 1000003u + uint64_t(int64_t(x * 1000. + .5) & 0xffffffff);
     return key;
   }
@@ -198,8 +210,22 @@ class FuelMenu {
       return;
     }
     switch (id) {
-      case Target: case FillAmount: case Tolerance: case Ethanol: case Capacity: case Gas: case Flex:
+      case Target: case FillAmount: case Tolerance: case Capacity: case Gas: case Flex:
         start_edit(id); return;
+      case EthanolValue:
+        if (p.ethanol_manual) start_edit(id);
+        else notice_ = "Set Ethanol source to Manual to enter it yourself.";
+        return;
+      case EthanolSource: {
+        // Keep a hand-entered value for when Manual is picked again.
+        if (p.ethanol_manual && model_.state.manual_ethanol_set) keep_fallback(model_.state.manual_ethanol);
+        p.ethanol_manual = !p.ethanol_manual;
+        if (!model_.update_prefs(p)) { notice_ = "Ethanol source not changed."; return; }
+        if (p.ethanol_manual && has_fallback_) me_manual(&model_.state, 1, fallback_);
+        engine_frame_ = 0;  // use the engine's value right away
+        refresh();
+        return;
+      }
       case Remaining:
         if (p.level_manual) start_edit(id);
         else notice_ = "Set Fuel level to Manual to enter it yourself.";
@@ -303,18 +329,39 @@ class FuelMenu {
     if (r.capacity_conflict) return Level::TooHigh;
     return r.from_idrive ? Level::Ready : Level::Waiting;
   }
+  Ethanol ethanol() const {
+    if (model_.prefs().ethanol_manual) return Ethanol::Manual;
+    if (!engine_) return Ethanol::NoAccess;
+    const me_view r = me_get_readings(&model_.state, now_);
+    if (r.has_ethanol) return Ethanol::Ready;
+    switch (engine_seen_.status) {
+      case engine::Status::NoChannel: return Ethanol::NoAccess;
+      case engine::Status::NotAllowed: return Ethanol::NotAllowed;
+      case engine::Status::NoMhd: return Ethanol::NoMhd;
+      case engine::Status::NoAnswer: return Ethanol::NoAnswer;
+      case engine::Status::Unreadable: return Ethanol::Unreadable;
+      default: return Ethanol::Waiting;
+    }
+  }
   // The latest car value as received, for diagnosis on the Tank page.
   const char* car_value() const { return car_seen_ ? car_text_ : NULL; }
 
  private:
   enum Id { None, Target, FillMode, FillAmount, Tolerance, Closest, Filled,
-            Ethanol, LevelSource, Remaining, Capacity, Units, Gas, Flex,
+            EthanolValue, LevelSource, Remaining, Capacity, Units, Gas, Flex, EthanolSource,
             Accent = 40, RestoreAccent = Accent + theme::Count };
   enum { Rows = 16, Lines = 3, CarText = 201 };
 
   Workspace model_;
   Clock clock_;
   FuelFeed* feed_;
+  EthanolFeed* engine_;
+  // The engine's latest reading, the last frame handed to the planner, and
+  // the hand-entered ethanol kept for Manual while Auto is in use.
+  engine::Reading engine_seen_;
+  uint64_t engine_frame_ = 0;
+  bool has_fallback_ = false;
+  double fallback_ = 0;
   // Settings kept between launches: the store and the record it last took.
   SettingsStore* store_ = NULL;
   bool restored_ = false, saved_valid_ = false, save_failed_ = false, save_uncertain_ = false;
@@ -346,7 +393,7 @@ class FuelMenu {
   const char* lines_text_[Lines] = {};
   size_t lines_ = 0;
   nbt::ui::Custom view_;
-  char scratch_[32] = {}, value_[32] = {}, status_[96] = {}, range_[96] = {}, dash_[7][32] = {};
+  char scratch_[32] = {}, value_[32] = {}, ethanol_text_[32] = {}, status_[96] = {}, range_[96] = {}, dash_[7][32] = {};
   char dash_info_[96] = {}, dash_level_[72] = {}, dash_flex_[48] = {}, dash_gas_[48] = {}, planned_[48] = {};
 
   // Write the settings only when they differ from what was last written.
@@ -364,6 +411,7 @@ class FuelMenu {
     const uint64_t t = clock_();
     if (t > now_) now_ = t;
     poll_car();
+    poll_engine();
     settle();
   }
 
@@ -388,6 +436,27 @@ class FuelMenu {
     }
   }
 
+  void keep_fallback(double pct) {
+    has_fallback_ = true; fallback_ = pct;
+    model_.set_fallback_ethanol(pct);
+  }
+
+  // Auto ethanol: hand the engine's latest reading to the planner once per
+  // refresh (main.cpp refreshes every second), with the time it was read, so
+  // the planner drops it 6.5 s after the last answer.
+  void poll_engine() {
+    if (!engine_ || model_.prefs().ethanol_manual) return;
+    engine_seen_ = engine_->latest();
+    if (now_ <= engine_frame_) return;
+    engine_frame_ = now_;
+    // A failed attempt carries its own time (none before the first), never
+    // the frame's, so it cannot block a later answer.
+    const bool ok = engine_seen_.status == engine::Status::Ok;
+    me_sample e = {ok ? double(engine_seen_.percent) : 0., engine_seen_.at, ok ? 1u : 0u};
+    const me_sample none = {0., now_, 0u};  // no OBD fuel level: the car's own is separate
+    me_samples(&model_.state, now_, now_, e, none);
+  }
+
   // An entered or received value is the one the plan uses.
   void settle() {
     me_state& s = model_.state;
@@ -407,7 +476,11 @@ class FuelMenu {
     if (v.phase != ME_READY) { notice_ = "No plan to apply yet."; return; }
     const double blend_now = v.input.target_pct;
     const double volume_now = v.input.final_volume;
-    bool ok = me_manual(&model_.state, 1, blend_now) != 0;
+    // With Auto ethanol the engine reports the new blend itself; keep the
+    // planned one as Manual's fallback.
+    bool ok = true;
+    if (model_.prefs().ethanol_manual) ok = me_manual(&model_.state, 1, blend_now) != 0;
+    else keep_fallback(blend_now);
     if (ok && model_.prefs().level_manual) ok = me_manual(&model_.state, 0, volume_now) != 0;
     notice_ = ok ? "Tank updated to the planned blend." : "Tank not updated.";
   }
@@ -432,9 +505,16 @@ class FuelMenu {
   void tank_page() {
     const me_prefs& p = model_.prefs();
     const me_view r = me_get_readings(&model_.state, now_);
+    line(ethanol_help());
     line(level_help());
-    if (model_.state.manual_ethanol_set || adjust_ == Ethanol) number_row("Ethanol in tank", Ethanol, model_.state.manual_ethanol);
-    else row("Ethanol in tank", Ethanol, "Not entered");
+    if (p.ethanol_manual) {
+      if (model_.state.manual_ethanol_set || adjust_ == EthanolValue)
+        number_row("Ethanol in tank", EthanolValue, model_.state.manual_ethanol);
+      else row("Ethanol in tank", EthanolValue, "Not entered");
+    } else {
+      row("Ethanol in tank", EthanolValue, r.has_ethanol ? percent(r.ethanol, ethanol_text_) : ethanol_short(), true);
+    }
+    if (engine_) row("Ethanol source", EthanolSource, p.ethanol_manual ? "Manual" : "Auto (from engine)");
     row("Fuel level", LevelSource, p.level_manual ? "Manual" : "Auto (from car)");
     if (p.level_manual) {
       if (model_.state.manual_remaining_set || adjust_ == Remaining) number_row("Fuel in tank", Remaining, model_.state.manual_remaining);
@@ -480,6 +560,21 @@ class FuelMenu {
       default: return "Car fuel level unavailable";
     }
   }
+  // The settings footer: both sources while the ethanol comes from the
+  // engine, else the fuel level's alone. At most 33 characters.
+  const char* sources_name() const {
+    switch (ethanol()) {
+      case Ethanol::Manual: return level_name();
+      case Ethanol::Ready: break;
+      case Ethanol::Waiting: return "Waiting for engine ethanol";
+      default: return "Engine ethanol unavailable";
+    }
+    switch (level()) {
+      case Level::Ready: return "Engine ethanol, car fuel level";
+      case Level::Manual: return "Engine ethanol, manual fuel level";
+      default: return level_name();
+    }
+  }
   const char* level_brief() const {
     switch (level()) {
       case Level::Manual: return "Manual fuel level";
@@ -502,8 +597,31 @@ class FuelMenu {
       case Level::Ready: return "Fuel in tank updates from the car.";
       case Level::NoAccess: return "Car data is off for this app. Set Fuel level to Manual.";
       case Level::Unreadable: return "The car's fuel reading was not understood. Use Manual.";
-      case Level::TooHigh: return "The car reports more fuel than Tank size. Check Tank size.";
-      default: return "Waiting for the car's fuel level. Or set Fuel level to Manual.";
+      case Level::TooHigh: return "Car reports more fuel than Tank size. Check Tank size.";
+      default: return "Waiting for the car's fuel level. Or use Manual.";
+    }
+  }
+  const char* ethanol_short() const {
+    switch (ethanol()) {
+      case Ethanol::NoAccess: return "No engine data";
+      case Ethanol::NotAllowed: return "Needs newer NBT Manager";
+      case Ethanol::NoMhd: return "No MHD reading";
+      case Ethanol::NoAnswer: return "No answer";
+      case Ethanol::Unreadable: return "Unreadable";
+      default: return "Waiting for engine";
+    }
+  }
+  // NULL with Manual ethanol: the page then has only the fuel level's line.
+  const char* ethanol_help() const {
+    switch (ethanol()) {
+      case Ethanol::Manual: return NULL;
+      case Ethanol::Ready: return "Ethanol in tank updates from the engine (MHD).";
+      case Ethanol::NoAccess: return "Engine data is off for this app. Or use Manual.";
+      case Ethanol::NotAllowed: return "Reading MHD ethanol needs NBT Manager 0.45 or later.";
+      case Ethanol::NoMhd: return "The engine has no MHD ethanol reading. Use Manual.";
+      case Ethanol::NoAnswer: return "No engine answer (ignition off?). Or use Manual.";
+      case Ethanol::Unreadable: return "Could not read the engine's ethanol. Use Manual.";
+      default: return "Waiting for the engine's ethanol reading.";
     }
   }
   const char* plan_status(const me_view& v) {
@@ -515,20 +633,26 @@ class FuelMenu {
       case ME_FULL: return "No room for this fill. Lower Fill amount.";
       case ME_CHOOSE_AMOUNT: return "Set a Fill amount.";
       case ME_SET_CAPACITY: return "Set Tank size on the Tank page.";
-      case ME_TANK_CAPACITY_CONFLICT: return "Fuel in tank is more than Tank size. Check the Tank page.";
+      case ME_TANK_CAPACITY_CONFLICT: return "Fuel in tank is more than Tank size. Check Tank page.";
       case ME_BAD_INPUT: return "Check the values on the Tank and Pump fuel pages.";
       default: break;
     }
-    if (!r.has_ethanol) return "Enter Ethanol in tank on the Tank page.";
+    if (!r.has_ethanol) return model_.prefs().ethanol_manual ? "Enter Ethanol in tank on the Tank page." :
+                                                               "Waiting for the engine's ethanol (Tank page).";
     if (!r.has_level) return model_.prefs().level_manual ? "Enter Fuel in tank on the Tank page." :
                                                            "Waiting for the car's fuel level (Tank page).";
     snprintf(status_, sizeof status_, "Waiting for fuel inputs.");
     return status_;
   }
   const char* hint_line(const me_view& v) const {
-    if (v.phase == ME_READY) return level() == Level::Ready ? "Fuel level from car" : "Manual fuel inputs";
+    if (v.phase == ME_READY) {
+      const bool e = ethanol() == Ethanol::Ready, l = level() == Level::Ready;
+      return e && l ? "Ethanol from engine, fuel level from car" : e ? "Ethanol from engine" :
+             l ? "Fuel level from car" : "Manual fuel inputs";
+    }
     const me_view r = me_get_readings(&model_.state, now_);
-    if (!r.has_ethanol) return "Enter ethanol in tank (Tank page)";
+    if (!r.has_ethanol) return model_.prefs().ethanol_manual ? "Enter ethanol in tank (Tank page)" :
+                                                               "Waiting for engine ethanol";
     if (!r.has_level) return model_.prefs().level_manual ? "Enter fuel in tank (Tank page)" : "Waiting for car fuel level";
     return "Manual fuel inputs";
   }
@@ -583,7 +707,8 @@ class FuelMenu {
       case Gas: draft_ = p.gas; break;
       case Flex: draft_ = p.flex; break;
       // Start from what is known: the last entry, else a sensible guess.
-      case Ethanol: draft_ = model_.state.manual_ethanol_set ? model_.state.manual_ethanol : p.gas; break;
+      case EthanolValue: draft_ = model_.state.manual_ethanol_set ? model_.state.manual_ethanol :
+                                  has_fallback_ ? fallback_ : p.gas; break;
       case Remaining: draft_ = model_.state.manual_remaining_set ? model_.state.manual_remaining :
                                r.has_level ? r.remaining : p.capacity / 2; break;
       default: return;
@@ -619,7 +744,7 @@ class FuelMenu {
     me_prefs p = model_.prefs();
     switch (id) {
       case Remaining: return me_manual(&model_.state, 0, value) != 0;
-      case Ethanol: return me_manual(&model_.state, 1, value) != 0;
+      case EthanolValue: return me_manual(&model_.state, 1, value) != 0;
       case FillAmount: return model_.set_partial_fill(value);
       case Target: p.target = value; break;
       case Gas: p.gas = value; break;
@@ -719,7 +844,7 @@ class FuelMenu {
       y += row_height;
     }
     box(0, 433, 1280, 2, stroke);
-    text(36, 457, 440, m.level_name(), muted, w.fonts.line, LV_TEXT_ALIGN_LEFT);
+    text(36, 457, 480, m.sources_name(), muted, w.fonts.line, LV_TEXT_ALIGN_LEFT);
     text(480, 457, 764, m.adjust_ != None ? "Turn to change  |  Press to save  |  BACK cancels" :
          m.categories_ ? "Turn to pick a page  |  Press to open  |  OPTION: dashboard" :
                          "Turn to choose  |  Press to change  |  BACK: pages",

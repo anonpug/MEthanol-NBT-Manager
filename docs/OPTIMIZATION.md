@@ -34,7 +34,7 @@ Use the documented [NBT Manager developer route](https://nbtfoundry.github.io/de
 ## Acceptance checklist
 
 1. Run the installer's read-only Connect step over wired ENET. Record the detected firmware and compatibility result, with identifiers redacted. Stop on any access or install prompt.
-2. For a test release, verify the installed Manager/runner combination, signing identity, and recovery route. Do not assume coexistence with existing M Apps from a format check.
+2. For a test release, verify the installed Manager/runner combination, signing identity, and recovery route. Do not assume coexistence with other installed apps from a format check.
 3. Confirm that stale or missing readings, camera or parking-aid preemption, and focus loss never leave an old value shown as current.
 4. Verify opening, showing, changing the cosmetic accent, closing, and recovery on the actual display. Use manual fuel inputs first. Do not treat a reported fuel level as measured tank capacity.
 

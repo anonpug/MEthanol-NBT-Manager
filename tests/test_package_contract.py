@@ -9,7 +9,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from check_package import check_declaration, check_payload, declaration, read_declaration  # noqa: E402
+from check_package import check_declaration, check_payload, check_program, declaration, read_declaration  # noqa: E402
 
 DECLARATION = (ROOT / "release/package.args").read_text(encoding="utf-8")
 
@@ -45,19 +45,23 @@ class DeclarationTest(unittest.TestCase):
 
     def test_bridge_must_not_request_new_permissions(self):
         for change in (
-            ("show,controller,runner", "show,controller"),
-            ("show,controller,runner", "show,runner"),
-            ("show,controller,runner", "show,controller,runner,car-data"),
-            ("show,controller,runner", "show,controller,show,runner"),
-            ("status,live-settings,car-data", "status,live-settings,car-data,diag"),
-            ("status,live-settings,car-data", "status,live-settings,car-data,runner"),
-            ("status,live-settings,car-data", "status,live-settings"),
-            ("status,live-settings,car-data", "status"),
+            ("\nshow,controller\n", "\nshow,controller,runner\n"),
+            ("\nshow,controller\n", "\nshow\n"),
+            ("\nshow,controller\n", "\nshow,controller,diag\n"),
+            ("\nshow,controller\n", "\nshow,controller,show\n"),
+            ("status,live-settings,car-data,diag", "status,live-settings,car-data"),
+            ("status,live-settings,car-data,diag", "status,live-settings,car-data,diag,runner"),
+            ("status,live-settings,car-data,diag", "status,live-settings,car-data,diag,net"),
+            ("status,live-settings,car-data,diag", "status"),
+            ("\n12:mhd-monitor\n", "\n12:read+mhd-monitor\n"),
+            ("\n12:mhd-monitor\n", "\n12:mhd-monitor+clear\n"),
+            ("\n12:mhd-monitor\n", "\n12:mhd-monitor,18:read\n"),
+            ("--bridge-diag\n12:mhd-monitor\n", ""),
             ("\nsensors.fuel\n", "\nsensors.fuel,sensors.other\n"),
             ("\nsensors.fuel\n", "\nsensors.other\n"),
             ("--bridge-cds\nsensors.fuel\n", ""),
-            ("\n1.7\n", "\n1.6\n"),
-            ("\n1.7\n", "\n1.10\n"),  # upstream touch template is a different bridge
+            ("\n1.24\n", "\n1.7\n"),
+            ("\n1.24\n", "\n1.23\n"),  # mhd-monitor is new in 1.24
             ("\nnbt_6.5_armv7\n", "\nqnx6.5-armv7le\n"),
         ):
             old, new = change
@@ -137,6 +141,25 @@ class PayloadTest(unittest.TestCase):
         ):
             with self.subTest(size=len(data), tail=data[-12:].hex()), self.assertRaises(ValueError):
                 self.payload(data)
+
+
+class NativeProgramTest(unittest.TestCase):
+    """The vehicle payload: an ARM executable without the module note."""
+    def program(self, data):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "methanol"
+            path.write_bytes(data)
+            check_program(path)
+
+    def test_accept_native_executable(self):
+        self.program(elf(elf_type=2).replace(b"NBT\0", b"GNU\0"))
+
+    def test_reject_module_or_other_files(self):
+        for data in (b"", b"x" * 128, elf(elf_type=2), elf(),
+                     elf(elf_type=3).replace(b"NBT\0", b"GNU\0"),
+                     elf(elf_type=2, machine=62).replace(b"NBT\0", b"GNU\0")):
+            with self.subTest(size=len(data)), self.assertRaises(ValueError):
+                self.program(data)
 
 
 if __name__ == "__main__":

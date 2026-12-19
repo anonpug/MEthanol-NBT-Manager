@@ -12,10 +12,15 @@ struct Workspace {
   static constexpr double LitersPerUsGallon = 3.785411784;
   // MEW2 adds to MEW1 (accent + preferences) the entered tank ethanol and
   // the NBT Manager accent setting that was in effect when it was written.
+  // MEW3 is MEW2's layout written by a version where the ethanol source
+  // (Auto from the engine, or Manual) is the driver's choice: before it,
+  // ethanol_manual was always 1. Its ethanol is the last hand-entered value,
+  // kept as Manual's fallback while Auto is in use.
   enum { PreferenceBytes = ME_PREF_BYTES + 20, LegacyPreferenceBytes = ME_PREF_BYTES + 12 };
   // A default instance has no view context until the runtime supplies one.
   me_state state;
-  Workspace() : accent_(DefaultAccent), saved_ethanol_(0), manager_accent_(0) { me_init(&state); }
+  Workspace() : accent_(DefaultAccent), saved_ethanol_(0), manager_accent_(0), fallback_ethanol_(0),
+                ethanol_choice_(false) { me_init(&state); }
   const me_prefs& prefs() const { return state.prefs; }
   Mode mode() const {
     return prefs().minimum ? Mode::Minimum : prefs().fill > 0 ? Mode::Partial : Mode::Full;
@@ -74,17 +79,25 @@ struct Workspace {
     return true;
   }
 
+  // True when the record says which ethanol source the driver picked (MEW3).
+  bool ethanol_choice_saved() const { return ethanol_choice_; }
+  // The hand-entered tank ethanol to keep while the source is Auto.
+  void set_fallback_ethanol(double pct) {
+    fallback_ethanol_ = pct >= 0 && pct <= 100 ? uint32_t(pct * 1000. + .5) + 1 : 0;
+  }
+
   // Persistence excludes samples, confirmations and context, and of the
   // readings keeps only a hand-entered tank ethanol. Load only on startup,
   // before any vehicle or view context has been applied.
   bool encode(unsigned char* out, unsigned size) const {
     if (!out || size != PreferenceBytes || !me_encode_prefs(&prefs(), out + 16)) return false;
-    memcpy(out, "MEW2", 4);
+    memcpy(out, "MEW3", 4);
     put32(out + 4, accent_);
     put32(out + 12, manager_accent_);
     const bool ethanol = state.prefs.ethanol_manual && state.manual_ethanol_set &&
                          state.manual_ethanol >= 0 && state.manual_ethanol <= 100;
-    put32(out + 8, ethanol ? uint32_t(state.manual_ethanol * 1000. + .5) + 1 : 0);
+    put32(out + 8, ethanol ? uint32_t(state.manual_ethanol * 1000. + .5) + 1 :
+                   state.prefs.ethanol_manual ? 0 : fallback_ethanol_);
     put32(out + size - 4, checksum(out, size - 4));
     return true;
   }
@@ -93,9 +106,12 @@ struct Workspace {
         state.blocked || state.last_frame || state.locked || state.verifying) return false;
     me_prefs p;
     uint32_t accent = DefaultAccent, ethanol = 0, manager = 0;
+    bool choice = false;
     if (size == PreferenceBytes || size == LegacyPreferenceBytes) {
       const bool v2 = size == PreferenceBytes;
-      if (memcmp(data, v2 ? "MEW2" : "MEW1", 4) || get32(data + size - 4) != checksum(data, size - 4)) return false;
+      const bool v3 = v2 && !memcmp(data, "MEW3", 4);
+      if ((!v3 && memcmp(data, v2 ? "MEW2" : "MEW1", 4)) || get32(data + size - 4) != checksum(data, size - 4)) return false;
+      choice = v3;
       accent = get32(data + 4);
       if (v2) { ethanol = get32(data + 8); manager = get32(data + 12); }
       if (accent > 0xffffffu || ethanol > 100001 || manager > 0xffffffu ||
@@ -103,12 +119,15 @@ struct Workspace {
     } else if (!me_decode_prefs(data, size, &p)) {
       return false;
     }
-    state.prefs = p; accent_ = accent; saved_ethanol_ = ethanol; manager_accent_ = manager; return true;
+    state.prefs = p; accent_ = accent; saved_ethanol_ = ethanol; manager_accent_ = manager;
+    ethanol_choice_ = choice; return true;
   }
 private:
   uint32_t accent_;
   uint32_t saved_ethanol_;  // milli-percent + 1; 0 = none
   uint32_t manager_accent_;
+  uint32_t fallback_ethanol_;  // milli-percent + 1; 0 = none
+  bool ethanol_choice_;
   static uint32_t checksum(const unsigned char* data, unsigned size) {
     uint32_t hash = 2166136261u;
     for (unsigned i = 0; i < size; ++i) { hash ^= data[i]; hash *= 16777619u; }

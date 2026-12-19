@@ -9,6 +9,10 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#if defined(ME_NATIVE_QNX)
+#include <stdint.h>
+#include <time.h>
+#endif
 
 namespace methanol {
 namespace preference_store {
@@ -186,11 +190,43 @@ bool write_all(int fd, const unsigned char* bytes, size_t left) {
   return true;
 }
 
+// Random bytes for a unique stage name only: O_EXCL already refuses a name
+// that exists. The module runtime has getentropy; the car's QNX 6.5 C library
+// (the native build) does not, so read /dev/urandom there, else mix the time,
+// the process id and a counter.
+bool stage_random(unsigned char* out, size_t size) {
+#if defined(ME_NATIVE_QNX)
+  const int fd = open("/dev/urandom", O_RDONLY);
+  if (fd >= 0) {
+    size_t got = 0;
+    while (got < size) {
+      const ssize_t n = read(fd, out + got, size - got);
+      if (n < 0 && errno == EINTR) continue;
+      if (n <= 0) break;
+      got += static_cast<size_t>(n);
+    }
+    close(fd);
+    if (got == size) return true;
+  }
+  static unsigned counter = 0;
+  timespec t = {0, 0};
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  uint64_t x = (uint64_t(t.tv_sec) << 32) ^ uint64_t(t.tv_nsec) ^ (uint64_t(getpid()) << 16) ^ ++counter;
+  for (size_t i = 0; i < size; ++i) {
+    x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+    out[i] = static_cast<unsigned char>(x >> 24);
+  }
+  return true;
+#else
+  return getentropy(out, size) == 0;
+#endif
+}
+
 int create_stage(const Directory& folder, char (&stage)[StageBytes]) {
   memcpy(stage, kStage, sizeof(kStage));
   for (unsigned attempt = 0; attempt < 8; ++attempt) {
     unsigned char random[RandomBytes];
-    if (getentropy(random, sizeof(random))) return -1;
+    if (!stage_random(random, sizeof(random))) return -1;
     size_t at = sizeof(kStage) - 1;
     for (unsigned i = 0; i < RandomBytes; ++i) {
       stage[at++] = kHex[random[i] >> 4]; stage[at++] = kHex[random[i] & 15u];
