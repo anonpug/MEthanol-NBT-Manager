@@ -183,3 +183,21 @@ Needs an on-car check, with the car stopped:
 1. It installs as an update over 0.3.0-beta.3 and keeps the saved settings.
 2. Pressing *Start fill* before the engine answers shows *No plan to hold yet.*; once the amounts appear, the footer returns to the source line.
 3. Everything still open from 0.3.0-beta.3 above.
+
+## Reasons in place of dashes: 0.3.0-beta.5 (sequence 11)
+
+Built from `main` at `111b19e` (PR #21) as a native QNX program (`make check-native`) in a fresh build folder, with the pinned SDK (`0ea6d572`) and toolchain 1.3.0. Packaged with NBT Manager 0.46.0's `tools/package.py` (`--compress zstd`, `--icon release/icon.png --name MEthanol`) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows `zstd` and `--name` workarounds as 0.3.0-beta.1.
+
+- Program SHA-256 `ce6e82391d4b0b9da424699271c31ebe417be92e1bba843a6c6abfe3739f3a49` (2,289,280 bytes), identical to the build from the PR branch. `check_package.py --native` passed.
+- Package SHA-256 `1d8d0abd0edf6e8ac38553f095af6f209611cda005541c5416671afd3840d127` (798,380 bytes).
+- Independent check: NBTMGR2 framing and exact manifest; the executable frame (8 MiB window) decodes to the built program; the asset frame holds only `nbt/icon.png` (identical to `release/icon.png`) and `nbt/name.txt` (`MEthanol`); the RSA-3072/SHA-256 signature verifies with the owner's public key, which also verifies smoke.2 and 0.2.0-beta.1 to 0.3.0-beta.4. Sequence 11 is higher than all of them (2 to 10).
+- Permissions unchanged from 0.3.0-beta.4.
+
+Passed off the car: `make test`; `make test-ui` under Cygwin GCC, including the new `dashboard_no_plan_reason` test; `tests/run_preference_store.sh`; `make check-native`. Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
+
+Needs an on-car check, with the car stopped:
+
+1. It installs as an update over 0.3.0-beta.4 and keeps the saved settings.
+2. With the ignition off (engine not answering), the ADD FUEL panel reads *Waiting for ethanol / Turn the ignition on*.
+3. A target out of reach (for example E90 from E10) reads *Target out of reach / Closest blend: Plan page*; a full tank reads *Tank is full*.
+4. Everything still open from 0.3.0-beta.4 above.
