@@ -145,7 +145,8 @@ class Directory {
 };
 
 bool supported_size(off_t n) {
-  return n == Workspace::PreferenceBytes || n == ME_PREF_BYTES || n == ME_PREF_V1_BYTES;
+  return n == Workspace::PreferenceBytes || n == Workspace::LegacyPreferenceBytes ||
+         n == ME_PREF_BYTES || n == ME_PREF_V1_BYTES;
 }
 
 Result gated_result(const Directory& folder) {

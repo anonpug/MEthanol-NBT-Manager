@@ -10,11 +10,13 @@ struct Workspace {
   enum class Mode { Full, Partial, Minimum };
   static constexpr uint32_t DefaultAccent = theme::DefaultAccent;
   static constexpr double LitersPerUsGallon = 3.785411784;
-  enum { PreferenceBytes = ME_PREF_BYTES + 12 };
+  // MEW2 adds to MEW1 (accent + preferences) the entered tank ethanol and
+  // the NBT Manager accent setting that was in effect when it was written.
+  enum { PreferenceBytes = ME_PREF_BYTES + 20, LegacyPreferenceBytes = ME_PREF_BYTES + 12 };
   // Only the runtime may supply positively verified parked authority.
   // A default instance has no verified vehicle context.
   me_state state;
-  Workspace() : accent_(DefaultAccent) { me_init(&state); }
+  Workspace() : accent_(DefaultAccent), saved_ethanol_(0), manager_accent_(0) { me_init(&state); }
   const me_prefs& prefs() const { return state.prefs; }
   Mode mode() const {
     return prefs().minimum ? Mode::Minimum : prefs().fill > 0 ? Mode::Partial : Mode::Full;
@@ -60,12 +62,30 @@ struct Workspace {
   bool verify_fill(uint64_t now) { return me_verify_fill(&state, now) != 0; }
   bool discard_fill(uint64_t now) { return me_discard_fill(&state, now) != 0; }
 
-  // Persistence excludes samples, confirmations and context. Load only on
-  // startup, before any vehicle or view context has been applied.
+  // NBT Manager's accent setting as last seen (0 = unknown). An accent the
+  // driver picks in the app is kept only while this setting is unchanged.
+  uint32_t manager_accent() const { return manager_accent_; }
+  void note_manager_accent(uint32_t rgb) { if (rgb <= 0xffffffu) manager_accent_ = rgb; }
+
+  // The ethanol in the tank as last entered by hand, from a decoded record.
+  // It is a reading, not a preference: the caller decides whether to use it.
+  bool saved_ethanol(double* pct) const {
+    if (!saved_ethanol_ || !pct) return false;
+    *pct = (saved_ethanol_ - 1) / 1000.;
+    return true;
+  }
+
+  // Persistence excludes samples, confirmations and context, and of the
+  // readings keeps only a hand-entered tank ethanol. Load only on startup,
+  // before any vehicle or view context has been applied.
   bool encode(unsigned char* out, unsigned size) const {
-    if (!out || size != PreferenceBytes || !me_encode_prefs(&prefs(), out + 8)) return false;
-    memcpy(out, "MEW1", 4);
+    if (!out || size != PreferenceBytes || !me_encode_prefs(&prefs(), out + 16)) return false;
+    memcpy(out, "MEW2", 4);
     put32(out + 4, accent_);
+    put32(out + 12, manager_accent_);
+    const bool ethanol = state.prefs.ethanol_manual && state.manual_ethanol_set &&
+                         state.manual_ethanol >= 0 && state.manual_ethanol <= 100;
+    put32(out + 8, ethanol ? uint32_t(state.manual_ethanol * 1000. + .5) + 1 : 0);
     put32(out + size - 4, checksum(out, size - 4));
     return true;
   }
@@ -73,18 +93,23 @@ struct Workspace {
     if (!data || state.opened || state.visible || state.focused || state.parked ||
         state.blocked || state.last_frame || state.locked || state.verifying) return false;
     me_prefs p;
-    uint32_t accent = DefaultAccent;
-    if (size == PreferenceBytes) {
-      if (memcmp(data, "MEW1", 4) || get32(data + size - 4) != checksum(data, size - 4)) return false;
+    uint32_t accent = DefaultAccent, ethanol = 0, manager = 0;
+    if (size == PreferenceBytes || size == LegacyPreferenceBytes) {
+      const bool v2 = size == PreferenceBytes;
+      if (memcmp(data, v2 ? "MEW2" : "MEW1", 4) || get32(data + size - 4) != checksum(data, size - 4)) return false;
       accent = get32(data + 4);
-      if (accent > 0xffffffu || !me_decode_prefs(data + 8, ME_PREF_BYTES, &p)) return false;
+      if (v2) { ethanol = get32(data + 8); manager = get32(data + 12); }
+      if (accent > 0xffffffu || ethanol > 100001 || manager > 0xffffffu ||
+          !me_decode_prefs(data + (v2 ? 16 : 8), ME_PREF_BYTES, &p)) return false;
     } else if (!me_decode_prefs(data, size, &p)) {
       return false;
     }
-    state.prefs = p; accent_ = accent; return true;
+    state.prefs = p; accent_ = accent; saved_ethanol_ = ethanol; manager_accent_ = manager; return true;
   }
 private:
   uint32_t accent_;
+  uint32_t saved_ethanol_;  // milli-percent + 1; 0 = none
+  uint32_t manager_accent_;
   static uint32_t checksum(const unsigned char* data, unsigned size) {
     uint32_t hash = 2166136261u;
     for (unsigned i = 0; i < size; ++i) { hash ^= data[i]; hash *= 16777619u; }

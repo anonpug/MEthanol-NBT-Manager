@@ -2,6 +2,7 @@
 #ifndef METHANOL_APP_UI_HPP
 #define METHANOL_APP_UI_HPP
 #include "fuel_menu.hpp"
+#include "preference_store.hpp"
 #include "nbt/app/car_data.hpp"
 #include "nbt/app/clock.hpp"
 #include "nbt/app/log.hpp"
@@ -33,13 +34,36 @@ class CarFuelFeed : public FuelFeed {
   uint64_t logged_ = 0;
 };
 
-struct CarFuelFeedHolder { CarFuelFeed car_fuel; };
+// Settings in NBT Manager's private data folder for this app (NBT_DATA_DIR),
+// one checksummed file replaced atomically. See docs/preference-storage.md.
+class ManagerSettingsStore : public SettingsStore {
+ public:
+  bool load(Workspace& fresh) override {
+    const preference_store::Result r = preference_store::load(preference_store::Launch::UserApp, fresh);
+    if (r.status != preference_store::Status::Ok)
+      nbt::app::log_info("settings: none restored (status %d, errno %d)", int(r.status), r.error);
+    else nbt::app::log_info("settings: restored");
+    return r.status == preference_store::Status::Ok;
+  }
+  Saved save(const Workspace& current) override {
+    const preference_store::Result r = preference_store::save(preference_store::Launch::UserApp, current);
+    if (r.status == preference_store::Status::Ok) return Saved::Ok;
+    nbt::app::log_info("settings: save status %d, errno %d", int(r.status), r.error);
+    return r.status == preference_store::Status::CommitUncertain ? Saved::Uncertain : Saved::Failed;
+  }
+};
+
+struct CarFuelFeedHolder { CarFuelFeed car_fuel; ManagerSettingsStore settings; };
 
 // The head-unit planner: the simplified fuel settings with the car's fuel level.
 class LiveUi : private CarFuelFeedHolder, public FuelMenu {
  public:
   LiveUi() : CarFuelFeedHolder(), FuelMenu(nbt::app::monotonic_ms, &car_fuel) {}
-  void start_car_data() { car_fuel.start(); }
+  // A user launch only: restore and keep settings, then read car data.
+  void start() {
+    use_store(&settings);
+    car_fuel.start();
+  }
 };
 
 }  // namespace methanol

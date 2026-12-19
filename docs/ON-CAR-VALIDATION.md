@@ -86,3 +86,17 @@ Needs a parked on-car check:
 3. If the Tank page says *Car data is off* or *Waiting for the car's fuel level* for more than a few seconds, `sensors.fuel` is not delivered on this car; Manual still works. With `debug_log=on`, the app logs each `sensors.fuel` value it receives.
 4. OPTION opens the four pages; turn, press and BACK behave as on the Fuel Settings footer; Units switches gallons and liters; Display changes the accent and restores BMW Orange; short BACK on the dashboard exits.
 5. With ethanol entered, the dashboard shows flex fuel, gasoline and total to add for the target; *Done fueling: update tank* sets the tank ethanol to the planned blend.
+
+## Settings kept between launches (after 0.2.0-beta.2, not yet packaged)
+
+Branch `feature/save-settings`. The vehicle build saves its settings in `methanol-preferences.bin` in NBT Manager's data folder for the app (see [preference storage](preference-storage.md)), only on a launch from the menu and only when a value changes. It also redraws the dashboard and the open page by itself when the car's fuel level changes, and lets a changed NBT Manager accent setting win over a color saved in the app.
+
+Passed off the car: `make test`, `make test-ui` under Cygwin GCC (including the restore, write-only-on-change, failed-write retry, accent precedence and live-redraw checks in `test-fuel-menu`), `tests/run_preference_store.sh` (file store with injected write, sync and rename faults, both host and QNX6 branches), and `make check-package` (SDK `check_module.py`: valid NBT module ABI 1.1, no undefined imports; repository preflight). Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
+
+Needs a parked on-car check once packaged:
+
+1. Change the target, units, tank size, a pump blend, the color and Ethanol in tank; the Display page says *Settings are kept between launches*.
+2. Leave the app with BACK and open it again: every changed value is back, and Fuel in tank comes from the car again (or reads *Not entered* in Manual).
+3. Restart the head unit, or wait for it to sleep and wake, and open the app: the values are still there.
+4. Change NBT Manager's Accent color setting while the app is closed: the app opens in that color.
+5. With Fuel level on Auto, the dashboard's fuel remaining changes by itself while fueling, without turning the knob.

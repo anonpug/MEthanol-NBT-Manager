@@ -74,6 +74,24 @@ int main() {
   assert(!restored.decode(bytes, sizeof bytes));
   assert(restored.accent_rgb() == 0x123456);
 
+  double kept = 0;
+  const bool entered = w.prefs().ethanol_manual && w.state.manual_ethanol_set;
+  assert(restored.saved_ethanol(&kept) == entered && (!entered || kept == w.state.manual_ethanol));
+
+  // The previous wrapped record (MEW1: no tank ethanol) still decodes.
+  unsigned char legacy[Workspace::LegacyPreferenceBytes];
+  assert(w.encode(bytes, sizeof bytes));
+  memcpy(legacy, "MEW1", 4);
+  memcpy(legacy + 4, bytes + 4, 4);
+  memcpy(legacy + 8, bytes + 16, ME_PREF_BYTES);
+  uint32_t hash = 2166136261u;
+  for (unsigned i = 0; i < sizeof legacy - 4; ++i) { hash ^= legacy[i]; hash *= 16777619u; }
+  for (unsigned i = 0; i < 4; ++i) legacy[sizeof legacy - 4 + i] = static_cast<unsigned char>(hash >> (i * 8));
+  Workspace older;
+  assert(older.decode(legacy, sizeof legacy) && older.accent_rgb() == 0x123456 && !older.saved_ethanol(&kept));
+  legacy[0] = 'X';
+  assert(!Workspace().decode(legacy, sizeof legacy));
+
   unsigned char original[ME_PREF_BYTES];
   assert(me_encode_prefs(&w.prefs(), original));
   Workspace migrated;
