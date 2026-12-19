@@ -208,7 +208,7 @@ Result load(Launch launch, Workspace& startup) {
   if (!user_launch(launch)) return result(Status::Disabled);
   // Do not replace preferences in an active fueling/verification session.
   const me_state& old = startup.state;
-  if (old.opened || old.visible || old.focused || old.parked || old.drive_view ||
+  if (old.opened || old.visible || old.focused ||
       old.blocked || old.locked || old.verifying || old.last_frame ||
       old.active_confirmed || old.tank_confirmed || old.pump_confirmed)
     return result(Status::AlreadyRunning);

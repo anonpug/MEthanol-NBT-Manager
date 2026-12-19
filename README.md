@@ -9,15 +9,15 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 [Status](#status) · [What it does](#what-it-does) · [Preview](#preview) · [Compatibility](#compatibility) · [Build and test](#build-and-test) · [Credits](#credits)
 
 > [!IMPORTANT]
-> **Beta, not road-certified.** The owner's vehicle builds have no gear or Park gate: every setting can be changed at any time, so use it while stopped. The fuel level can come from the car (iDrive `sensors.fuel`); ethanol content and pump blends are always entered by hand. Install and on-car behavior of the current build still need a parked check.
+> **Beta, not road-certified.** Every setting can be changed at any time, so use it while stopped. The fuel level can come from the car (iDrive `sensors.fuel`); ethanol content and pump blends are always entered by hand. Install and on-car behavior of the current build still need an on-car check.
 
 ## Status
 
 | Tested on the car | Tested off the car | Still needed |
 | --- | --- | --- |
-| Dashboard smoke build, tap BACK to App Manager, read-only gear and speed delivery to a separate probe. | Simplified four-page fuel settings on the real rotary dispatch and offscreen renderer; car fuel level with change-only delivery, Manager re-subscription, unreadable and over-capacity values; settings kept between launches, including failed and unconfirmed writes; signed-package format checks. | Install over the previous build, `sensors.fuel` delivery and its units on this car, settings surviving an app restart, and everything listed in the [on-car record](docs/ON-CAR-VALIDATION.md). |
+| Dashboard smoke build and tapping BACK to return to App Manager. | Simplified four-page fuel settings on the real rotary dispatch and offscreen renderer; car fuel level with change-only delivery, Manager re-subscription, unreadable and over-capacity values; settings kept between launches, including failed and unconfirmed writes; signed-package format checks. | Install over the previous build, `sensors.fuel` delivery and its units on this car, settings surviving an app restart, and everything listed in the [on-car record](docs/ON-CAR-VALIDATION.md). |
 
-[On-car smoke-test record](docs/ON-CAR-VALIDATION.md) · [Park-only rules](docs/PARK-ONLY.md) · [Native Park event bench](docs/PARK-EVENTS.md)
+[On-car smoke-test record](docs/ON-CAR-VALIDATION.md)
 
 ## What it does
 
@@ -106,15 +106,6 @@ Values are used as soon as they are saved; there are no separate confirmation st
 
 <img src="docs/assets/settings/13-verify-complete.png" alt="MEthanol Verify fill example showing predicted blend, saved measured blend, and difference" width="960">
 
-<details>
-<summary>Locked dashboard development preview</summary>
-
-<img src="docs/assets/target-locked.png" alt="Locked dashboard with blank readings; Verified Park required" width="960">
-
-*Off-car render of the locked layout, without simulated vehicle data.*
-
-</details>
-
 ## Tank capacity
 
 On the car, **Tank size** on the **Tank** page starts at the factory specification for the **U.S. 2017 BMW 340i xDrive Sedan** (60 L / 15.85 gal); change it there if yours differs. The desktop harness's **Vehicle and units** page also has an automatic estimate, which needs several fresh, compatible fuel observations and a separate confirmation; it is not in the car build and has not been verified on a head unit. See [what capacity detection needs](docs/CAPACITY.md).
@@ -141,7 +132,7 @@ See [what changed and how it was tested](docs/OPTIMIZATION.md).
 | BMW NBT Evo ID6, `NBTevo_P18362I` | The owner verified the locked dashboard and BACK tap (0.1.0-smoke.2) on NBT Manager 0.42.0. The 0.2.0 betas, with the planner editable, have not been confirmed on the car yet. |
 | NBT Manager 0.42.0 to 0.44.0 | Packages are made with Manager's `tools/package.py`, which is identical in 0.42.0 and 0.44.0, as are the car-data plugin and the app data folder. 0.44.0 needs no app changes; it only adds an optional `NBT_MOTION=off` hint, which this app does not need because it has no animations. |
 
-MEthanol is intended to open in **NBT Manager’s App Manager**, not as an app under **My Vehicle**. Building this source alone does not create a signed package. See the [vehicle smoke-test record](docs/ON-CAR-VALIDATION.md) and [manual planner integration checks](docs/MANUAL-PLANNER.md).
+MEthanol is intended to open in **NBT Manager’s App Manager**, not as an app under **My Vehicle**. Building this source alone does not create a signed package. See the [vehicle smoke-test record](docs/ON-CAR-VALIDATION.md).
 
 ## NBTFoundry template
 
@@ -151,14 +142,9 @@ MEthanol follows the official template’s module and Manager lifecycle. See the
 
 Run `make test` with Make, GCC, G++ and Python 3 to test the planner without an SDK or a vehicle. See the [review fixes](docs/REVIEW-FIXES.md) for what changed and what still blocks installation. The [developer guide](docs/DEVELOPMENT.md) covers the pinned SDK, ARM build, and off-car checks. The [parity and release checklist](docs/PARITY.md) separates the preview from vehicle features that still need validation.
 
-## Park gate
+## Before installing in a car
 
-The owner's vehicle builds since 0.2.0-beta.1 have **no gear or Park gate**, by the owner's choice, for a car that is not road-legal. The earlier Park-only work stays in the repository for any build meant for other cars:
-
-- Verify a trusted baseline of actual Park engagement and loss-aware updates on the head unit. Leaving Park, missing or conflicting evidence, or a lost feed must lock editing; a cached P never qualifies.
-- Confirm the [native event prototype](docs/PARK-EVENTS.md) against the real interface. The 4,410 host-only assertions exercise simulated transitions and loss, not proof of stock Manager's gear interface.
-
-Either way, check camera and parking-sensor priority, focus loss, clean close/reopen and reboot behavior on the car. Private packages use NBT Manager’s [developer-signing route](https://nbtfoundry.github.io/developers.html) and separate approval on iDrive. Neither test fixtures nor simulated readings are part of a signed vehicle build.
+Check camera and parking-sensor priority, focus loss, clean close/reopen and reboot behavior on the car. Private packages use NBT Manager’s [developer-signing route](https://nbtfoundry.github.io/developers.html) and separate approval on iDrive. Neither test fixtures nor simulated readings are part of a signed vehicle build.
 
 ## Credits
 

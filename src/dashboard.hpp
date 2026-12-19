@@ -16,7 +16,7 @@ struct Dashboard {
   const char* total;
   int ticks;
   int selected;
-  bool locked;  // The target has no verified vehicle context.
+  bool locked;  // No active view: blank readings, presets disabled.
   uint32_t accent;
   int focus;
   const char* planned;
@@ -200,7 +200,6 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
   text(740, 457, 504, d.plan_locked ? "OPTION: VERIFY OR RESET" : "OPTION: FUEL SETTINGS",
        where.fonts.line, muted, LV_TEXT_ALIGN_RIGHT);
 #else
-  // Vehicle build: editing is not gated on gear.
   text(36, 457, 690, d.plan_locked ? "Manual fuel inputs  |  Plan locked" : d.footer ? d.footer : "Manual fuel inputs",
        where.fonts.line, d.plan_locked ? d.accent : muted, LV_TEXT_ALIGN_LEFT);
   text(740, 457, 504, d.plan_locked ? "OPTION: VERIFY OR RESET" : "OPTION: FUEL SETTINGS",

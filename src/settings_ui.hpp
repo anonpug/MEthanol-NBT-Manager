@@ -18,8 +18,8 @@ class PreviewSession {
         sample_seq_(model.state.capacity_event.sequence > model.state.idrive_event.sequence ?
                     model.state.capacity_event.sequence : model.state.idrive_event.sequence) {}
   PreviewSession() : PreviewSession(Workspace(), 1000) {
-    // Hardcoded data is never part of the shared renderer or target session.
-    me_context(&model_.state, 1, 1, 1, 0, now_);
+    // Hardcoded data is never part of the shared renderer.
+    me_context(&model_.state, 1, 1, 0, now_);
     me_prefs p = model_.prefs();
     p.capacity = 60; p.target = 30; p.gas = 10; p.flex = 85;
     p.ethanol_manual = p.level_manual = 1;

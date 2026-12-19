@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 # Unsigned description for Manager's tools/package.py (one argument per line).
-# Fuel planner. Reads only iDrive's sensors.fuel (fuel level); editing is not gated on gear.
+# Fuel planner. Reads only iDrive's sensors.fuel (fuel level).
 --app
 methanol
 --compat
@@ -21,5 +21,3 @@ debug_log|Debug log|off|off,on
 MEthanol ethanol blend planner. Ethanol and pump values are entered by hand.
 --text
 Reads the fuel level from the car (sensors.fuel) when car data is allowed.
---text
-Editing is not gated on gear or speed.

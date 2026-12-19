@@ -18,7 +18,6 @@ This is a standalone port of the original MEthanol design to NBT Manager. The re
 ## Head-unit validation still required
 
 - Confirm the exact manager, runner and firmware combination and the rollback path.
-- Verify independent fresh Park and exact zero-speed observations before ever enabling edits. Unknown, stale or contradictory readings remain locked.
 - Verify camera and parking-sensor priority, focus loss, opening and closing the app, and reboot recovery.
 - Verify which live readings are actually present on the target, and their units and freshness, before using them for automatic capacity, live trend, or automatic post-fill verification.
 - Test physical controller shortcuts, settings persistence and coexistence on the intended firmware. Desktop screenshots and synthetic tests do not establish any of these.

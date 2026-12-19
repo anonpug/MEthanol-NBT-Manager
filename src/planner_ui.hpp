@@ -494,7 +494,7 @@ class PlannerUi {
       case ME_CAPACITY_FILL_CONFLICT: return "Planned fill exceeds estimate. Check fill amount.";
       case ME_CAPACITY_READY: return "Sensor estimate only. Review before applying.";
       default: return model_.state.locked ? "Plan locked. Capacity cannot change." :
-          "Capacity changes need an active, parked session.";
+          "Capacity changes need an active session.";
     }
   }
   const char* estimate_value(const me_capacity_report& r) {
@@ -739,7 +739,6 @@ class PlannerUi {
   }
   static const char* phase(me_phase state) {
     switch (state) {
-      case ME_NOT_PARKED: return "Parked session unavailable";
       case ME_SET_CAPACITY: return "Set tank capacity first";
       case ME_TANK_CAPACITY_CONFLICT: return "Fuel exceeds set capacity. Check tank size.";
       case ME_CONFIRM_ETHANOL: return "Confirm current ethanol";

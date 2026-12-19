@@ -158,7 +158,7 @@ void car_fuel_level_stays_current() {
   d.open(FuelMenu::Tank);
   assert(d.ui.level() == FuelMenu::Level::Ready);
   assert(same(d.value("Fuel in tank"), "7.93 gal"));
-  // The car sends nothing more while parked: the value must not lapse.
+  // The car sends nothing more while the level is unchanged: the value must not lapse.
   for (int i = 0; i < 12; ++i) { now += 5000; d.draw(); }
   now += 60000; d.draw();
   assert(same(d.value("Fuel in tank"), "7.93 gal") && d.ui.level() == FuelMenu::Level::Ready);
@@ -291,7 +291,7 @@ void live_redraw_key() {
   d.feed.set(1, 30); now += 100;
   const uint64_t first = d.ui.live_key();
   assert(first != waiting);
-  for (int i = 0; i < 20; ++i) { now += 1000; assert(d.ui.live_key() == first); }  // parked: no redraws
+  for (int i = 0; i < 20; ++i) { now += 1000; assert(d.ui.live_key() == first); }  // level unchanged: no redraws
   d.feed.set(2, 35); now += 1000;  // fueling
   assert(d.ui.live_key() != first);
 }

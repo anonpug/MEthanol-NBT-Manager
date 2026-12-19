@@ -11,7 +11,7 @@ static const char fuel20[]="{\"fuel\":{\"tanklevel\":20,\"range\":140,\"reserve\
 static const char fuel40[]="{\"fuel\":{\"tanklevel\":40,\"range\":140,\"reserve\":4}}";
 static void open_app(me_state *s){
  me_prefs p;
- me_init(s);me_context(s,1,1,1,0,100);
+ me_init(s);me_context(s,1,1,0,100);
  p=s->prefs;p.capacity=60;CHECK(me_update_prefs(s,&p));
 }
 static void receive(me_state *s,uint64_t frame,uint64_t eat,double e,uint64_t lat,double l){
@@ -153,25 +153,25 @@ static void focus_and_snapshot(void){
  me_state s;me_prefs p;me_view v;
  ready(&s);me_idrive_fuel_event(&s,205,205,1,fuel20);
  CHECK(me_confirm(&s,1,1,1,205));CHECK(me_get(&s,205).from_idrive);
- me_context(&s,1,0,1,0,210);
+ me_context(&s,1,0,0,210);
  CHECK(!s.active_confirmed&&!s.tank_confirmed&&!s.idrive.valid);
  me_idrive_fuel_event(&s,400,400,2,fuel20);CHECK(!s.idrive.valid);
- me_context(&s,1,1,1,0,3010);CHECK(!me_confirm(&s,1,1,1,3010));
+ me_context(&s,1,1,0,3010);CHECK(!me_confirm(&s,1,1,1,3010));
  frame(&s,3050,30);CHECK(me_get(&s,3050).phase==ME_CONFIRM_ETHANOL);
  CHECK(me_confirm(&s,1,1,1,3050));CHECK(me_lock(&s,3050));
  CHECK(!me_get_readings(&s,5550).has_ethanol);
  CHECK(me_get(&s,5550).phase==ME_LOCKED&&me_get(&s,5550).ethanol==30);
  frame(&s,5600,55);CHECK(me_get_readings(&s,5600).ethanol==55);
  CHECK(me_get(&s,5600).ethanol==30);
- me_context(&s,1,0,1,0,5700);v=me_get_readings(&s,5700);
+ me_context(&s,1,0,0,5700);v=me_get_readings(&s,5700);
  CHECK(!v.has_ethanol&&!v.has_level);
- me_context(&s,1,1,1,0,5800);CHECK(!me_get_readings(&s,5800).has_ethanol);
+ me_context(&s,1,1,0,5800);CHECK(!me_get_readings(&s,5800).has_ethanol);
  CHECK(me_get(&s,5800).phase==ME_LOCKED);
- me_context(&s,1,1,0,0,5900);CHECK(!s.locked&&!s.verifying);
- me_context(&s,1,1,1,0,6000);p=s.prefs;p.ethanol_manual=p.level_manual=1;
+ CHECK(me_reset(&s,5900));CHECK(!s.locked&&!s.verifying);
+ me_context(&s,1,1,0,6000);p=s.prefs;p.ethanol_manual=p.level_manual=1;
  CHECK(me_update_prefs(&s,&p));CHECK(me_manual(&s,1,30));CHECK(me_manual(&s,0,20));
  CHECK(me_confirm(&s,1,1,1,6000));CHECK(s.confirmed_ethanol==30);
- me_context(&s,1,0,1,0,6010);me_context(&s,1,1,1,0,6100);
+ me_context(&s,1,0,0,6010);me_context(&s,1,1,0,6100);
  CHECK(me_get(&s,6100).phase==ME_READY); /* Explicit manual values survive only focus loss. */
 }
 static void capacity_pairs(void){
@@ -242,7 +242,7 @@ static void ordering_and_skew(void){
  p.fill=0;p.level_manual=1;CHECK(me_update_prefs(&s,&p));
  CHECK(me_capacity_progress(&s,3000).status==ME_CAPACITY_MANUAL);
  CHECK(!me_capacity_accept(&s,3000));
- me_context(&s,1,1,0,0,3010);CHECK(me_capacity_progress(&s,3010).status==ME_CAPACITY_UNAVAILABLE);
+ me_context(&s,1,0,0,3010);CHECK(me_capacity_progress(&s,3010).status==ME_CAPACITY_UNAVAILABLE);
 }
 static void revoke_and_requalify(void){
  static const char fuel32[]="{\"fuel\":{\"tanklevel\":32,\"range\":140,\"reserve\":4}}";
@@ -308,11 +308,11 @@ static void nominal_conflict_and_scope(void){
  CHECK(me_update_prefs(&s,&p));CHECK(me_manual(&s,0,12));
  CHECK(!me_get(&s,17300).capacity_conflict && me_get(&s,17300).remaining==12);
  open_app(&s);p=s.prefs;p.ethanol_manual=1;CHECK(me_update_prefs(&s,&p));
- me_context_mode(&s,1,1,0,0,0,200);me_idrive_fuel_event(&s,250,250,1,fuel20);
- me_context(&s,1,1,1,0,300);CHECK(me_manual(&s,1,30));
+ me_context(&s,1,0,0,200);me_idrive_fuel_event(&s,250,250,1,fuel20);
+ me_context(&s,1,1,0,300);CHECK(me_manual(&s,1,30));
  CHECK(!me_get_readings(&s,300).has_level && !me_confirm(&s,1,1,1,300) && !me_lock(&s,300));
  me_idrive_fuel_event(&s,301,250,1,fuel20);
- CHECK(!me_get_readings(&s,301).has_level); /* Event produced before Park. */
+ CHECK(!me_get_readings(&s,301).has_level); /* Event produced before the view was active. */
  me_idrive_fuel_event(&s,302,302,2,fuel20);
  CHECK(me_get_readings(&s,302).has_level && me_confirm(&s,1,1,1,302) && me_lock(&s,302));
 }

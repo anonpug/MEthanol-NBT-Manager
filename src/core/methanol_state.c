@@ -10,8 +10,7 @@ int me_ethanol_percent(double value){
  int whole;if(!range(value,0,100))return -1;
  whole=(int)value;return whole+(value-whole>=.5);
 }
-static int can_observe(const me_state *s){return s->visible && s->focused && (s->parked || s->drive_view) && !s->blocked;}
-static int can_edit(const me_state *s){return can_observe(s) && s->parked;}
+static int is_active(const me_state *s){return s->visible && s->focused && !s->blocked;}
 void me_defaults(me_prefs *p){memset(p,0,sizeof *p);p->target=40;p->gas=10;p->flex=75;}
 int me_prefs_valid(const me_prefs *p){
  unsigned i;
@@ -40,11 +39,9 @@ void me_invalidate_live(me_state *s){
  if(!s->prefs.ethanol_manual)s->active_confirmed=0;
  if(!s->prefs.level_manual&&!s->confirmed_idrive)s->tank_confirmed=0;
 }
-void me_context(me_state *s,unsigned visible,unsigned focused,unsigned parked,unsigned blocked,uint64_t now){me_context_mode(s,visible,focused,parked,0,blocked,now);}
-void me_context_mode(me_state *s,unsigned visible,unsigned focused,unsigned parked,unsigned drive_view,unsigned blocked,uint64_t now){
- drive_view=!!drive_view && !parked;
+void me_context(me_state *s,unsigned visible,unsigned focused,unsigned blocked,uint64_t now){
  unsigned was=s->visible && s->focused && !s->blocked; unsigned next=visible && focused && !blocked;
- if(was!=next || s->parked!=!!parked || s->drive_view!=drive_view){
+ if(was!=next){
   me_invalidate_live(s);s->opened=now;s->idrive.valid=0;
   if(s->confirmed_idrive&&!s->prefs.level_manual)s->tank_confirmed=0;
  }
@@ -53,22 +50,14 @@ void me_context_mode(me_state *s,unsigned visible,unsigned focused,unsigned park
  if(!next){
   if(!s->prefs.ethanol_manual)s->active_confirmed=0;
   if(!s->prefs.level_manual)s->tank_confirmed=0;
- }
- /* Leaving Park ends the fueling session, including a locked plan. */
- if(s->parked && !parked){
-  s->verifying=s->locked=0;memset(&s->snapshot,0,sizeof s->snapshot);
-  s->active_confirmed=s->pump_confirmed=s->tank_confirmed=0;
-  s->manual_ethanol_set=s->manual_remaining_set=0;
- }
- if(!next || (s->parked&&!parked) || s->drive_view!=drive_view){
   s->idrive.valid=0;
   if(s->confirmed_idrive)s->tank_confirmed=0;
  }
- s->visible=!!visible;s->focused=!!focused;s->parked=!!parked;s->drive_view=drive_view;s->blocked=!!blocked;
+ s->visible=!!visible;s->focused=!!focused;s->blocked=!!blocked;
 }
 int me_update_prefs(me_state *s,const me_prefs *input){
  me_prefs canonical;const me_prefs *p=&canonical;
- if(!can_edit(s)||s->locked||!me_prefs_valid(input))return 0;
+ if(!is_active(s)||s->locked||!me_prefs_valid(input))return 0;
  /* Use the same precision now and on the next launch. */
  canonical=*input;
  canonical.capacity=milli(input->capacity)/1000.;canonical.target=milli(input->target)/1000.;
@@ -84,12 +73,12 @@ int me_update_prefs(me_state *s,const me_prefs *input){
  if(p->ethanol_manual!=s->prefs.ethanol_manual){clear_trend(s);s->active_confirmed=0;s->manual_ethanol_set=0;}
  if(p->level_manual!=s->prefs.level_manual){s->idrive.valid=0;s->conflicting_liters=0;s->tank_confirmed=0;s->manual_remaining_set=0;clear_capacity(s);}
  s->prefs=*p;return 1;}
-int me_manual(me_state *s,unsigned ethanol,double v){if(!can_edit(s)||s->locked)return 0;
+int me_manual(me_state *s,unsigned ethanol,double v){if(!is_active(s)||s->locked)return 0;
  if(ethanol){if(!s->prefs.ethanol_manual||!range(v,0,100))return 0;s->manual_ethanol=v;s->manual_ethanol_set=1;s->active_confirmed=0;}
  else {if(!s->prefs.level_manual||s->prefs.capacity==0||!range(v,0,s->prefs.capacity))return 0;s->manual_remaining=v;s->manual_remaining_set=1;s->tank_confirmed=0;}return 1;}
 int me_confirm(me_state *s,unsigned active,unsigned pump,unsigned tank,uint64_t now){
  me_view v;
- if(!can_edit(s)||s->locked)return 0;
+ if(!is_active(s)||s->locked)return 0;
  me_expire_live(s,now);v=me_get_readings(s,now);
  /* A new confirmation must refer to a present reading, never a blank or stale screen. */
  if((active&&!v.has_ethanol)||(tank&&!v.has_level))return 0;
@@ -166,9 +155,9 @@ static void collect_liters(me_state *s,uint64_t now,uint64_t at,uint64_t sequenc
 static void fuel_event(me_state *s,uint64_t now,uint64_t at,uint64_t sequence,
                        const char *payload,int direct){
  double liters=-1;int status,stamped,collect;
- if(!can_observe(s)||s->prefs.level_manual){clear_capacity(s);return;}
+ if(!is_active(s)||s->prefs.level_manual){clear_capacity(s);return;}
  stamped=sequence && at && at>=s->opened && at<=now;
- collect=stamped && s->parked && !s->locked && now-at<CAP_SAMPLE_MS;
+ collect=stamped && !s->locked && now-at<CAP_SAMPLE_MS;
  /* Both consumers share the bounded parse, not their producer watermarks,
     age budgets or lower-volume thresholds. Out-of-scope data isn't parsed. */
  if(collect || (direct && stamped && now-at<15000))(void)me_parse_fuel_liters(payload,&liters);
@@ -251,7 +240,7 @@ static void pair_capacity(me_state *s,uint64_t now){
 }
 static void observe_capacity_level(me_state *s,uint64_t now){
  const unsigned n=s->capacity_count;
- if(!can_edit(s)||s->locked||s->prefs.level_manual){clear_capacity(s);return;}
+ if(!is_active(s)||s->locked||s->prefs.level_manual){clear_capacity(s);return;}
  if(!s->level.valid||!s->level.at||!range(s->level.value,25,85)){
   /* A malformed/invalid producer reading does not become good by replay. */
   if(s->level.at<=s->last_frame && s->level.at>s->capacity_level_at)
@@ -285,7 +274,7 @@ static void collect_liters(me_state *s,uint64_t now,uint64_t at,uint64_t sequenc
 }
 me_capacity_report me_capacity_progress(const me_state *s,uint64_t now){
  me_capacity_report r={ME_CAPACITY_UNAVAILABLE,0,0};unsigned n,i;double sum=0,estimate;
- if(!can_edit(s)||s->locked)return r;
+ if(!is_active(s)||s->locked)return r;
  if(s->prefs.level_manual){r.status=ME_CAPACITY_MANUAL;return r;}
  r.status=ME_CAPACITY_WAITING;n=s->capacity_count;
  if(!n || n>ME_CAPACITY_REQUIRED_PAIRS || !capacity_level_ok(s,now) ||
@@ -368,7 +357,7 @@ static void add_stability(me_state *s,me_sample x){
  s->stability_count=n<ME_STABILITY_BUCKETS?n+1:n;
 }
 void me_samples(me_state *s,uint64_t now,uint64_t at,me_sample e,me_sample l){
- if(!can_observe(s)||at<s->opened||at>now||now-at>=2500||(s->last_frame && at<=s->last_frame))return;
+ if(!is_active(s)||at<s->opened||at>now||now-at>=2500||(s->last_frame && at<=s->last_frame))return;
  me_expire_live(s,now);
  s->last_frame=at;s->ethanol=e;s->level=l;
  s->ethanol.valid=accept_sample(&s->ethanol_stamp,&e,s->opened,at,now,6500);
@@ -400,15 +389,15 @@ double me_trend_value(const me_state *s,unsigned i){
 }
 me_view me_get_readings(const me_state *s,uint64_t now){
  me_view v;int frame_ok,direct;memset(&v,0,sizeof v);v.phase=ME_WAITING;
- if(!can_observe(s)){v.phase=ME_NOT_PARKED;return v;}
+ if(!is_active(s))return v;
  frame_ok=recent(s->last_frame,now,2500);direct=idrive_present(s,now);
- v.has_ethanol=s->prefs.ethanol_manual?(s->parked && s->manual_ethanol_set):
+ v.has_ethanol=s->prefs.ethanol_manual?s->manual_ethanol_set:
                  frame_ok && fresh(&s->ethanol,now,s->opened,6500);
  v.from_idrive=direct && s->idrive.value<=s->prefs.capacity;
  v.capacity_conflict=!s->prefs.level_manual && s->prefs.capacity>0 &&
                    (s->conflicting_liters>s->prefs.capacity || (direct && !v.from_idrive));
  v.has_level=!v.capacity_conflict && (v.from_idrive || (s->prefs.capacity>0 &&
-   (s->prefs.level_manual?(s->parked && s->manual_remaining_set):
+   (s->prefs.level_manual?s->manual_remaining_set:
     frame_ok && fresh(&s->level,now,s->opened,3500))));
  if(v.has_ethanol)v.ethanol=s->prefs.ethanol_manual?s->manual_ethanol:s->ethanol.value;
  if(v.has_level)v.remaining=v.from_idrive?s->idrive.value:s->prefs.level_manual?s->manual_remaining:s->level.value*s->prefs.capacity/100.;
@@ -416,7 +405,7 @@ me_view me_get_readings(const me_state *s,uint64_t now){
 }
 me_view me_get(const me_state *s,uint64_t now){
  me_view v=me_get_readings(s,now);me_status st;me_input planned;
- if(!can_edit(s)){v.phase=ME_NOT_PARKED;return v;}
+ if(!is_active(s))return v;
  if(v.capacity_conflict){v.phase=ME_TANK_CAPACITY_CONFLICT;return v;}
  if(s->locked){v=s->snapshot;v.phase=ME_LOCKED;return v;}
  if(s->prefs.capacity==0){v.phase=ME_SET_CAPACITY;return v;}
@@ -443,7 +432,7 @@ int me_lock(me_state *s,uint64_t now){
  memmove(s->prefs.history+1,s->prefs.history,n*sizeof r);s->prefs.history[0]=r;s->prefs.history_count=n+1;
  s->snapshot=v;s->locked=1;return 1;
 }
-int me_reset(me_state *s,uint64_t now){if(!can_edit(s))return 0;s->locked=0;s->verifying=0;memset(&s->snapshot,0,sizeof s->snapshot);s->active_confirmed=s->pump_confirmed=s->tank_confirmed=0;s->manual_ethanol_set=s->manual_remaining_set=0;me_invalidate_live(s);s->idrive.valid=0;s->opened=now;return 1;}
+int me_reset(me_state *s,uint64_t now){if(!is_active(s))return 0;s->locked=0;s->verifying=0;memset(&s->snapshot,0,sizeof s->snapshot);s->active_confirmed=s->pump_confirmed=s->tank_confirmed=0;s->manual_ethanol_set=s->manual_remaining_set=0;me_invalidate_live(s);s->idrive.valid=0;s->opened=now;return 1;}
 int me_smart_target(me_state *s,uint64_t now){
  me_view v=me_get(s,now);me_prefs p=s->prefs;double lo,hi;
  if(v.phase!=ME_IMPOSSIBLE)return 0;
@@ -451,7 +440,7 @@ int me_smart_target(me_state *s,uint64_t now){
  p.target=p.target<lo?lo:p.target>hi?hi:p.target;return me_update_prefs(s,&p);
 }
 int me_profile(me_state *s,unsigned slot,unsigned save){
- me_prefs p=s->prefs;unsigned g,f;if(slot>=ME_PROFILE_COUNT||!can_edit(s)||s->locked)return 0;
+ me_prefs p=s->prefs;unsigned g,f;if(slot>=ME_PROFILE_COUNT||!is_active(s)||s->locked)return 0;
  if(save){g=(unsigned)(p.gas+.5);f=(unsigned)(p.flex+.5);if(g>=f||f>100)return 0;p.profile_gas[slot]=g;p.profile_flex[slot]=f;p.profile_mask|=1u<<slot;}
  else{if(!(p.profile_mask&(1u<<slot)))return 0;p.gas=p.profile_gas[slot];p.flex=p.profile_flex[slot];}
  if(!me_update_prefs(s,&p))return 0;
@@ -459,7 +448,7 @@ int me_profile(me_state *s,unsigned slot,unsigned save){
  return 1;
 }
 int me_saved_target(me_state *s,unsigned slot,unsigned save){
- me_prefs p=s->prefs;if(slot>=ME_TARGET_COUNT||!can_edit(s)||s->locked)return 0;
+ me_prefs p=s->prefs;if(slot>=ME_TARGET_COUNT||!is_active(s)||s->locked)return 0;
  if(save){p.saved_target[slot]=(unsigned)(p.target+.5);p.saved_mask|=1u<<slot;}
  else{if(!(p.saved_mask&(1u<<slot)))return 0;p.target=p.saved_target[slot];}
  return me_update_prefs(s,&p);
@@ -468,7 +457,7 @@ int me_stable(const me_state *s,uint64_t now){
  unsigned n=s->stability_count,i=s->stability_newest;double lo,hi;uint64_t last;
  /* A continuous 10s span with every gap <6.5s necessarily has at least
     three distinct samples across at least three one-second buckets. */
- if(!can_observe(s)||n<3||s->prefs.ethanol_manual||!fresh(&s->ethanol,now,s->opened,6500)||
+ if(!is_active(s)||n<3||s->prefs.ethanol_manual||!fresh(&s->ethanol,now,s->opened,6500)||
     !s->last_frame||now<s->last_frame||now-s->last_frame>=2500)return 0;
  last=s->stability_last_at;if(last!=s->ethanol.at)return 0;
  lo=hi=s->ethanol.value;
@@ -487,19 +476,19 @@ int me_stable(const me_state *s,uint64_t now){
  return 0;
 }
 int me_begin_verify(me_state *s,uint64_t now){
- if(!can_edit(s)||!s->prefs.history_count||s->prefs.history[0].status>ME_FILL_MATCHED)return 0;
+ if(!is_active(s)||!s->prefs.history_count||s->prefs.history[0].status>ME_FILL_MATCHED)return 0;
  if(!me_reset(s,now))return 0;
  s->prefs.history[0].status=ME_FILL_MATCHED;s->verifying=1;s->verify_started=now;return 1;
 }
 int me_verify_fill(me_state *s,uint64_t now){
  me_view v;me_fill_record *r=&s->prefs.history[0];
- if(!can_edit(s)||!s->verifying||!s->prefs.history_count||r->status!=ME_FILL_MATCHED||!s->active_confirmed)return 0;
+ if(!is_active(s)||!s->verifying||!s->prefs.history_count||r->status!=ME_FILL_MATCHED||!s->active_confirmed)return 0;
  v=me_get_readings(s,now);if(!v.has_ethanol)return 0;
  if(!s->prefs.ethanol_manual && !me_stable(s,now))return 0;
  r->measured_mp=milli(v.ethanol);r->status=ME_FILL_VERIFIED;s->verifying=0;return 1;
 }
 int me_discard_fill(me_state *s,uint64_t now){
- if(!can_edit(s)||!s->prefs.history_count||s->prefs.history[0].status>ME_FILL_MATCHED)return 0;
+ if(!is_active(s)||!s->prefs.history_count||s->prefs.history[0].status>ME_FILL_MATCHED)return 0;
  if(!me_reset(s,now))return 0;
  s->prefs.history[0].status=ME_FILL_UNVERIFIED;return 1;
 }

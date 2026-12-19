@@ -53,8 +53,8 @@ class DeclarationTest(unittest.TestCase):
             ("status,live-settings,car-data", "status,live-settings,car-data,runner"),
             ("status,live-settings,car-data", "status,live-settings"),
             ("status,live-settings,car-data", "status"),
-            ("\nsensors.fuel\n", "\nsensors.fuel,driving.gear\n"),
-            ("\nsensors.fuel\n", "\ndriving.gear\n"),
+            ("\nsensors.fuel\n", "\nsensors.fuel,sensors.other\n"),
+            ("\nsensors.fuel\n", "\nsensors.other\n"),
             ("--bridge-cds\nsensors.fuel\n", ""),
             ("\n1.7\n", "\n1.6\n"),
             ("\n1.7\n", "\n1.10\n"),  # upstream touch template is a different bridge
