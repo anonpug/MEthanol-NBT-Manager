@@ -45,7 +45,7 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 
 ## What it does
 
-The dashboard keeps the original three-panel layout. Its button row has the E30, E40, E50 and E60 targets, a fueling button and **Custom**. At the pump, press **Start fill** to hold the plan, then **Fill done** when the tank is full: it updates the tank and releases the hold, with no need to open the settings. While the plan is held, the target buttons wait until you press **Fill done**, and the footer says what each press did. **US gallons** are the default; choose **Liters** on the **Tank** page. **BMW Orange** (`#FF5500`) is the default accent; pick another under **Display** or with NBT Manager's **Accent color** setting. A color picked in the app stays until you pick another or change Manager's setting.
+The dashboard keeps the original three-panel layout. Its button row has the E30, E40, E50 and E60 targets, a fueling button and **Custom**. At the pump, press **Start fill** to hold the plan, then **Fill done** when the tank is full: it updates the tank and releases the hold, with no need to open the settings. While the plan is held, the target buttons wait until you press **Fill done**, and the footer says what each press did. When there is nothing to add, the **ADD FUEL** panel says why instead of showing dashes, for example *Tank is full*, *Target out of reach* or *Waiting for ethanol*, and where to fix it. **US gallons** are the default; choose **Liters** on the **Tank** page. **BMW Orange** (`#FF5500`) is the default accent; pick another under **Display** or with NBT Manager's **Accent color** setting. A color picked in the app stays until you pick another or change Manager's setting.
 
 On the car, **OPTION** opens four pages:
 
@@ -69,6 +69,8 @@ Values are used as soon as they are saved; there are no separate confirmation st
 <img src="docs/assets/vehicle/dashboard-engine.png" alt="MEthanol dashboard with E10 from the engine, fuel level from the car, and the amounts of flex fuel and gasoline to add for E40" width="960">
 
 <img src="docs/assets/vehicle/dashboard-fueling.png" alt="MEthanol dashboard while fueling: the plan is held and the fueling button reads Fill done" width="960">
+
+<img src="docs/assets/vehicle/dashboard-out-of-reach.png" alt="MEthanol dashboard with E90 selected: the ADD FUEL panel says Target out of reach and points to the closest blend on the Plan page" width="960">
 
 <details>
 <summary>The car's four Fuel Settings pages</summary>

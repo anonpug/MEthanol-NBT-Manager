@@ -568,6 +568,58 @@ void dashboard_save_warning() {
   assert(same(d.dashboard().footer, "Ethanol from engine, fuel level from car"));
 }
 
+// When there is nothing to add, the ADD FUEL panel says why instead of
+// showing dashes; a ready plan shows the amounts.
+void dashboard_no_plan_reason() {
+  const auto reason = [](const methanol::Dashboard& x, const char* what, const char* detail) {
+    return same(x.reason, what) && same(x.reason_detail, detail);
+  };
+  {
+    FakeEngine e; Dial d(&e);
+    d.feed.set(1, 20); e.set(10); now += 1000;
+    methanol::Dashboard x = d.dashboard();
+    assert(!x.reason && !x.reason_detail && !same(x.flex, "--"));
+    me_prefs p = d.ui.model().prefs(); p.target = 90; assert(d.ui.model().update_prefs(p));
+    x = d.dashboard();
+    assert(reason(x, "Target out of reach", "Closest blend: Plan page"));
+    d.capture_dashboard("dashboard-out-of-reach");
+  }
+  {
+    FakeEngine e; Dial d(&e);
+    d.feed.set(1, 60); e.set(10); now += 1000;
+    assert(reason(d.dashboard(), "Tank is full", "Nothing to add"));
+    d.capture_dashboard("reason-full");
+  }
+  {
+    FakeEngine e; Dial d(&e);
+    d.feed.set(1, 50); e.set(10); now += 1000;
+    d.open(FuelMenu::Plan); d.press("Fill");
+    assert(reason(d.dashboard(), "No room for this fill", "Lower Fill amount"));
+    d.capture_dashboard("reason-no-room");
+  }
+  {
+    FakeEngine e; Dial d(&e);
+    d.feed.set(1, 20); e.fail(methanol::engine::Status::NoAnswer); now += 1000;
+    assert(reason(d.dashboard(), "Waiting for ethanol", "Turn the ignition on"));
+    d.capture_dashboard("dashboard-waiting");
+    d.open(FuelMenu::Tank); d.press("Ethanol source");
+    assert(reason(d.dashboard(), "Enter ethanol", "On the Tank page"));
+    d.capture_dashboard("reason-ethanol-manual");
+  }
+  {
+    FakeEngine e; Dial d(&e);
+    e.set(10); now += 1000;
+    assert(reason(d.dashboard(), "Waiting for fuel", "Level from the car"));
+    d.capture_dashboard("reason-level");
+    d.open(FuelMenu::Tank); d.press("Fuel level");
+    assert(d.ui.model().prefs().level_manual);
+    assert(reason(d.dashboard(), "Enter fuel in tank", "On the Tank page"));
+    d.capture_dashboard("reason-level-manual");
+    d.press("Fuel in tank"); d.key(kNavSelect);  // half a tank, as offered
+    assert(!d.dashboard().reason);
+  }
+}
+
 // 2 and 7: a file that can't be read now is never overwritten, and a change
 // that isn't saved says so where it was made.
 void unreadable_settings_are_kept() {
@@ -794,6 +846,7 @@ int main(int argc, char** argv) {
   hold_plan_while_fueling();
   dashboard_fueling_button();
   dashboard_save_warning();
+  dashboard_no_plan_reason();
   unreadable_settings_are_kept();
   volumes_keep_their_value();
   closest_and_footer();
