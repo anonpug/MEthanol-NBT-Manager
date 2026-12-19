@@ -197,7 +197,9 @@ Passed off the car: `make test`; `make test-ui` under Cygwin GCC, including the 
 
 Needs an on-car check, with the car stopped:
 
-1. It installs as an update over 0.3.0-beta.4 and keeps the saved settings.
+1. It installs as an update over 0.3.0-beta.4 and keeps the saved settings. **Confirmed on the car on 2026-12-19** (owner's report).
 2. With the ignition off (engine not answering), the ADD FUEL panel reads *Waiting for ethanol / Turn the ignition on*.
 3. A target out of reach (for example E90 from E10) reads *Target out of reach / Closest blend: Plan page*; a full tank reads *Tank is full*.
 4. Everything still open from 0.3.0-beta.4 above.
+
+The owner also reported that the app otherwise seemed to work; items 2 to 4, including *Start fill* and *Fill done* at the pump, have not been checked one by one yet.

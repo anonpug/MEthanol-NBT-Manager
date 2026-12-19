@@ -9,7 +9,7 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 [Current build](#current-build) · [Status](#status) · [What it does](#what-it-does) · [Preview](#preview) · [Compatibility](#compatibility) · [Engine check](#engine-check) · [Build and test](#build-and-test) · [Credits](#credits)
 
 > [!IMPORTANT]
-> **Beta, not road-certified.** Every setting can be changed at any time, so use it while stopped. Ethanol in tank can come from the engine (MHD's flex fuel reading) and the fuel level from the car (iDrive `sensors.fuel`); pump blends are entered by hand. The current build still needs an on-car check.
+> **Beta, not road-certified.** Every setting can be changed at any time, so use it while stopped. Ethanol in tank can come from the engine (MHD's flex fuel reading) and the fuel level from the car (iDrive `sensors.fuel`); pump blends are entered by hand. The current build installs on the car and keeps its settings; the rest of its [on-car checklist](docs/ON-CAR-VALIDATION.md) is still open.
 
 ## Current build
 
