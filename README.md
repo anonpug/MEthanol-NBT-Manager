@@ -173,7 +173,17 @@ See [package and permissions](docs/PACKAGE.md) for what the package asks NBT Man
 
 ## Build and test
 
-Run `make test` with Make, GCC, G++ and Python 3 to test the planner without an SDK or a vehicle. The [developer guide](docs/DEVELOPMENT.md) covers the pinned SDK, ARM build, and off-car checks; the [review fixes](docs/REVIEW-FIXES.md) record an earlier code review.
+| Command | What it does |
+| --- | --- |
+| `make test` | Blend math, planner state, settings record and package declaration tests. Needs only Make, GCC, G++ and Python 3: no SDK or car. |
+| `tests/run_preference_store.sh` | The settings file store, with simulated write, sync and rename failures. |
+| `make test-ui NBT_SDK_DIR=…` | Offscreen tests of the dashboard, the desktop preview and the car's Fuel Settings pages, including the engine ethanol reading. |
+| `make check-native NBT_SDK_DIR=…` | Builds the car program, `build/methanol`, and checks its format and the package declaration. |
+| `make module NBT_SDK_DIR=…` | The older SDK module, used up to 0.2.0-beta.4. Kept as a fallback until 0.3.0 is confirmed on the car; don't package it with `release/package.args`. |
+| `make host NBT_SDK_DIR=…` | The desktop preview, on Linux with X11, EGL and GLES. |
+| `make clean` | Removes the build folder. |
+
+`NBT_SDK_DIR` is the pinned SDK (`0ea6d572`) with toolchain 1.3.0. The [developer guide](docs/DEVELOPMENT.md) has the details; the [review fixes](docs/REVIEW-FIXES.md) record an earlier code review.
 
 To make an installable package, build the native program with the pinned SDK (`0ea6d572`, toolchain 1.3.0), check it, then sign it with NBT Manager 0.45.0 or later's `tools/package.py` and your own developer key. The icon needs zstd compression, the default, so install the `zstd` program. Use a sequence higher than the build already on the car:
 
