@@ -25,9 +25,6 @@ class PlannerUi {
   PlannerUi(const PlannerUi&) = delete;
   PlannerUi& operator=(const PlannerUi&) = delete;
 
-  struct FrameTicket { uint64_t epoch, page; };
-  FrameTicket frame_ticket() const { return {epoch_, frame_}; }
-
   void open(Screen screen = Menu) {
     if (!synchronize()) return;
     if (screen != Menu) screen_ = screen;
@@ -71,7 +68,6 @@ class PlannerUi {
       page.backdrop = nbt::ui::kBackdropDim;
       return;
     }
-    ++frame_;
     rows_.clear(); rows_used_ = 0;
     const me_prefs& p = model_.prefs();
     page.title = "";
@@ -370,7 +366,6 @@ class PlannerUi {
       d.accent = model_.accent_rgb();
       return;
     }
-    ++frame_;
     const me_view v = model_.view(now_);
     // Only a locked result carries a snapshot instead of the current readings.
     const me_view current = v.phase == ME_LOCKED ? me_get_readings(&model_.state, now_) : v;
@@ -421,7 +416,7 @@ class PlannerUi {
   Workspace& model_;
   Screen screen_;
   uint64_t now_;
-  uint64_t epoch_ = 0, frame_ = 0;
+  uint64_t epoch_ = 0;
   bool draft_needs_entry_ = false, draft_touched_ = false, shown_pumps_ = false;
   double shown_gas_ = 0, shown_flex_ = 0;
   unsigned adjust_;

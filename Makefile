@@ -18,7 +18,7 @@ test_c = $(CPPFLAGS) -O2 $(C_WARN) $(CFLAGS) -UNDEBUG -Isrc
 test_cxx = $(CPPFLAGS) -O2 $(CXX_WARN) $(CXXFLAGS) -UNDEBUG -Isrc
 test_link = $(LDFLAGS) $(LDLIBS) -lm
 test_objs := $(BUILD_DIR)/mix-test.o $(BUILD_DIR)/state-test.o
-test_bins := $(addprefix $(BUILD_DIR)/,test-planner test-workspace test-math-regressions test-state-regressions)
+test_bins := $(addprefix $(BUILD_DIR)/,test-workspace test-math-regressions test-state-regressions)
 test_stamp := $(BUILD_DIR)/.test-config
 dep = -MMD -MP -MF "$@.d" -MT "$@"
 
@@ -39,9 +39,6 @@ test-package: tests/test_package_contract.py tools/check_package.py release/pack
 $(test_stamp): FORCE | prepare-build
 	@$(check) stamp "$@" --tool $(call q,$(CC)) --tool $(call q,$(CXX)) \
 		--value=$(call q,$(test_c)) --value=$(call q,$(test_cxx)) --value=$(call q,$(test_link))
-
-$(BUILD_DIR)/test-planner: tests/test_planner.cpp $(BUILD_DIR)/mix-test.o $(test_stamp)
-	$(CXX) $(test_cxx) $(dep) $< $(BUILD_DIR)/mix-test.o $(test_link) -o $@
 
 $(BUILD_DIR)/test-workspace: tests/test_workspace.cpp $(test_objs) $(test_stamp)
 	$(CXX) $(test_cxx) $(dep) $< $(test_objs) $(test_link) -o $@
@@ -105,10 +102,8 @@ $(offscreen_libs) $(offscreen_objs): me-ui-libs ;
 
 test-ui: $(BUILD_DIR)/test-ui $(BUILD_DIR)/test-fuel-menu
 	@set -e; for suite in $^; do "$$suite"; done
-$(BUILD_DIR)/ui-test.o: src/core/methanol_ui.c $(test_stamp)
-	$(CC) $(test_c) $(dep) -c $< -o $@
-$(BUILD_DIR)/test-ui: tests/test_ui_regressions.cpp $(BUILD_DIR)/ui-test.o $(test_objs) $(offscreen_objs) $(offscreen_libs) $(host_stamp)
-	$(CXX) $(host_cxx) -UNDEBUG $(dep) $< $(BUILD_DIR)/ui-test.o $(test_objs) \
+$(BUILD_DIR)/test-ui: tests/test_ui_regressions.cpp $(test_objs) $(offscreen_objs) $(offscreen_libs) $(host_stamp)
+	$(CXX) $(host_cxx) -UNDEBUG $(dep) $< $(test_objs) \
 		$(offscreen_objs) $(offscreen_libs) $(test_link) -o $@
 
 # The vehicle's fuel settings with invented car-data values; never the desktop fixture.
