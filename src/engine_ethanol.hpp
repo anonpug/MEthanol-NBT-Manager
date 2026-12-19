@@ -2,9 +2,8 @@
 // The tune's active ethanol from the engine computer (DME, address 0x12):
 // MHD+'s monitor block, `2C 88 01`, as NBT Manager 0.45.0 and later allow it
 // with the diagnostics class `12:mhd-monitor` (bridge 1.24). Pure logic; the
-// vehicle's reader is in app_ui.hpp. Byte layout as iDriveDeck reads it (MIT,
-// source/native/src/workers/boost_deck_worker.c), confirmed on a Gen1 B58 with
-// MHD flex fuel: E10 in byte 17, matching MHD's own reading.
+// vehicle's reader is in app_ui.hpp. Byte layout (see CREDITS.md) confirmed on
+// a Gen1 B58 with MHD flex fuel: E10 in byte 17, matching MHD's own reading.
 #ifndef METHANOL_ENGINE_ETHANOL_HPP
 #define METHANOL_ENGINE_ETHANOL_HPP
 #include <stddef.h>

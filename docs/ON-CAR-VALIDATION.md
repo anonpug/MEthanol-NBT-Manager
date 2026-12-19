@@ -100,6 +100,14 @@ Passed off the car: `make test`, `make test-ui` under Cygwin GCC, `tests/run_pre
 
 Needs an on-car check, with the car stopped: it installs as an update over beta.3 and launches, settings saved by beta.3 are still there, and every setting can be edited. The beta.3 checks above still apply.
 
+### Confirmed on the car (2026-12-19, from the app log)
+
+- The 0.2.0-beta.4 update's install check passed (03:51), and it launched with car data granted (`car data available`).
+- Settings are kept between launches: the first launch after the update logged `settings: none restored (status 2)` (no file yet), the next launch `settings: restored`.
+- BACK closes it with status 0; when iDrive takes the screen it pauses (`paused while iDrive is shown`).
+
+Not yet confirmed: the fuel level from the car against the gauge, settings after a head-unit restart, and a Manager accent change while the app is closed.
+
 ## Engine ethanol, native program and icon: 0.3.0-beta.1 (sequence 7)
 
 Built from branch `feature/engine-ethanol` as a native QNX program (`make check-native`) with the pinned SDK (`0ea6d572`) and toolchain 1.3.0; packaged with NBT Manager 0.46.0's `tools/package.py` (`--compress zstd`, `--icon release/icon.png --name MEthanol`) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`). On Windows, `zstd` came from Python 3.14's standard library with the packager's exact settings, and the packager ran through a wrapper that only lets its `--name` temporary file be reopened; the package itself is unchanged by either.
