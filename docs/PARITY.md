@@ -1,6 +1,6 @@
 # MEthanol parity and release checks
 
-This is a standalone port of the original MEthanol design to NBT Manager. The reference is the [original ID6 design generator](https://github.com/anonpug/Custom-ID6-Apps/blob/f4be9163c3256dd62eccd03271a6e696d3642e3e/source/native/tools/make_methanol.py) and its [interactive design](https://github.com/anonpug/Custom-ID6-Apps/blob/f4be9163c3256dd62eccd03271a6e696d3642e3e/docs/MEthanol/MEthanol-tester.html).
+This is a standalone port of the original MEthanol design to NBT Manager; see [credits](../CREDITS.md) for where it comes from.
 
 ## Layout and defaults
 
@@ -36,4 +36,4 @@ This is a standalone port of the original MEthanol design to NBT Manager. The re
 
 ## Known gaps from the original app
 
-The standalone ARM build is a locked layout check, not the desktop feature set on the car. Preferences and history persist only for the desktop session; the portable preference codec is tested but is not connected to head-unit storage. Local palette presets are not synchronized with MTools. The recorded screenshots are SDK-rendered previews, not evidence of physical iDrive input, touchscreen behavior, or live vehicle operation.
+The desktop harness keeps the older nine-page menu with synthetic data. The car build has the four-page Fuel Settings menu, keeps its settings in NBT Manager's data folder, and reads the fuel level from the car and the ethanol from the engine. The recorded screenshots are SDK-rendered previews, not evidence of physical iDrive input, touchscreen behavior, or live vehicle operation.

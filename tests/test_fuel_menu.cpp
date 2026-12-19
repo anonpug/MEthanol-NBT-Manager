@@ -41,6 +41,17 @@ struct FakeFeed : methanol::FuelFeed {
 
 const char* out_dir = NULL;
 
+// The engine's MHD ethanol reading, set by hand; counts how often it is asked.
+struct FakeEngine : methanol::EthanolFeed {
+  methanol::engine::Reading r;
+  int asks = 0;
+  methanol::engine::Reading latest() override { ++asks; return r; }
+  void set(unsigned percent) {
+    r.status = methanol::engine::Status::Ok; r.percent = percent; r.at = now; ++r.sequence;
+  }
+  void fail(methanol::engine::Status status) { r.status = status; r.at = now; ++r.sequence; }
+};
+
 struct MemoryStore : methanol::SettingsStore {
   std::vector<unsigned char> bytes;
   int saves = 0;
@@ -64,7 +75,8 @@ struct Dial {
   PageRenderer renderer;
   std::vector<unsigned char> pixels;
   Frame frame;
-  Dial() : ui(clock_ms, &feed), pixels(1280 * 480 * 4), frame{pixels.data(), 1280, 480, 1280 * 4} {}
+  explicit Dial(methanol::EthanolFeed* engine = NULL)
+      : ui(clock_ms, &feed, engine), pixels(1280 * 480 * 4), frame{pixels.data(), 1280, 480, 1280 * 4} {}
   void draw() {
     page = Page(); ui.render(page);
     renderer.invalidate(); assert(renderer.render(page, frame));
@@ -385,6 +397,157 @@ void settings_are_kept() {
   }
 }
 
+// FNV-1a, as Workspace's record checksum.
+uint32_t record_sum(const unsigned char* data, size_t size) {
+  uint32_t hash = 2166136261u;
+  for (size_t i = 0; i < size; ++i) { hash ^= data[i]; hash *= 16777619u; }
+  return hash;
+}
+
+void engine_answers() {
+  using namespace methanol::engine;
+  unsigned char a[38] = {0x6C, 0x88};
+  a[17] = 10;
+  unsigned pct = 0;
+  assert(parse(a, 38, &pct) == Status::Ok && pct == 10);
+  a[17] = 100; assert(parse(a, 38, &pct) == Status::Ok && pct == 100);
+  a[17] = 101; assert(parse(a, 38, &pct) == Status::Unreadable);
+  a[17] = 10;
+  assert(parse(a, 37, &pct) == Status::Unreadable && parse(a, 39, &pct) == Status::Unreadable);
+  a[1] = 0x89; assert(parse(a, 38, &pct) == Status::Unreadable);
+  const unsigned char refused[] = {0x7F, 0x2C, 0x31};
+  assert(parse(refused, 3, &pct) == Status::NoMhd);
+  assert(kRequest[0] == 0x2C && kRequest[1] == 0x88 && kRequest[2] == 0x01 && kEngine == 0x12);
+}
+
+void engine_ethanol() {
+  FakeEngine engine;
+  Dial d(&engine);
+  d.feed.set(1, 30);
+  d.open(FuelMenu::Tank);
+  // Auto by default, waiting for the first answer.
+  assert(same(d.value("Ethanol source"), "Auto (from engine)"));
+  assert(same(d.value("Ethanol in tank"), "Waiting for engine"));
+  assert(d.ui.ethanol() == FuelMenu::Ethanol::Waiting);
+  d.capture("tank-engine-waiting");
+  engine.set(10); now += 1000;
+  d.open(FuelMenu::Tank);
+  assert(d.ui.ethanol() == FuelMenu::Ethanol::Ready && same(d.value("Ethanol in tank"), "E10"));
+  d.capture("tank-engine");
+  methanol::Dashboard dash = d.dashboard();
+  assert(same(dash.ethanol, "E10") && same(dash.footer, "Ethanol from engine, fuel level from car"));
+  d.capture_dashboard("dashboard-engine");
+  // Pressing the read-only value says how to type one.
+  d.press("Ethanol in tank");
+  assert(same(d.value("Ethanol in tank"), "E10"));
+  // A new value redraws; the same value, refreshed, does not.
+  const uint64_t key = d.ui.live_key();
+  for (int i = 0; i < 5; ++i) { now += 1000; engine.set(10); assert(d.ui.live_key() == key); }
+  now += 1000; engine.set(30);
+  assert(d.ui.live_key() != key);
+  d.open(FuelMenu::Tank);
+  assert(same(d.value("Ethanol in tank"), "E30"));
+  // No new answer for 6.5 s: the value is dropped, not kept forever.
+  for (int i = 0; i < 6; ++i) { now += 1000; d.ui.live_key(); }
+  assert(d.ui.ethanol() == FuelMenu::Ethanol::Ready);
+  now += 1000; d.ui.live_key();
+  assert(d.ui.ethanol() == FuelMenu::Ethanol::Waiting);
+  // Why there is no value.
+  const struct { methanol::engine::Status st; FuelMenu::Ethanol e; const char* shown; } why[] = {
+    {methanol::engine::Status::NoMhd, FuelMenu::Ethanol::NoMhd, "No MHD reading"},
+    {methanol::engine::Status::NotAllowed, FuelMenu::Ethanol::NotAllowed, "Needs newer NBT Manager"},
+    {methanol::engine::Status::NoChannel, FuelMenu::Ethanol::NoAccess, "No engine data"},
+    {methanol::engine::Status::NoAnswer, FuelMenu::Ethanol::NoAnswer, "No answer"},
+    {methanol::engine::Status::Unreadable, FuelMenu::Ethanol::Unreadable, "Unreadable"},
+  };
+  for (const auto& w : why) {
+    now += 1000; engine.fail(w.st);
+    d.open(FuelMenu::Tank);
+    assert(d.ui.ethanol() == w.e && same(d.value("Ethanol in tank"), w.shown));
+    if (w.e == FuelMenu::Ethanol::NoMhd) d.capture("tank-engine-no-mhd");
+  }
+  // Manual: typed, kept while Auto is used, and back when Manual is picked again.
+  now += 1000; engine.set(12);
+  d.press("Ethanol source");
+  assert(same(d.value("Ethanol source"), "Manual") && same(d.value("Ethanol in tank"), "Not entered"));
+  d.press("Ethanol in tank"); d.turn(10); d.key(kNavSelect);
+  assert(same(d.value("Ethanol in tank"), "E20"));
+  const int asked = engine.asks;
+  for (int i = 0; i < 5; ++i) { now += 1000; d.ui.live_key(); }
+  assert(engine.asks == asked);  // the engine is not read for Manual
+  d.press("Ethanol source");
+  now += 1000; engine.set(12); d.draw();
+  assert(same(d.value("Ethanol source"), "Auto (from engine)") && same(d.value("Ethanol in tank"), "E12"));
+  d.press("Ethanol source");
+  assert(same(d.value("Ethanol in tank"), "E20"));
+}
+
+void engine_ethanol_settings() {
+  MemoryStore store;
+  {
+    FakeEngine engine; Dial d(&engine); d.feed.set(1, 30);
+    d.ui.use_store(&store);
+    d.open(FuelMenu::Tank);
+    d.press("Ethanol source");
+    d.press("Ethanol in tank"); d.turn(5); d.key(kNavSelect);
+    assert(same(d.value("Ethanol in tank"), "E15") && !memcmp(store.bytes.data(), "MEW3", 4));
+  }
+  {
+    // MEW3: Manual was picked, and is kept.
+    FakeEngine engine; Dial d(&engine); d.feed.set(1, 30);
+    d.ui.use_store(&store);
+    d.open(FuelMenu::Tank);
+    assert(same(d.value("Ethanol source"), "Manual") && same(d.value("Ethanol in tank"), "E15"));
+    // Auto, then a new launch: Auto, with E15 kept for Manual.
+    d.press("Ethanol source");
+    assert(same(d.value("Ethanol source"), "Auto (from engine)"));
+  }
+  {
+    FakeEngine engine; Dial d(&engine); d.feed.set(1, 30);
+    d.ui.use_store(&store);
+    d.open(FuelMenu::Tank);
+    assert(same(d.value("Ethanol source"), "Auto (from engine)"));
+    d.press("Ethanol source");
+    assert(same(d.value("Ethanol in tank"), "E15"));
+  }
+  {
+    // A beta.3/beta.4 record (MEW2): Manual was forced, not picked. Auto, with
+    // the entered ethanol kept for Manual.
+    MemoryStore old;
+    methanol::Workspace w;
+    me_context(&w.state, 1, 1, 0, now);
+    me_prefs p = w.prefs(); p.capacity = 60; p.ethanol_manual = 1; assert(w.update_prefs(p));
+    assert(me_manual(&w.state, 1, 25));
+    old.bytes.resize(methanol::Workspace::PreferenceBytes);
+    assert(w.encode(old.bytes.data(), unsigned(old.bytes.size())));
+    memcpy(old.bytes.data(), "MEW2", 4);
+    const size_t n = old.bytes.size() - 4;
+    const uint32_t sum = record_sum(old.bytes.data(), n);
+    for (unsigned i = 0; i < 4; ++i) old.bytes[n + i] = (unsigned char)(sum >> (i * 8));
+    FakeEngine engine; Dial d(&engine); d.feed.set(1, 30);
+    d.ui.use_store(&old);
+    assert(d.ui.restored());
+    d.open(FuelMenu::Tank);
+    assert(same(d.value("Ethanol source"), "Auto (from engine)"));
+    d.press("Ethanol source");
+    assert(same(d.value("Ethanol in tank"), "E25"));
+    // Without an engine feed (module and desktop builds) the record means Manual.
+    Dial m; m.ui.use_store(&old);
+    m.open(FuelMenu::Tank);
+    assert(!m.has("Ethanol source") && same(m.value("Ethanol in tank"), "E25"));
+  }
+  {
+    // Done fueling with Auto ethanol: the engine reports the blend; the plan's is kept for Manual.
+    FakeEngine engine; Dial d(&engine); d.feed.set(1, 30);
+    engine.set(10); now += 1000;
+    d.open(FuelMenu::Plan);
+    d.press("Done fueling: update tank");
+    d.open(FuelMenu::Tank);
+    d.press("Ethanol source");
+    assert(same(d.value("Ethanol in tank"), "E40"));
+  }
+}
+
 int main(int argc, char** argv) {
   if (argc > 1) out_dir = argv[1];
   defaults_and_pages();
@@ -394,6 +557,10 @@ int main(int argc, char** argv) {
   pumps_and_colors();
   live_redraw_key();
   settings_are_kept();
+  engine_answers();
+  engine_ethanol();
+  engine_ethanol_settings();
+  puts("Engine ethanol: answers, Auto and Manual, live updates, expiry and kept choice passed");
   puts("Fuel settings: pages, car fuel level, planning, manual level, units, colors and kept settings passed");
   return 0;
 }

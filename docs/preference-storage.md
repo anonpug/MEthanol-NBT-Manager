@@ -3,19 +3,26 @@
 Since the save-settings change (after 0.2.0-beta.2), the vehicle build keeps
 its settings with this adapter. `ManagerSettingsStore` in `src/app_ui.hpp`
 loads once at a user launch and saves through `FuelMenu` (`src/fuel_menu.hpp`)
-when a value actually changes; the ARM module is built with
-`ME_PREFS_MANAGER_QNX6=1`. It reads no vehicle telemetry. Off-car fixtures pass;
-persistence across an app restart and power loss on the head unit is not yet
-confirmed.
+when a value actually changes; the vehicle build (the native program since
+0.3.0, the ARM module before) is built with `ME_PREFS_MANAGER_QNX6=1`. The
+native build reads `/dev/urandom` for its stage-file names, because the car's C
+library has no `getentropy`. Off-car fixtures pass. The app log of 0.2.0-beta.4
+on the car showed settings restored on relaunch; power loss is not yet
+confirmed, nor the native build's saving.
 
-What is kept: target blend, fill type and amount, tolerance, fuel level source,
-tank size, units, both pump blends, the accent, NBT Manager's accent setting at
-the time of the save, and the entered ethanol in the tank. Fuel in tank is not
-kept. Record `MEW2` (`ME_PREF_BYTES + 20` bytes): magic, accent, tank ethanol
-(milli-percent + 1, 0 = none), Manager accent (0 = unknown), preferences,
-FNV-1a checksum. `MEW1` records and bare preference records still load. When
-NBT Manager's accent setting differs from the one saved, Manager's wins and the
-record is updated once.
+What is kept: target blend, fill type and amount, tolerance, ethanol source
+(Auto from the engine, or Manual), fuel level source, tank size, units, both
+pump blends, the accent, NBT Manager's accent setting at the time of the save,
+and the manual ethanol in the tank. With the ethanol source on Auto, the blend
+planned at the last *Done fueling* is kept as the Manual value instead. Fuel in
+tank and the engine's reading are not kept. Record `MEW3` (`ME_PREF_BYTES + 20`
+bytes): magic, accent, tank ethanol (milli-percent + 1, 0 = none), Manager
+accent (0 = unknown), preferences, FNV-1a checksum. `MEW2`, `MEW1` and bare
+preference records still load. In `MEW2` and older records, Manual ethanol was
+the only choice, not a choice the user made, so the native build (0.3.0 and
+later) opens them with the ethanol source on Auto and keeps the entered value
+for Manual. When NBT Manager's accent setting differs from the one saved,
+Manager's wins and the record is updated once.
 
 ## Contract
 
@@ -66,7 +73,8 @@ record is updated once.
   uses a writable regular sync file under QNX and directory sync only off-car.
   This candidate follows the equivalent per-app regular-file approach, never
   touching Manager transaction/sync files.
-- `ME_PREFS_MANAGER_QNX6=1` explicitly selects that path for the ARM module.
+- `ME_PREFS_MANAGER_QNX6=1` explicitly selects that path for the vehicle build (native
+  program or ARM module).
   NBT Manager v0.44.0 uses runner SDK `f15e022`; its runner and module runtime
   are unchanged from `b22a11d` (only UI kit commits differ). The module ABI does not expose the ownership,
   link identity or descriptor-relative/no-follow validation available on native

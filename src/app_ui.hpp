@@ -6,6 +6,12 @@
 #include "nbt/app/car_data.hpp"
 #include "nbt/app/clock.hpp"
 #include "nbt/app/log.hpp"
+#if defined(ME_ENGINE_DIAG)
+#include <pthread.h>
+#include <time.h>
+#include "engine_ethanol.hpp"
+#include "nbt/app/diag.hpp"
+#endif
 
 namespace methanol {
 
@@ -53,16 +59,115 @@ class ManagerSettingsStore : public SettingsStore {
   }
 };
 
-struct CarFuelFeedHolder { CarFuelFeed car_fuel; ManagerSettingsStore settings; };
+#if defined(ME_ENGINE_DIAG)
+// MHD's active ethanol from the engine computer, through NBT Manager's
+// diagnostics channel (native build only: SDK modules have no such channel).
+// Requests can take up to 2 s, so they run on their own thread; the planner
+// only takes the latest reading. The engine is asked every 2 s while the
+// planner keeps asking for readings (Auto ethanol), and not at all otherwise.
+// Nothing is sent until start(), which a health check never calls.
+class EngineEthanolFeed : public EthanolFeed {
+ public:
+  ~EngineEthanolFeed() { stop(); }
+  void start() {
+    if (!diag_.init()) {
+      reading_.status = engine::Status::NoChannel;
+      nbt::app::log_info("engine data not granted; ethanol is manual only");
+      return;
+    }
+    running_ = pthread_create(&thread_, NULL, run, this) == 0;
+    nbt::app::log_info("engine data %s", running_ ? "available" : "thread failed; ethanol is manual only");
+    if (!running_) reading_.status = engine::Status::NoChannel;
+  }
+  engine::Reading latest() override {
+    pthread_mutex_lock(&mu_);
+    asked_ = nbt::app::monotonic_ms();
+    const engine::Reading r = reading_;
+    pthread_mutex_unlock(&mu_);
+    return r;
+  }
+
+ private:
+  nbt::app::Diag diag_;
+  pthread_t thread_;
+  pthread_mutex_t mu_ = PTHREAD_MUTEX_INITIALIZER;
+  bool running_ = false, quit_ = false;
+  uint64_t asked_ = 0;
+  engine::Reading reading_;
+
+  void stop() {
+    if (!running_) return;
+    pthread_mutex_lock(&mu_);
+    quit_ = true;
+    pthread_mutex_unlock(&mu_);
+    diag_.cancel();
+    pthread_join(thread_, NULL);
+    running_ = false;
+  }
+  static void* run(void* self) { static_cast<EngineEthanolFeed*>(self)->loop(); return NULL; }
+  void loop() {
+    uint64_t tried = 0, sequence = 0;
+    engine::Status logged = engine::Status::None;
+    for (;;) {
+      pthread_mutex_lock(&mu_);
+      const bool quit = quit_;
+      const uint64_t asked = asked_;
+      pthread_mutex_unlock(&mu_);
+      if (quit) return;
+      const uint64_t now = nbt::app::monotonic_ms();
+      if (asked && now - asked < 10000 && (!tried || now - tried >= engine::kPollMs)) {
+        tried = now;
+        uint8_t answer[64];
+        size_t size = 0;
+        const nbt::app::Diag::Status st =
+            diag_.request(engine::kEngine, engine::kRequest, sizeof engine::kRequest, answer, sizeof answer, &size);
+        if (st == nbt::app::Diag::kCancelled) return;
+        engine::Reading r;
+        r.sequence = ++sequence;
+        r.at = nbt::app::monotonic_ms();
+        if (st == nbt::app::Diag::kOk) r.status = engine::parse(answer, size <= sizeof answer ? size : 0, &r.percent);
+        else if (st == nbt::app::Diag::kRefused) r.status = engine::Status::NotAllowed;
+        else if (st == nbt::app::Diag::kNoChannel) r.status = engine::Status::NoChannel;
+        else r.status = engine::Status::NoAnswer;
+        if (r.status != logged) {  // each change once, for on-car diagnosis
+          logged = r.status;
+          nbt::app::log_info("engine ethanol: status %d (diag %d via %d, %u bytes)", int(r.status), int(st),
+                             int(diag_.last_via()), unsigned(size));
+        }
+        if (r.status == engine::Status::Ok) nbt::app::log_debug("engine ethanol E%u", r.percent);
+        pthread_mutex_lock(&mu_);
+        reading_ = r;
+        pthread_mutex_unlock(&mu_);
+      }
+      const timespec rest = {0, 100000000L};
+      nanosleep(&rest, NULL);
+    }
+  }
+};
+#endif
+
+struct CarFuelFeedHolder {
+  CarFuelFeed car_fuel;
+  ManagerSettingsStore settings;
+#if defined(ME_ENGINE_DIAG)
+  EngineEthanolFeed engine_ethanol;
+  EthanolFeed* engine_feed() { return &engine_ethanol; }
+#else
+  EthanolFeed* engine_feed() { return NULL; }
+#endif
+};
 
 // The head-unit planner: the simplified fuel settings with the car's fuel level.
 class LiveUi : private CarFuelFeedHolder, public FuelMenu {
  public:
-  LiveUi() : CarFuelFeedHolder(), FuelMenu(nbt::app::monotonic_ms, &car_fuel) {}
-  // A user launch only: restore and keep settings, then read car data.
+  LiveUi() : CarFuelFeedHolder(), FuelMenu(nbt::app::monotonic_ms, &car_fuel, engine_feed()) {}
+  // A user launch only: restore and keep settings, then read car and engine data.
   void start() {
     use_store(&settings);
     car_fuel.start();
+#if defined(ME_ENGINE_DIAG)
+    engine_ethanol.start();
+#endif
   }
 };
 
