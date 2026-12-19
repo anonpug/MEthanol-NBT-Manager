@@ -20,7 +20,7 @@ struct Request {
   uint8_t uds[3];
   uint8_t size;
 };
-enum Index { PidsA, PidsB, PidsC, FuelType, Ethanol, SgbdIndex, Software, RequestCount };
+enum Index { PidsA, PidsB, PidsC, FuelType, Ethanol, SgbdIndex, Software, DmeAlcohol, RequestCount };
 static const Request kRequests[RequestCount] = {
     {"OBD 01 00 (PIDs 01-20)", {0x01, 0x00, 0}, 2},
     {"OBD 01 20 (PIDs 21-40)", {0x01, 0x20, 0}, 2},
@@ -29,6 +29,7 @@ static const Request kRequests[RequestCount] = {
     {"OBD 01 52 (ethanol %)", {0x01, 0x52, 0}, 2},
     {"UDS 22 F150", {0x22, 0xF1, 0x50}, 3},
     {"UDS 22 F101", {0x22, 0xF1, 0x01}, 3},
+    {"DME alcohol (reported, not CAN)", {0x22, 0x55, 0x0D}, 3},
 };
 
 // Mirrors nbt::app::Diag::Status and Via, so this header needs no SDK.
@@ -88,6 +89,13 @@ inline int pid_supported(const Result& r, uint8_t base, uint8_t pid) {
 inline bool ethanol_percent(const Result& r, double* pct) {
   if (!positive(kRequests[Ethanol], r) || r.size < 3) return false;
   *pct = r.answer[2] * 100.0 / 255.0;
+  return true;
+}
+// A fixed DME read from the published iDrive 7 fuel-source catalog.
+// This is what the ECU reports, not confirmation of measured CAN ethanol.
+inline bool dme_alcohol_percent(const Result& r, double* pct) {
+  if (!pct || r.size != 4 || !positive(kRequests[DmeAlcohol], r)) return false;
+  *pct = r.answer[3] * 100.0 / 255.0;
   return true;
 }
 // 41 51 A: fuel type code (SAE J1979: 1 gasoline, 3 ethanol, ...).
@@ -163,8 +171,14 @@ inline void summarize(const Result (&r)[RequestCount], bool live, Screen* s) {
   }
   snprintf(s->line[3], sizeof s->line[3], "OBD support lists 01-20: %s, 21-40: %s, 41-60: %s", part[0], part[1], part[2]);
 
-  describe(kRequests[SgbdIndex], r[SgbdIndex], text, sizeof text);
-  snprintf(s->line[4], sizeof s->line[4], "22 F150: %s", text);
+  if (dme_alcohol_percent(r[DmeAlcohol], &pct)) {
+    snprintf(s->line[4], sizeof s->line[4], "DME alcohol (not CAN): %.1f%% - snapshot", pct);
+  } else if (positive(kRequests[DmeAlcohol], r[DmeAlcohol])) {
+    snprintf(s->line[4], sizeof s->line[4], "DME alcohol (not CAN): invalid length");
+  } else {
+    describe(kRequests[DmeAlcohol], r[DmeAlcohol], text, sizeof text);
+    snprintf(s->line[4], sizeof s->line[4], "DME alcohol (not CAN): %s", text);
+  }
   describe(kRequests[Software], r[Software], text, sizeof text);
   snprintf(s->line[5], sizeof s->line[5], "22 F101: %s", text);
 }

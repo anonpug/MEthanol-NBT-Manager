@@ -1,0 +1,13 @@
+# Active ethanol compatibility check
+
+Three things must stay separate: the raw Zeitronix sensor (MHD **CAN**), the blend the tune currently uses (MHD **Active**, which can differ), and the engine's own reported alcohol value from this probe. A value from the third source is not yet verified to be either of the first two on a Gen 1 B58.
+
+| Reference | What carries over |
+| --- | --- |
+| [iDriveDeck BoostDeck](https://github.com/inotbarnacle/iDriveDeck/blob/593b88720dbdb36ceff2af7a1be88f9f26eff5d5/source/native/src/workers/boost_deck_worker.c#L463-L479) | Its E% gauge is **Active** and uses the direct gateway path, not its MOST fallback. Its vendor monitor request is not on the [NBT Manager v0.44 read allowlist](https://github.com/NBTFoundry/manager/blob/v0.44.0/docs/diag-bridge.md#policy); do not copy it into a Manager app. |
+| [Perea iDrive 7 Flex Fuel](https://github.com/alexpereap/pereaperformance-idrive7-apps/blob/d78239a80e047dbdf02331c13efeae89b9d4b2f9/apps/perea_mhd_flex/README.md#fuel-level-and-the-blend-calculator) | Its experimental MHD-specific Active/CAN profile is a Gen 2 ROM family, not this Gen 1 car. It separately documents the ordinary, read-only DME alcohol field used for this snapshot. Availability and meaning on the Gen 1 ROM remain unverified. |
+| [NBTFoundry SDK](https://github.com/NBTFoundry/sdk/blob/0ea6d572efcde40a8f32a22d41b224fd50cd980b/docs/native-apps.md) and [template](https://github.com/NBTFoundry/template) | The separate native probe can request diagnostics under Manager policy. The template's module path doesn't grant that channel or provide an ethanol source. |
+
+The candidate adds one fixed read to the parked comparison probe, using the same engine-only read-class grant. No new permissions, memory reads, dynamic identifiers, tune changes or additional repeated polling. Strict decoding requires the exact positive reply and payload length. A refusal, timeout or malformed reply isn't E0. Main, the vehicle planner, and the installed package are unchanged.
+
+If a native candidate is built and made available for a parked check, record the DME alcohol snapshot and compare with the corresponding MHD **Active** and **CAN** values in separate sessions so the diagnostic clients do not compete. Compare under stable existing conditions; no override, flash, or driving test is required. A nonzero match when Active and CAN happen to agree does not prove source identity. A valid number can be labeled **DME alcohol** as observed; only label it **Active** if the correspondence can be verified. Never label it measured CAN or silently substitute it into the blend calculator.
