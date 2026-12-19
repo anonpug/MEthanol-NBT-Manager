@@ -25,11 +25,16 @@ struct Dashboard {
   const char* flex_label;
   const char* gas_label;
   const char* footer;  // vehicle footer status; NULL keeps the default text
+  // The fifth button: NULL keeps the E85 preset (desktop harness); the car
+  // shows its fueling button there, highlighted while a plan is held.
+  const char* fuel_button;
+  bool fuel_active;
   Dashboard(const char* e, const char* r, const char* t, const char* c, const char* f,
             const char* g, const char* total_text, int marks, int picked, bool closed)
       : ethanol(e), remaining(r), target(t), capacity(c), flex(f), gas(g), total(total_text),
         ticks(marks), selected(picked), locked(closed), accent(theme::DefaultAccent), focus(-1), planned(NULL),
-        plan_locked(false), info(NULL), flex_label("FLEX FUEL"), gas_label("GASOLINE"), footer(NULL) {}
+        plan_locked(false), info(NULL), flex_label("FLEX FUEL"), gas_label("GASOLINE"), footer(NULL),
+        fuel_button(NULL), fuel_active(false) {}
 };
 
 namespace dash_art {
@@ -186,12 +191,15 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
   for (int i = 0; i < 6; ++i) {
     const int x = 36 + 203 * i;
     const bool disabled = d.locked || d.plan_locked;
-    outlined(x, 374, 192, 47, 0x23292e, !disabled && i == d.selected ? d.accent : border, 2);
+    const bool fuel = i == 4 && d.fuel_button;
+    const bool lit = fuel ? d.fuel_active : i == d.selected;
+    outlined(x, 374, 192, 47, 0x23292e, !disabled && lit ? d.accent : border, 2);
     if (!disabled && i == d.focus) {
       rect(x + 4, 378, 184, 39, cyan, 4);
       rect(x + 7, 381, 178, 33, 0x23292e, 3);
     }
-    text(x, 398, 192, presets[i], where.fonts.item, disabled ? muted : (i == d.selected ? d.accent : white), LV_TEXT_ALIGN_CENTER);
+    text(x, 398, 192, fuel ? d.fuel_button : presets[i], where.fonts.item, disabled ? muted : (lit ? d.accent : white),
+         LV_TEXT_ALIGN_CENTER);
   }
   rect(0, 433, 1280, 2, border, 0);
 #if defined(ME_HOST_PREVIEW)

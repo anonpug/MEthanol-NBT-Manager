@@ -41,13 +41,13 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 
 ## What it does
 
-The dashboard keeps the original three-panel layout and six presets. **US gallons** are the default; choose **Liters** on the **Tank** page. **BMW Orange** (`#FF5500`) is the default accent; pick another under **Display** or with NBT Manager's **Accent color** setting. A color picked in the app stays until you pick another or change Manager's setting.
+The dashboard keeps the original three-panel layout. Its button row has the E30, E40, E50 and E60 targets, a fueling button and **Custom**. At the pump, press **Start fill** to hold the plan, then **Fill done** when the tank is full: it updates the tank and releases the hold, with no need to open the settings. While the plan is held, the target buttons wait until you press **Fill done**, and the footer says what each press did. **US gallons** are the default; choose **Liters** on the **Tank** page. **BMW Orange** (`#FF5500`) is the default accent; pick another under **Display** or with NBT Manager's **Accent color** setting. A color picked in the app stays until you pick another or change Manager's setting.
 
 On the car, **OPTION** opens four pages:
 
 | Page | What is on it |
 | --- | --- |
-| **Plan** | Target blend, fill type (full tank, partial fill, or the minimum to reach the target), fill amount, tolerance. *Use closest reachable blend* when the target is out of reach. *Start fueling: hold plan* at the pump keeps the amounts fixed while the tank fills; *Done fueling: update tank* afterwards, or *Cancel held plan*. |
+| **Plan** | Target blend, fill type (full tank, partial fill, or the minimum to reach the target), fill amount, tolerance. *Use closest reachable blend* when the target is out of reach. *Start fueling: hold plan* at the pump keeps the amounts fixed while the tank fills; *Done fueling: update tank* afterwards, or *Cancel held plan*. These do the same as the dashboard's **Start fill** and **Fill done**. |
 | **Tank** | Ethanol in tank, Ethanol source (**Auto (from engine)** or Manual), Fuel level (**Auto (from car)** or Manual), Fuel in tank, Tank size (preset to the US 340i's 60 L / 15.85 gal), Units. |
 | **Pump fuel** | The ethanol content posted on the gasoline and flex fuel pumps. |
 | **Display** | Accent color and *Restore BMW Orange*. |
@@ -63,6 +63,8 @@ Values are used as soon as they are saved; there are no separate confirmation st
 ## Preview
 
 <img src="docs/assets/vehicle/dashboard-engine.png" alt="MEthanol dashboard with E10 from the engine, fuel level from the car, and the amounts of flex fuel and gasoline to add for E40" width="960">
+
+<img src="docs/assets/vehicle/dashboard-fueling.png" alt="MEthanol dashboard while fueling: the plan is held and the fueling button reads Fill done" width="960">
 
 <details>
 <summary>The car's four Fuel Settings pages</summary>
