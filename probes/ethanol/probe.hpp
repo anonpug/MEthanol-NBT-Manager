@@ -96,9 +96,8 @@ inline bool ethanol_percent(const Result& r, double* pct) {
   return true;
 }
 // 6C 88 + 36 data bytes: the tune's active ethanol % is byte 17 of the whole
-// 38-byte answer, 0-100, as iDriveDeck's BoostDeck reads it (MIT,
-// source/native/src/workers/boost_deck_worker.c). Any other length, or a byte
-// above 100, is not taken as a value.
+// 38-byte answer, 0-100 (see CREDITS.md). Any other length, or a byte above
+// 100, is not taken as a value.
 const size_t kMhdSize = 38, kMhdEthanolAt = 17;
 inline bool mhd_ethanol(const Result& r, unsigned* pct) {
   if (!positive(kRequests[Mhd], r) || r.size != kMhdSize || r.answer[kMhdEthanolAt] > 100) return false;
