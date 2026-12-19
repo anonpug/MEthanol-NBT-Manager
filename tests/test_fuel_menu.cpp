@@ -420,6 +420,27 @@ void engine_answers() {
   assert(kRequest[0] == 0x2C && kRequest[1] == 0x88 && kRequest[2] == 0x01 && kEngine == 0x12);
 }
 
+// The engine thread can store an answer just after the menu read its clock.
+struct LateEngine : FakeEngine {
+  methanol::engine::Reading latest() override {
+    ++asks; ++now; r.at = now;  // answered 1 ms after the menu's clock
+    return r;
+  }
+};
+
+void engine_answer_after_clock() {
+  LateEngine engine;
+  Dial d(&engine);
+  d.feed.set(1, 30);
+  engine.set(10);
+  for (int i = 0; i < 5; ++i) {
+    now += 1000;
+    d.open(FuelMenu::Tank);
+    assert(d.ui.ethanol() == FuelMenu::Ethanol::Ready && same(d.value("Ethanol in tank"), "E10"));
+    assert(same(d.dashboard().ethanol, "E10"));
+  }
+}
+
 void engine_ethanol() {
   FakeEngine engine;
   Dial d(&engine);
@@ -558,6 +579,7 @@ int main(int argc, char** argv) {
   live_redraw_key();
   settings_are_kept();
   engine_answers();
+  engine_answer_after_clock();
   engine_ethanol();
   engine_ethanol_settings();
   puts("Engine ethanol: answers, Auto and Manual, live updates, expiry and kept choice passed");

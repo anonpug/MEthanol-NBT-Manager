@@ -445,6 +445,11 @@ class FuelMenu {
   void poll_engine() {
     if (!engine_ || model_.prefs().ethanol_manual) return;
     engine_seen_ = engine_->latest();
+    // The engine thread may have stored this answer after refresh() read the
+    // clock. The planner drops readings dated after the frame, so read the
+    // clock again: the frame is never older than the answer it carries.
+    const uint64_t t = clock_();
+    if (t > now_) now_ = t;
     if (now_ <= engine_frame_) return;
     engine_frame_ = now_;
     // A failed attempt carries its own time (none before the first), never
