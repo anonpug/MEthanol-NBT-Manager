@@ -239,3 +239,22 @@ Needs an on-car check, with the car stopped:
 2. After **Fill done** at the pump, the ADD FUEL panel shows *Waiting for fuel* until iDrive reports the new fuel level, then shows the next plan. Note how long iDrive takes to report it.
 3. **Start fueling** on the Plan page lands on **Done fueling: update tank**.
 4. Everything still open from 0.3.0-beta.6 and 0.3.0-beta.5 above.
+
+## After-fill checks: 0.3.0-beta.8 (sequence 14)
+
+Built from `main` at `780df28` (PR #28) as a native QNX program (`make check-native`) in a fresh build folder, with the pinned SDK (`0ea6d572`) and toolchain 1.3.0. Packaged with NBT Manager 0.46.0's `tools/package.py` (`--compress zstd`, `--icon release/icon.png --name MEthanol`) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows `zstd` and `--name` workarounds as 0.3.0-beta.1.
+
+- Program SHA-256 `df2ffbf46f9e2d8c51626a568771604d7a01bb405a2a746df8c9c1d8b7699741` (2,293,932 bytes), identical to the build from the PR branch. `check_package.py --native` passed.
+- Package SHA-256 `e7387caa97be6441d4074e061ceafd0bde39dda5cfe2394154ee6a67f2773aeb` (800,103 bytes).
+- Independent check: NBTMGR2 framing and exact manifest; the executable frame (8 MiB window) decodes to the built program; the asset frame holds only `nbt/icon.png` (identical to `release/icon.png`) and `nbt/name.txt` (`MEthanol`); the RSA-3072/SHA-256 signature verifies with the owner's public key, which also verifies smoke.2 and 0.2.0-beta.1 to 0.3.0-beta.7. Sequence 14 is higher than all of them (2 to 13).
+- Permissions unchanged from 0.3.0-beta.7.
+
+Passed off the car: `make test`; `make test-ui` under Cygwin GCC, including eight new tests for the two beta.7 review rounds (three shown to fail against beta.7's code); `tests/run_preference_store.sh`; the engine check's tests; `make check-native`. New messages were rendered to check they fit. Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
+
+Needs an on-car check, with the car stopped:
+
+1. It installs as an update over 0.3.0-beta.7 and keeps the saved settings.
+2. After a fill and **Fill done**, the ADD FUEL panel shows *Waiting for fuel* until iDrive reports the new level (no wait if it already did while fueling), then *Waiting for ethanol* until MHD's reading moves after a short drive, then the next plan. CURRENT ETHANOL shows the live reading throughout.
+3. Stopping a fill well short of the plan and pressing **Fill done** shows *Fill didn't match the plan: check ethanol*.
+4. Switching Ethanol source to Manual shows the last value entered by hand.
+5. Everything still open from 0.3.0-beta.7 and earlier above.
