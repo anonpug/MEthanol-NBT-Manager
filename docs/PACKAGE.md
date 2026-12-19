@@ -1,32 +1,36 @@
-# Using the NBTFoundry template with MEthanol
+# MEthanol package and permissions
 
-MEthanol uses the official [NBTFoundry template](https://github.com/NBTFoundry/template) as a reference for its app ID, module target, Manager lifecycle and package declaration. It does not replace the existing app or copy the template's example UI. The upstream template's SDK pin and optional touch/gamepad capabilities differ; MEthanol keeps the separately verified pin and only the capabilities it uses.
+Since 0.3.0 the vehicle build is a native QNX 6.5 program that NBT Manager starts itself. Earlier builds were SDK modules run by NBT Manager's `nbt-runner`. The change is needed because only a native program gets NBT Manager's diagnostics channel, which carries the engine's ethanol reading. The program is built with the same pinned SDK and toolchain and links only the car's own libraries (`libscreen`, `libEGL`, `libGLESv2`, `libsocket`, `libm`, `libc`).
 
 | Item | MEthanol |
 | --- | --- |
-| Application identity | `methanol`; keep it stable across updates |
-| Target | `nbt_6.5_armv7`, pinned SDK and ARM toolchain |
-| Runner | Required `runner` capability; bridge 1.7 declared as the minimum for the capabilities used |
-| Appearance | Manager's enum-based app settings; default BMW-style orange |
-| Fuel/vehicle data | No new capability granted. No simulated readings in the ARM module. |
+| Application identity | `methanol`; keep it stable across updates, each with a higher sequence |
+| Target | `nbt_6.5_armv7`, pinned SDK `0ea6d572` and toolchain 1.3.0 |
+| Payload | A native QNX program (`make native`), with no NBT module note, so no `runner` |
+| Bridge | 1.24, for the `mhd-monitor` diagnostics class: NBT Manager 0.45.0 or later |
+| Required | `show`, `controller` |
+| Optional | `status`, `live-settings`, `car-data` limited to `sensors.fuel`, `diag` limited to engine `12` with class `mhd-monitor` |
+| Settings | Accent color (default orange), Debug log |
+| Icon and name | `release/icon.png` (drawn by `tools/make_icon.py`) and `MEthanol`, in the signed assets; these need `--compress zstd` |
 
-The template is a working lifecycle example, not evidence that a specific head unit exposes verified fuel readings. MEthanol keeps its own first-frame health checks and renderer. The [pinned SDK UI guide](https://github.com/NBTFoundry/sdk/blob/0ea6d572efcde40a8f32a22d41b224fd50cd980b/docs/ui.md) is the reference for the LVGL framebuffer and controller-style UI tests; those verify appearance and focus off-car, not physical iDrive behavior. In particular, using the template's newer optional inputs or copying its defaults does not validate those features on this firmware.
+`mhd-monitor` lets the app send exactly one request to the engine computer, MHD's read-only monitor block `2C 88 01`. It can't write, clear fault codes, run tests or change sessions. Without the diagnostics or car-data permission, the Tank page says so and Manual entry still works.
+
+`release/package.args` describes the native program. `make module` still builds the older SDK module for size comparisons, but don't package the module with this file: a module needs the `runner` permission.
 
 ## Off-car checks
 
 ```sh
 make test
 make test-ui NBT_SDK_DIR=/absolute/path/to/sdk
-make check-package NBT_SDK_DIR=/absolute/path/to/sdk
+make check-native NBT_SDK_DIR=/absolute/path/to/sdk
 ```
 
-The package preflight checks the locked development module and its unsigned release inputs. The module's idle loop uses the runner's sleep API on ARM rather than depending on the unsupported polling wait; the locked native test fixture exercises the same idle path. The interactive off-car preview retains the SDK’s normal event wait. It does not sign or produce an install package, enroll a key, or connect to a car.
+`check-native` builds `build/methanol` and checks that it's an ARM QNX executable without the module note, plus the repository's declaration preflight. It doesn't sign anything or connect to a car.
 
-The [Manager v0.32.4 car-data bridge](https://github.com/NBTFoundry/manager/blob/v0.32.4/docs/app-bridge.md#6-car-data-capability-car-data-bridge-16) returns a latest value and sequence; a new app polling timestamp is not the producer's measurement time. Treat the fuel level as the latest value Manager holds, not as a fresh measurement.
+NBT Manager's car data gives the latest value it holds and a sequence number, not when it was measured. The app treats the fuel level as the latest value Manager has, and an engine ethanol reading as current for 6.5 seconds.
 
 ## What to verify on the vehicle
 
-1. Get the installer's read-only wired ENET Connect result, with any VIN redacted. Do not approve access or install at this step.
-2. Verify the exact Manager/runner combination and supported recovery path. An ABI check or matching template does not prove coexistence with existing apps. Do not assume a first installation has the same rollback-style health checks as an update.
-3. Verify trustworthy producer readings and controller behavior on the actual head unit. Keep manual fuel entry as the first planner target. Live capacity estimates are a separate evidence requirement.
-4. Only after those checks, use the documented [developer signing route](https://nbtfoundry.github.io/developers.html) for an explicitly approved test and rollback acceptance.
+1. The update from a module build (0.2.0-beta.4 or earlier) to this native build installs and opens. The package format allows it, but it hasn't been tried on a car yet.
+2. NBT Manager's install review lists car data (fuel level) and engine diagnostics (MHD monitor).
+3. Camera and parking-sensor screens still take over and hand back, BACK exits, and the app reopens cleanly.

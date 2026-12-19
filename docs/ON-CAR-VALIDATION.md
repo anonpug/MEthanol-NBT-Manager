@@ -3,7 +3,7 @@
 ## Confirmed on 2026-12-18
 
 - Vehicle: 2017 BMW 340i xDrive sedan, NBT Evo ID6 `NBTevo_P18362I`, standard iDrive controller.
-- The owner reported NBT Manager 0.42.0 installed and M Apps still working.
+- The owner reported NBT Manager 0.42.0 installed and its other apps still working.
 - Owner-signed `methanol` version `0.1.0-smoke.1`, sequence 1, was installed and launched through App Manager. The photographed dashboard showed the expected locked controls and blank fuel readings. No photo, personal identifiers or keys are stored in this repository.
 - Source `68cfdaa889746a9d723557ce7afded9fcb3600d1` produced the matching checked ARM module, SHA-256 `2bbc30329e682a9f5cf8e84e729c4221e1bccfcb0d2c26c649e772faa8830425`.
 - The owner reported that holding BACK returned to App Manager and tapping BACK again returned to iDrive. Tapping BACK inside the locked dashboard did nothing. Accent changes, warning/camera preemption, restart behavior and planner features are not confirmed.
@@ -99,3 +99,24 @@ Source `e776138` (`main` after PR #5, which removed the Park and speed lock code
 Passed off the car: `make test`, `make test-ui` under Cygwin GCC, `tests/run_preference_store.sh`, and `make check-package` (SDK `check_module.py`: valid NBT module ABI 1.1, no undefined imports; repository preflight). Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
 
 Needs an on-car check, with the car stopped: it installs as an update over beta.3 and launches, settings saved by beta.3 are still there, and every setting can be edited. The beta.3 checks above still apply.
+
+## Engine ethanol, native program and icon: 0.3.0-beta.1 (sequence 7)
+
+Built from branch `feature/engine-ethanol` as a native QNX program (`make check-native`) with the pinned SDK (`0ea6d572`) and toolchain 1.3.0; packaged with NBT Manager 0.46.0's `tools/package.py` (`--compress zstd`, `--icon release/icon.png --name MEthanol`) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`). On Windows, `zstd` came from Python 3.14's standard library with the packager's exact settings, and the packager ran through a wrapper that only lets its `--name` temporary file be reopened; the package itself is unchanged by either.
+
+- Program SHA-256 `0989da00fae75d9493d31194197d4f4a99dcca4dce39e2afee2eb5c989ee67d4` (2,285,268 bytes); it links only `libscreen`, `libEGL`, `libGLESv2`, `libsocket`, `libm` and `libc`, exports `kdMain` like the engine check that ran on the car, and has no module note.
+- Package SHA-256 `98ba1cfad807b00e2d7910cef59262e1c59262af4b86fd1da48b12ce5690346f` (796,585 bytes).
+- Independent check: NBTMGR2 framing and exact manifest; the executable frame (8 MiB window) decodes to the built program; the asset frame holds only `nbt/icon.png` (identical to `release/icon.png`) and `nbt/name.txt` (`MEthanol`); the RSA-3072/SHA-256 signature verifies with the owner's public key, which also verifies 0.2.0-beta.1 to beta.4. Sequence 7 is higher than all of them (3 to 6).
+- Permissions: bridge 1.24; required `show,controller` (no `runner`); optional `status,live-settings,car-data,diag`; car data `sensors.fuel`; diagnostics `12:mhd-monitor`.
+
+The engine check (`meethprobe` 0.3.0) had already read MHD's ethanol on this car through NBT Manager 0.45's `mhd-monitor`, over the MOST link with the MHD adapter in the OBD port: E10, matching MHD.
+
+Passed off the car: `make test`; `make test-ui` under Cygwin GCC, with `test-fuel-menu`'s engine checks (answer format and refusals, Auto by default, Manual switching that keeps both values, live redraw only on a new value, expiry after 6.5 s, each unavailable state, `MEW3` keeping Manual and `MEW2` records opening in Auto); `tests/run_preference_store.sh`; `make check-native`; the package contract tests; the older `make module check-package` still builds. Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
+
+Needs an on-car check, with the car stopped and NBT Manager 0.45.0 or later:
+
+1. It installs as an update over 0.2.0-beta.4 (the first module-to-native update) and the install review lists engine diagnostics; NBT Manager's menu shows the new icon and the name MEthanol.
+2. With the ignition on or the engine running, the Tank page shows *Ethanol source: Auto (from engine)* and the same E% as MHD, and the dashboard footer reads *Ethanol from engine, fuel level from car*.
+3. With the ignition off, the Tank page says the engine isn't answering, and Manual still works.
+4. Settings saved by beta.4 are still there; the ethanol entered in beta.4 is kept as the Manual value.
+5. Camera and parking-sensor screens take over and hand back, and BACK exits.
