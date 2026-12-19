@@ -203,3 +203,21 @@ Needs an on-car check, with the car stopped:
 4. Everything still open from 0.3.0-beta.4 above.
 
 The owner also reported that the app otherwise seemed to work; items 2 to 4, including *Start fill* and *Fill done* at the pump, have not been checked one by one yet.
+
+## Review fixes: 0.3.0-beta.6 (sequence 12)
+
+Built from `main` at `d64443e` (PR #24) as a native QNX program (`make check-native`) in a fresh build folder, with the pinned SDK (`0ea6d572`) and toolchain 1.3.0. Packaged with NBT Manager 0.46.0's `tools/package.py` (`--compress zstd`, `--icon release/icon.png --name MEthanol`) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows `zstd` and `--name` workarounds as 0.3.0-beta.1.
+
+- Program SHA-256 `da2dd2b55d0dd31dc8f1981ca30c8d5eafd9feaa94ac93802fba46841f916c5b` (2,290,556 bytes), identical to the build from the PR branch. `check_package.py --native` passed.
+- Package SHA-256 `31ad2945f992e5b94987593f2daa980b94d1faa6c8921afa20ac216da7d19602` (798,849 bytes).
+- Independent check: NBTMGR2 framing and exact manifest; the executable frame (8 MiB window) decodes to the built program; the asset frame holds only `nbt/icon.png` (identical to `release/icon.png`) and `nbt/name.txt` (`MEthanol`); the RSA-3072/SHA-256 signature verifies with the owner's public key, which also verifies smoke.2 and 0.2.0-beta.1 to 0.3.0-beta.5. Sequence 12 is higher than all of them (2 to 11).
+- Permissions unchanged from 0.3.0-beta.5.
+
+Passed off the car: `make test`; `make test-ui` under Cygwin GCC, including the new `saved_only_when_written`, `fill_done_checks_the_tank`, `focus_stays_on_its_action`, `redraw_after_late_reading` and `engine_help_matches_the_answer` tests; `tests/run_preference_store.sh`; the engine check's tests; `make check-native`. Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
+
+Needs an on-car check, with the car stopped:
+
+1. It installs as an update over 0.3.0-beta.5 and keeps the saved settings.
+2. With a plan held, the Tank page's Ethanol in tank, Fuel in tank and source rows say *Cancel the held plan to change this.*; *Fill done* still updates the tank after fueling.
+3. The fuel level shown right after opening the app matches the car's, without touching the knob.
+4. Everything still open from 0.3.0-beta.5 above.

@@ -9,15 +9,16 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 [Current build](#current-build) · [Status](#status) · [What it does](#what-it-does) · [Preview](#preview) · [Compatibility](#compatibility) · [Engine check](#engine-check) · [Build and test](#build-and-test) · [Credits](#credits)
 
 > [!IMPORTANT]
-> **Beta, not road-certified.** Every setting can be changed at any time, so use it while stopped. Ethanol in tank can come from the engine (MHD's flex fuel reading) and the fuel level from the car (iDrive `sensors.fuel`); pump blends are entered by hand. The current build installs on the car and keeps its settings; the rest of its [on-car checklist](docs/ON-CAR-VALIDATION.md) is still open.
+> **Beta, not road-certified.** Every setting can be changed at any time, so use it while stopped. Ethanol in tank can come from the engine (MHD's flex fuel reading) and the fuel level from the car (iDrive `sensors.fuel`); pump blends are entered by hand. 0.3.0-beta.5 installed on the car and kept its settings; the current build's [on-car checklist](docs/ON-CAR-VALIDATION.md) is still open.
 
 ## Current build
 
-**[MEthanol 0.3.0-beta.5](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.5)**: app `methanol`, sequence 11, for **NBT Manager 0.45.0 or later** (0.46.0 is the latest).
-`MEthanol-0.3.0-beta.5.nbt` SHA-256 `1d8d0abd0edf6e8ac38553f095af6f209611cda005541c5416671afd3840d127`.
+**[MEthanol 0.3.0-beta.6](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.6)**: app `methanol`, sequence 12, for **NBT Manager 0.45.0 or later** (0.46.0 is the latest).
+`MEthanol-0.3.0-beta.6.nbt` SHA-256 `31ad2945f992e5b94987593f2daa980b94d1faa6c8921afa20ac216da7d19602`.
 
 - **Update NBT Manager first.** Reading MHD's ethanol needs its `mhd-monitor` permission, new in 0.45.0; older managers refuse the package and ask for an update.
 - Send the `.nbt` from the NBT Manager phone app and approve it on iDrive with the car stopped. It installs as an update over earlier MEthanol builds and keeps their settings. Updating from a 0.2.0 build is an update from the older module build to a native program, which the package format allows but hasn't been confirmed on the car yet.
+- New in beta.6: fixes from a six-reviewer pass. **Fill done** refuses a car reading above Tank size; tank entries wait while a plan is held; a fuel reading can no longer move the highlighted Plan row onto another action; the first fuel reading is never left off screen; *Saved.* only when the head unit holds the value; the engine help names the right fix.
 - New in beta.5: when there is nothing to add, the ADD FUEL panel says why (for example *Tank is full* or *Target out of reach*) and where to fix it, instead of showing dashes.
 - New in beta.4: the dashboard footer warns when a change made there couldn't be saved, and *No plan to hold yet.* clears once a plan is ready.
 - New in beta.3: the dashboard's E85 button is now a fueling button. **Start fill** holds the plan at the pump and **Fill done** updates the tank afterwards, without opening the settings.
@@ -27,6 +28,7 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 
 | Version | Sequence | What changed |
 | --- | --- | --- |
+| [0.3.0-beta.6](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.6) | 12 | Fixes from the beta.5 review: Fill done check, held tank entries, steady Plan focus, redraw, save notices, engine help. |
 | [0.3.0-beta.5](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.5) | 11 | The ADD FUEL panel says why there is nothing to add. |
 | [0.3.0-beta.4](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.4) | 10 | Dashboard footer: save warnings shown, stale no-plan message cleared. |
 | [0.3.0-beta.3](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.3) | 9 | Dashboard fueling button (Start fill / Fill done) in place of E85. |
