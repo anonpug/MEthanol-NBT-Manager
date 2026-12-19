@@ -6,7 +6,7 @@
 
 A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **NBT Manager’s App Manager**. It installs, updates and runs through NBT Manager alone, and needs no BMW framework binaries or legacy QNX 6.5 SDK. With an MHD flex fuel tune, it reads the tune's live ethanol content from the engine.
 
-[Current build](#current-build) · [Status](#status) · [What it does](#what-it-does) · [Preview](#preview) · [Compatibility](#compatibility) · [Build and test](#build-and-test) · [Credits](#credits)
+[Current build](#current-build) · [Status](#status) · [What it does](#what-it-does) · [Preview](#preview) · [Compatibility](#compatibility) · [Engine check](#engine-check) · [Build and test](#build-and-test) · [Credits](#credits)
 
 > [!IMPORTANT]
 > **Beta, not road-certified.** Every setting can be changed at any time, so use it while stopped. Ethanol in tank can come from the engine (MHD's flex fuel reading) and the fuel level from the car (iDrive `sensors.fuel`); pump blends are entered by hand. The current build still needs an on-car check.
@@ -17,7 +17,7 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 `MEthanol-0.3.0-beta.1.nbt` SHA-256 `98ba1cfad807b00e2d7910cef59262e1c59262af4b86fd1da48b12ce5690346f`.
 
 - **Update NBT Manager first.** Reading MHD's ethanol needs its `mhd-monitor` permission, new in 0.45.0; older managers refuse the package and ask for an update.
-- Send the `.nbt` from the NBT Manager phone app and approve it on iDrive with the car stopped. It installs as an update over earlier MEthanol builds and keeps their settings.
+- Send the `.nbt` from the NBT Manager phone app and approve it on iDrive with the car stopped. It installs as an update over earlier MEthanol builds and keeps their settings. It is the first update from the older module build to a native program, which the package format allows but hasn't been tried on the car yet.
 - New permission: optional engine diagnostics, limited to MHD's read-only monitor request. Car data stays limited to the fuel level (`sensors.fuel`).
 - The app now has its own icon and the name **MEthanol** in NBT Manager's menu.
 - The package is signed with the owner's developer key. To install on your own car, build and sign it with your own key (see [Build and test](#build-and-test)).
@@ -34,7 +34,7 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 
 | Tested on the car | Tested off the car | Still needed |
 | --- | --- | --- |
-| 0.2.0-beta.4 installs, gets car data and restores its settings on relaunch. The read-only engine check read MHD's ethanol (E10, matching MHD) through NBT Manager 0.45's `mhd-monitor` over the MOST link. | The engine reading's answer format, Auto and Manual switching, live updates, expiry after 6.5 s and every unavailable state; the four Fuel Settings pages on the real rotary dispatch and offscreen renderer; car fuel level; settings kept between launches; the native program's shape; the signed package's format, assets and signature. | The update from beta.4 to this native build, the Tank page showing the same E% as MHD, and everything in the [on-car record](docs/ON-CAR-VALIDATION.md). |
+| 0.2.0-beta.4 installs, gets car data and restores its settings on relaunch. The read-only [engine check](#engine-check) read MHD's ethanol (E10, matching MHD) through NBT Manager 0.45's `mhd-monitor` over the MOST link. | The engine reading's answer format, Auto and Manual switching, live updates, expiry after 6.5 s and every unavailable state; the four Fuel Settings pages on the real rotary dispatch and offscreen renderer; car fuel level; settings kept between launches; the native program's shape; the signed package's format, assets and signature. | The update from beta.4 to this native build, the Tank page showing the same E% as MHD, and everything in the [on-car record](docs/ON-CAR-VALIDATION.md). |
 
 [On-car smoke-test record](docs/ON-CAR-VALIDATION.md)
 
@@ -53,9 +53,9 @@ On the car, **OPTION** opens four pages:
 
 Values are used as soon as they are saved; there are no separate confirmation steps. Turn to change a value (quick turns move faster), press to save, BACK to cancel.
 
-**Ethanol from the engine.** With an MHD flex fuel tune and engine diagnostics allowed in NBT Manager, **Ethanol in tank** shows the tune's active ethanol content and updates every 2 seconds while the app is open. The app sends only MHD's read-only monitor request (`2C 88 01`) to the engine computer, through NBT Manager's `mhd-monitor` permission; NBT Manager reaches the engine over the gateway or the MOST link, so it works with or without an adapter in the OBD port. If there is no reading, the Tank page says why (no permission, an older NBT Manager, no MHD tune, no answer with the ignition off), and the value is dropped if no new reading arrives for 6.5 seconds. Set **Ethanol source** to **Manual** to type it yourself; the manual value is kept separately.
+**Ethanol from the engine.** With an MHD flex fuel tune and engine diagnostics allowed in NBT Manager, **Ethanol in tank** shows the tune's active ethanol content and updates every 2 seconds while the app is open. The app sends only MHD's read-only monitor request (`2C 88 01`) to the engine computer, through NBT Manager's `mhd-monitor` permission; NBT Manager reaches the engine over the gateway or the MOST link, so it works with or without an adapter in the OBD port. If there is no reading, the Tank page says why (no permission, an older NBT Manager, no MHD tune, no answer with the ignition off), and the value is dropped if no new reading arrives for 6.5 seconds. Set **Ethanol source** to **Manual** to type it yourself; the manual value is kept separately. After **Done fueling: update tank** with the source on Auto, the planned blend becomes the Manual value, and the Tank page and dashboard keep showing the engine's reading.
 
-**Settings kept between launches.** Everything on the four pages, the ethanol source and the manual **Ethanol in tank** is saved when you change it and restored the next time the app opens. **Fuel in tank** is not kept, because it changes as you drive: the car's value is read again, or enter it again in Manual. The file is `methanol-preferences.bin` in the app's own NBT Manager data folder; it is written only on a launch from the menu, never during an update's health check, and only when a value actually changes. The **Display** page says whether saving works on your head unit. See [preference storage](docs/preference-storage.md).
+**Settings kept between launches.** Everything on the four pages, the ethanol source and the manual **Ethanol in tank** is saved when you change it and restored the next time the app opens. Settings from 0.2.0 betas carry over: the ethanol source starts on Auto, and the ethanol you entered becomes the Manual value. **Fuel in tank** is not kept, because it changes as you drive: the car's value is read again, or enter it again in Manual. The file is `methanol-preferences.bin` in the app's own NBT Manager data folder; it is written only on a launch from the menu, never during an update's health check, and only when a value actually changes. The **Display** page says whether saving works on your head unit. See [preference storage](docs/preference-storage.md).
 
 **Automatic fuel level.** With car data allowed in NBT Manager, the app reads iDrive's `sensors.fuel` value (`tanklevel`, liters). iDrive only sends it when the level changes, so the app keeps the last value it received while it runs. The dashboard and the open page update by themselves when it changes, for example while fueling. If the value is missing, unreadable or larger than Tank size, the Tank page says so; set Fuel level to Manual to type it from the gauge.
 
@@ -155,6 +155,17 @@ See [what changed and how it was tested](docs/OPTIMIZATION.md).
 | NBT Manager 0.45.0 or later | Needed for the `mhd-monitor` permission (bridge 1.24). Packaged with the 0.46.0 `tools/package.py`; its diagnostics message format is the same as 0.44's, so the pinned SDK still fits. |
 
 MEthanol is intended to open in **NBT Manager’s App Manager**, not as an app under **My Vehicle**. Building this source alone does not create a signed package. See the [vehicle smoke-test record](docs/ON-CAR-VALIDATION.md).
+
+## Engine check
+
+[`probes/ethanol`](probes/ethanol/README.md) is a separate read-only app, `meethprobe`, used to find and confirm the engine's ethanol reading on this car. It isn't part of MEthanol's package. Pressing the knob makes it send a fixed list of reads to the engine computer and show the answers on six lines, with every answer in full in NBT Manager's log:
+
+- the OBD support lists and the OBD ethanol value (`01 52`), which this car refuses
+- BMW's alcohol value (`22 550D`), also refused
+- MHD's monitor block (`2C 88 01`), which gave E10, matching MHD
+- the identification reads that found the engine software, `00003076501103`
+
+It can't write, clear fault codes or run tests. Use it again if a tune or software update changes what the engine answers. It is built and signed the same way as MEthanol, with its own `package.args`; it needs NBT Manager 0.45.0 or later.
 
 ## Package and permissions
 
