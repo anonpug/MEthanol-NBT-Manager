@@ -147,3 +147,22 @@ Needs an on-car check, with the car stopped:
 3. *Done fueling: update tank* and *Cancel held plan* both work and release the hold.
 4. Ethanol in tank no longer blinks to "--" while the engine is answering.
 5. Everything still open from 0.3.0-beta.1 above.
+
+## Dashboard fueling button: 0.3.0-beta.3 (sequence 9)
+
+Built from `main` at `ea9eac0` (PR #17) as a native QNX program (`make check-native`) in a fresh build folder, with the pinned SDK (`0ea6d572`) and toolchain 1.3.0. Packaged with NBT Manager 0.46.0's `tools/package.py` (`--compress zstd`, `--icon release/icon.png --name MEthanol`) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows `zstd` and `--name` workarounds as 0.3.0-beta.1.
+
+- Program SHA-256 `4adc700d982b5e2a79c07b6860d4eebc00fa818f349c16b83eb3e7fc39e22c35` (2,287,620 bytes), identical to the build from the PR branch. `check_package.py --native` passed.
+- Package SHA-256 `cd540ca24b77d94c5701a96bcf1ee3ace17e1f96cd57a2dc9e9f06974629df58`.
+- Independent check: NBTMGR2 framing and exact manifest; the executable frame (8 MiB window) decodes to the built program; the asset frame holds only `nbt/icon.png` (identical to `release/icon.png`) and `nbt/name.txt` (`MEthanol`); the RSA-3072/SHA-256 signature verifies with the owner's public key, which also verifies smoke.2 and 0.2.0-beta.1 to 0.3.0-beta.2. Sequence 9 is higher than all of them (2 to 8).
+- Permissions unchanged from 0.3.0-beta.2.
+
+Passed off the car: `make test`; `make test-ui` under Cygwin GCC, including the new `dashboard_fueling_button` test; `tests/run_preference_store.sh`; `make check-native`. Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
+
+Needs an on-car check, with the car stopped:
+
+1. It installs as an update over 0.3.0-beta.2 and keeps the saved settings.
+2. The dashboard's fifth button reads *Start fill*; pressing it holds the plan, the button turns *Fill done* in the accent color, and the amounts stay fixed while fueling.
+3. *Fill done* updates the tank and the button returns to *Start fill*.
+4. While the plan is held, E30 to E60 leave the target alone and the footer says to press *Fill done* first.
+5. Everything still open from 0.3.0-beta.2 above.
