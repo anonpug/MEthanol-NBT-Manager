@@ -23,6 +23,7 @@ struct Shared {
   pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
   nbt::app::Diag* diag = NULL;
   bool scan = false, quit = false, scanning = false, scanned = false, live = false;
+  bool live_alcohol = false, live_ethanol = false;
   unsigned generation = 0;
   ethprobe::Result results[RequestCount];
 };
@@ -54,6 +55,7 @@ void* worker(void* arg) {
   for (;;) {
     pthread_mutex_lock(&s.mu);
     const bool quit = s.quit, scan = s.scan, live = s.live;
+    const bool live_alcohol = s.live_alcohol, live_ethanol = s.live_ethanol;
     if (scan) { s.scan = false; s.scanning = true; ++s.generation; }
     pthread_mutex_unlock(&s.mu);
     if (quit) break;
@@ -72,21 +74,35 @@ void* worker(void* arg) {
       pthread_mutex_lock(&s.mu);
       s.scanning = false;
       s.scanned = true;
-      s.live = ethprobe::ethanol_percent(s.results[ethprobe::Ethanol], &pct);
+      s.live_alcohol = ethprobe::alcohol_percent(s.results[ethprobe::Alcohol], &pct);
+      s.live_ethanol = ethprobe::ethanol_percent(s.results[ethprobe::Ethanol], &pct);
+      s.live = s.live_alcohol || s.live_ethanol;
       ++s.generation;
       pthread_mutex_unlock(&s.mu);
       polled = nbt::app::monotonic_ms();
     } else if (live && nbt::app::monotonic_ms() - polled >= 2000) {
-      // Only the ethanol value repeats, to compare with what MHD shows.
+      // Only the values that answered repeat, to compare with what MHD shows.
       polled = nbt::app::monotonic_ms();
-      const ethprobe::Result r = ask(*s.diag, ethprobe::Ethanol);
       double pct = 0;
-      if (ethprobe::ethanol_percent(r, &pct)) nbt::app::log_info("engine check: ethanol %.1f%%", pct);
-      else log_answer(ethprobe::Ethanol, r);
-      pthread_mutex_lock(&s.mu);
-      s.results[ethprobe::Ethanol] = r;
-      ++s.generation;
-      pthread_mutex_unlock(&s.mu);
+      if (live_alcohol) {
+        const ethprobe::Result r = ask(*s.diag, ethprobe::Alcohol);
+        if (ethprobe::alcohol_percent(r, &pct))
+          nbt::app::log_info("engine check: alcohol (550D) %.1f%% raw %u", pct, unsigned(r.answer[3]));
+        else log_answer(ethprobe::Alcohol, r);
+        pthread_mutex_lock(&s.mu);
+        s.results[ethprobe::Alcohol] = r;
+        ++s.generation;
+        pthread_mutex_unlock(&s.mu);
+      }
+      if (live_ethanol) {
+        const ethprobe::Result r = ask(*s.diag, ethprobe::Ethanol);
+        if (ethprobe::ethanol_percent(r, &pct)) nbt::app::log_info("engine check: ethanol (PID 52) %.1f%%", pct);
+        else log_answer(ethprobe::Ethanol, r);
+        pthread_mutex_lock(&s.mu);
+        s.results[ethprobe::Ethanol] = r;
+        ++s.generation;
+        pthread_mutex_unlock(&s.mu);
+      }
     }
     const timespec rest = {0, 100000000L};
     nanosleep(&rest, NULL);
@@ -121,7 +137,7 @@ void fill(View& v, Shared& s, bool channel) {
     p.add_line("Reads the engine computer when you press the knob.");
     p.add_line("Car stopped, ignition on or engine running.");
     p.add_line("Sends read requests only and changes nothing in the car.");
-    p.add_line("Compare the ethanol line with what MHD shows.");
+    p.add_line("Compare the alcohol line with the ethanol % MHD shows.");
     return;
   }
   if (scanning) {

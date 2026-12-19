@@ -40,6 +40,13 @@ int main() {
   Result late;
   late.status = Timeout;
   assert(!ethanol_percent(late, &pct));
+  // 62 55 0D A: A * 100 / 255, the same scale as DME8FF_R's 0.39215686.
+  assert(alcohol_percent(answer({0x62, 0x55, 0x0D, 0x6B}), &pct) && fabs(pct - 41.96) < 0.01);
+  assert(fabs(0x6B * 0.39215686 - pct) < 0.001);
+  assert(alcohol_percent(answer({0x62, 0x55, 0x0D, 0x00}), &pct) && pct == 0.0);
+  assert(!alcohol_percent(answer({0x62, 0x55, 0x0D}), &pct));
+  assert(!alcohol_percent(answer({0x62, 0x55, 0x0E, 0x6B}), &pct));
+  assert(!alcohol_percent(answer({0x7F, 0x22, 0x31}), &pct));
   unsigned code = 0;
   assert(fuel_type(answer({0x41, 0x51, 0x01}), &code) && code == 1);
 
@@ -62,30 +69,33 @@ int main() {
   r[PidsC] = answer({0x41, 0x40, 0x7E, 0xD0, 0x40, 0x00}, ViaMost);
   r[FuelType] = answer({0x41, 0x51, 0x01}, ViaMost);
   r[Ethanol] = answer({0x41, 0x52, 0x6B}, ViaMost);
+  r[Alcohol] = answer({0x62, 0x55, 0x0D, 0xD9}, ViaMost);
   r[SgbdIndex] = answer({0x62, 0xF1, 0x50, 0x00, 0x12}, ViaMost);
   r[Software].status = NoRoute;
   r[Software].via = ViaMost;
   Screen s;
   summarize(r, true, &s);
   assert(!strcmp(s.line[0], "Route to engine computer: MOST tunnel"));
-  assert(!strcmp(s.line[1], "Ethanol (OBD PID 52): E42  (42.0%)  - live, every 2 s"));
-  assert(!strcmp(s.line[2], "Fuel type (PID 51): code 1 (gasoline)"));
-  assert(!strcmp(s.line[3], "OBD support lists 01-20: yes, 21-40: yes, 41-60: yes"));
+  assert(!strcmp(s.line[1], "Alcohol in fuel (DME 22 550D): E85  (85.1%, raw 217)  - live, every 2 s"));
+  assert(!strcmp(s.line[2], "Ethanol (OBD PID 52): E42  (42.0%)  - live, every 2 s"));
+  assert(!strcmp(s.line[3], "Fuel type (PID 51): code 1 (gasoline)"));
   assert(!strcmp(s.line[4], "22 F150: 00 12"));
   assert(!strcmp(s.line[5], "22 F101: no route"));
 
   // PID 52 not supported: the engine refuses it, and the list says so.
   r[PidsC] = answer({0x41, 0x40, 0x7E, 0xD0, 0x00, 0x00});
   r[Ethanol] = answer({0x7F, 0x01, 0x12});
+  r[Alcohol] = answer({0x7F, 0x22, 0x31});
   summarize(r, false, &s);
-  assert(!strcmp(s.line[1], "Ethanol (OBD PID 52): refused by engine (7F 12) - not listed as supported"));
+  assert(!strcmp(s.line[1], "Alcohol in fuel (DME 22 550D): refused by engine (7F 31)"));
+  assert(!strcmp(s.line[2], "Ethanol (OBD PID 52): refused by engine (7F 12) - not listed as supported"));
 
   // Nothing reached the engine computer.
   Result none[RequestCount];
   for (Result& x : none) x.status = NoRoute;
   summarize(none, false, &s);
   assert(!strcmp(s.line[0], "Route to engine computer: none answered"));
-  assert(!strcmp(s.line[3], "OBD support lists 01-20: no route, 21-40: no route, 41-60: no route"));
+  assert(!strcmp(s.line[1], "Alcohol in fuel (DME 22 550D): no route"));
   for (const auto& line : s.line) assert(strlen(line) < sizeof s.line[0] - 1);
 
   puts("Engine check model tests passed");

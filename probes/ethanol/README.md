@@ -15,13 +15,14 @@ Only these requests, to the engine computer, when you press the knob (`probe.hpp
 | OBD `01 00`, `01 20`, `01 40` | Which OBD values the engine computer lists as supported, including `0x52` |
 | OBD `01 51` | Fuel type code |
 | OBD `01 52` | Ethanol fuel % (SAE J1979: `A × 100 / 255`); repeated every 2 s when it answers, to compare with MHD |
+| UDS `22 550D` | BMW's own alcohol in fuel (`PROZENT_ALK_KRST`, one byte × 0.39215686 %, i.e. `A × 100 / 255`) from the `DME8FF_R` description; repeated every 2 s when it answers (0.2.0) |
 | UDS `22 F150`, `22 F101` | Identification, to find the engine computer's software for MHD's ethanol value |
 
 The signed package allows the engine computer only, and reads only (`--bridge-diag 12:read`); NBT Manager refuses anything else before it leaves the head unit. No writes, fault-code reads or clears, tests or session changes. It does not read the VIN. An update's health check starts the program without opening diagnostics.
 
 ## On the car
 
-Car stopped, ignition on or engine running. Open **MEthanol engine check** in App Manager and press the knob. The screen shows the route (the gateway through the MHD adapter, or the MOST tunnel), the ethanol value if the engine computer answers, the fuel type, which OBD lists answered, and the start of the two identification answers. Every answer is also written in full to the NBT Manager log (`engine check:` lines). BACK leaves.
+Car stopped, ignition on or engine running. Open **MEthanol engine check** in App Manager and press the knob. The screen shows the route (the gateway through the MHD adapter, or the MOST tunnel), the alcohol value from `22 550D` and the OBD ethanol value if the engine computer answers them, the fuel type, and the start of the two identification answers. Every answer is also written in full to the NBT Manager log (`engine check:` lines). BACK leaves.
 
 Try it twice: once with the MHD adapter in the OBD port and once without it, so the MOST tunnel is used.
 
@@ -30,8 +31,8 @@ Try it twice: once with the MHD adapter in the OBD port and once without it, so 
 ```sh
 make test                                   # desktop model tests
 make qnx NBT_SDK_DIR=/path/to/sdk           # SDK 0ea6d572, toolchain 1.3.0
-python3 /path/to/manager/tools/package.py @package.args --version 0.1.0 --sequence 1 \
-  --compress none --key /path/to/private.pem --output meethprobe-0.1.0.nbt build/meethprobe
+python3 /path/to/manager/tools/package.py @package.args --version 0.2.0 --sequence 2 \
+  --compress none --key /path/to/private.pem --output meethprobe-0.2.0.nbt build/meethprobe
 ```
 
 ## Results on the car (2026-12-19, meethprobe 0.1.0)
@@ -54,5 +55,11 @@ Full `22 F101` answer: `62 F1 01 01 01 00 06 26 11 18 8F 04 D2 01 00 00 00 10 00
 The engine computer holds MHD's live ethanol content (its CAN ECA settings are in the XDF for this software), but its memory address, size and scaling for `00003076501103` are not known. MHD's logger reads it (MHD's `UserChannels.xml` format describes a channel as an address, a size and a scaling), so MHD or the BMW-XDFs author may provide them. With them, the probe can define and read that value through the MOST tunnel with the `read` class (`2C` dynamic identifier, then `22`), each request within the tunnel's 16-byte limit, to compare with MHD before MEthanol uses it.
 
 Other routes considered: a small CAN-to-Wi-Fi/Bluetooth adapter reading the ECA-CAN's own message and sending it to a native app through NBT Manager's `net` or `spp` channel (needs hardware and the ECA-CAN message format), or estimating the blend after each fill from the car's fuel level (no live reading).
+
+## 0.2.0: BMW's own alcohol value
+
+[iDriveDeck](https://github.com/inotbarnacle/iDriveDeck) (MIT) reads the tune's active ethanol with MHD+'s own monitor request `2C 88 01` (reply `6C 88`, 38 bytes, ethanol % in byte 17), which works on this car. NBT Manager's diagnostics policy cannot send it: the `read` class allows only `2C 01/02/03`, and every other request is refused on the head unit (status 2), whatever the package asks for. That would need a change in NBT Manager itself.
+
+The live data app of [cauliflowermossgrape/idrive7-apps](https://github.com/cauliflowermossgrape/idrive7-apps) (`apps/live_data/useful.js`) reads "Ethanol in the fuel" from DID `550D`, with OBD `52` as its fallback. Its index (`builtin/sgbd_index.json`) maps this car's `22 F150` answer, `12 0F2428`, to `DME8FF_R`, whose description defines `550D` as `PROZENT_ALK_KRST`, "Prozent Alkohol im Kraftstoff", one unsigned byte × 0.39215686 %. A `22` read is in the `read` class and fits the MOST tunnel. Whether MHD's flex fuel code fills this BMW value is what 0.2.0 has to show on the car: compare its alcohol line with the ethanol % in MHD.
 
 MEthanol itself is an SDK module and cannot use the diagnostics channel; a live engine reading in MEthanol means building it as a native QNX program like this probe.

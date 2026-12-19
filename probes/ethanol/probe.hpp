@@ -20,13 +20,16 @@ struct Request {
   uint8_t uds[3];
   uint8_t size;
 };
-enum Index { PidsA, PidsB, PidsC, FuelType, Ethanol, SgbdIndex, Software, RequestCount };
+enum Index { PidsA, PidsB, PidsC, FuelType, Ethanol, Alcohol, SgbdIndex, Software, RequestCount };
 static const Request kRequests[RequestCount] = {
     {"OBD 01 00 (PIDs 01-20)", {0x01, 0x00, 0}, 2},
     {"OBD 01 20 (PIDs 21-40)", {0x01, 0x20, 0}, 2},
     {"OBD 01 40 (PIDs 41-60)", {0x01, 0x40, 0}, 2},
     {"OBD 01 51 (fuel type)", {0x01, 0x51, 0}, 2},
     {"OBD 01 52 (ethanol %)", {0x01, 0x52, 0}, 2},
+    // BMW's own "Prozent Alkohol im Kraftstoff" (PROZENT_ALK_KRST) in the
+    // DME8FF_R description, which 22 F150 0F 24 28 selects on this car.
+    {"UDS 22 550D (alcohol in fuel)", {0x22, 0x55, 0x0D}, 3},
     {"UDS 22 F150", {0x22, 0xF1, 0x50}, 3},
     {"UDS 22 F101", {0x22, 0xF1, 0x01}, 3},
 };
@@ -90,6 +93,14 @@ inline bool ethanol_percent(const Result& r, double* pct) {
   *pct = r.answer[2] * 100.0 / 255.0;
   return true;
 }
+// 62 55 0D A: alcohol in the fuel, A * 0.39215686 % (A * 100 / 255), per
+// DME8FF_R's STAT_PROZENT_ALK_KRST_WERT (u8). Whether MHD's flex fuel code
+// fills it is what the car has to show.
+inline bool alcohol_percent(const Result& r, double* pct) {
+  if (!positive(kRequests[Alcohol], r) || r.size < 4) return false;
+  *pct = r.answer[3] * 100.0 / 255.0;
+  return true;
+}
 // 41 51 A: fuel type code (SAE J1979: 1 gasoline, 3 ethanol, ...).
 inline bool fuel_type(const Result& r, unsigned* code) {
   if (!positive(kRequests[FuelType], r) || r.size < 3) return false;
@@ -127,6 +138,7 @@ struct Screen {
   char line[6][160];
 };
 inline void summarize(const Result (&r)[RequestCount], bool live, Screen* s) {
+  const char* every = live ? "  - live, every 2 s" : "";
   // Route: the first request that reached anything.
   int via = ViaNone;
   for (unsigned i = 0; i < RequestCount && via == ViaNone; ++i)
@@ -135,33 +147,31 @@ inline void summarize(const Result (&r)[RequestCount], bool live, Screen* s) {
   snprintf(s->line[0], sizeof s->line[0], "Route to engine computer: %s", via == ViaNone ? "none answered" : via_name(via));
 
   double pct = 0;
+  if (alcohol_percent(r[Alcohol], &pct))
+    snprintf(s->line[1], sizeof s->line[1], "Alcohol in fuel (DME 22 550D): E%.0f  (%.1f%%, raw %u)%s", pct, pct,
+             unsigned(r[Alcohol].answer[3]), every);
+  else {
+    describe(kRequests[Alcohol], r[Alcohol], text, sizeof text);
+    snprintf(s->line[1], sizeof s->line[1], "Alcohol in fuel (DME 22 550D): %s", text);
+  }
+
   const int listed = pid_supported(r[PidsC], 0x40, 0x52);
   if (ethanol_percent(r[Ethanol], &pct))
-    snprintf(s->line[1], sizeof s->line[1], "Ethanol (OBD PID 52): E%.0f  (%.1f%%)%s", pct, pct,
-             live ? "  - live, every 2 s" : "");
+    snprintf(s->line[2], sizeof s->line[2], "Ethanol (OBD PID 52): E%.0f  (%.1f%%)%s", pct, pct, every);
   else {
     describe(kRequests[Ethanol], r[Ethanol], text, sizeof text);
-    snprintf(s->line[1], sizeof s->line[1], "Ethanol (OBD PID 52): %s%s", text,
+    snprintf(s->line[2], sizeof s->line[2], "Ethanol (OBD PID 52): %s%s", text,
              listed == 0 ? " - not listed as supported" : listed == 1 ? " - listed as supported" : "");
   }
 
   unsigned code = 0;
   if (fuel_type(r[FuelType], &code))
-    snprintf(s->line[2], sizeof s->line[2], "Fuel type (PID 51): code %u%s", code,
+    snprintf(s->line[3], sizeof s->line[3], "Fuel type (PID 51): code %u%s", code,
              code == 1 ? " (gasoline)" : code == 3 ? " (ethanol)" : "");
   else {
     describe(kRequests[FuelType], r[FuelType], text, sizeof text);
-    snprintf(s->line[2], sizeof s->line[2], "Fuel type (PID 51): %s", text);
+    snprintf(s->line[3], sizeof s->line[3], "Fuel type (PID 51): %s", text);
   }
-
-  const Index lists[3] = {PidsA, PidsB, PidsC};
-  char part[3][24];
-  for (unsigned i = 0; i < 3; ++i) {
-    const Result& x = r[lists[i]];
-    snprintf(part[i], sizeof part[i], "%s", positive(kRequests[lists[i]], x) ? "yes" :
-             x.status == Ok ? "refused" : status_name(x.status));
-  }
-  snprintf(s->line[3], sizeof s->line[3], "OBD support lists 01-20: %s, 21-40: %s, 41-60: %s", part[0], part[1], part[2]);
 
   describe(kRequests[SgbdIndex], r[SgbdIndex], text, sizeof text);
   snprintf(s->line[4], sizeof s->line[4], "22 F150: %s", text);
