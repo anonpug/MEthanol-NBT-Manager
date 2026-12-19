@@ -539,8 +539,8 @@ void dashboard_fueling_button() {
 }
 
 // A dashboard press whose change can't be saved says so in the footer, as the
-// settings pages do. Every input retries the save; the warning stays until a
-// retry works.
+// settings pages do. A failed write is tried again when the settings change,
+// not on every knob click in between.
 void dashboard_save_warning() {
   FakeEngine engine;
   Dial d(&engine);
@@ -550,22 +550,145 @@ void dashboard_save_warning() {
   store.next = methanol::SettingsStore::Saved::Failed;
   assert(d.ui.dashboard_event(kNavSelect) && d.ui.model().prefs().target == 30 && store.saves == 1);
   assert(same(d.dashboard().footer, "Changed, but not saved on the head unit."));
-  d.ui.dashboard_event(kNavNext);
-  assert(store.saves == 2 && same(d.dashboard().footer, "Changed, but not saved on the head unit."));
   store.next = methanol::SettingsStore::Saved::Ok;
+  for (int i = 0; i < 3; ++i) d.ui.dashboard_event(i % 2 ? kNavPrev : kNavNext);
+  assert(store.saves == 1 && same(d.dashboard().footer, "Changed, but not saved on the head unit."));
+  // Pressing the same preset again changes nothing, so it writes nothing.
+  assert(d.ui.preset_focus() == 1);
   d.ui.dashboard_event(kNavPrev);
-  assert(store.saves == 3 && same(d.dashboard().footer, "Ethanol from engine, fuel level from car"));
-  // Saved now: moving along the row writes nothing more.
-  d.ui.dashboard_event(kNavNext);
-  assert(store.saves == 3);
+  assert(d.ui.dashboard_event(kNavSelect) && store.saves == 1);
+  // The next change writes, and a confirmed save clears the warning. (E40 is
+  // the saved default, so pressing it would write nothing: use E50.)
+  d.ui.dashboard_event(kNavNext); d.ui.dashboard_event(kNavNext);
+  assert(d.ui.dashboard_event(kNavSelect) && d.ui.model().prefs().target == 50 && store.saves == 2);
+  assert(same(d.dashboard().footer, "Ethanol from engine, fuel level from car"));
   store.next = methanol::SettingsStore::Saved::Uncertain;
-  assert(d.ui.dashboard_event(kNavSelect) && d.ui.model().prefs().target == 40 && store.saves == 4);
+  d.ui.dashboard_event(kNavNext);
+  assert(d.ui.dashboard_event(kNavSelect) && store.saves == 3);
   assert(same(d.dashboard().footer, "Changed. The head unit did not confirm the save."));
   // Pressing the preset that is already set changes nothing and warns of nothing.
   store.next = methanol::SettingsStore::Saved::Failed;
   d.ui.dashboard_event(kNavPrev); d.ui.dashboard_event(kNavNext);
-  assert(d.ui.dashboard_event(kNavSelect) && store.saves == 4);
+  assert(d.ui.dashboard_event(kNavSelect) && store.saves == 3);
   assert(same(d.dashboard().footer, "Ethanol from engine, fuel level from car"));
+}
+
+// The editor says "Saved." only when the head unit holds the value.
+void saved_only_when_written() {
+  FakeEngine engine;
+  {
+    Dial d(&engine); MemoryStore store; d.ui.use_store(&store);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    store.next = methanol::SettingsStore::Saved::Failed;
+    d.open(FuelMenu::Plan); d.press("Target blend"); d.turn(1); d.key(kNavSelect);
+    assert(store.saves == 1 && same(d.ui.notice(), "Changed, but not saved on the head unit."));
+    // Pressing the same value again: still not on the head unit, never "Saved."
+    d.press("Target blend"); d.key(kNavSelect);
+    assert(store.saves == 1 && same(d.ui.notice(), "Changed, but not saved on the head unit."));
+    // Editor clicks don't write; the next change does.
+    store.next = methanol::SettingsStore::Saved::Ok;
+    d.press("Target blend"); d.turn(3);
+    assert(store.saves == 1);
+    d.key(kNavSelect);
+    assert(store.saves == 2 && same(d.ui.notice(), "Saved."));
+  }
+  {
+    MemoryStore store; store.unreadable = true;
+    Dial d(&engine); d.ui.use_store(&store);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    d.open(FuelMenu::Plan); d.press("Target blend"); d.turn(1); d.key(kNavSelect);
+    assert(same(d.ui.notice(), "Changed for now. Saved settings could not be read."));
+    d.press("Target blend"); d.key(kNavSelect);
+    assert(store.saves == 0 && same(d.ui.notice(), "Changed for now. Saved settings could not be read."));
+  }
+}
+
+// Fill done never applies a held plan that the current readings contradict,
+// and inputs the plan depends on wait for the hold, so Fill done can't
+// overwrite a correction. Normal fueling still holds right through.
+void fill_done_checks_the_tank() {
+  {
+    FakeEngine engine; Dial d(&engine);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    for (int i = 0; i < 4; ++i) d.ui.dashboard_event(kNavNext);
+    d.ui.dashboard_event(kNavSelect);
+    assert(d.ui.plan_held());
+    now += 1000; d.feed.set(2, 65); engine.set(10);  // more than the 60 L Tank size
+    d.ui.dashboard_event(kNavSelect);
+    assert(d.ui.plan_held() && same(d.dashboard().footer, "Fuel in tank is more than Tank size. Check Tank page."));
+    now += 1000; d.feed.set(3, 59); engine.set(10);
+    d.ui.dashboard_event(kNavSelect);
+    assert(!d.ui.plan_held() && same(d.dashboard().footer, "Tank updated to the planned blend."));
+  }
+  {
+    FakeEngine engine; Dial d(&engine);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    d.open(FuelMenu::Tank); d.press("Fuel level");  // Manual
+    d.press("Fuel in tank"); d.key(kNavSelect);
+    d.open(FuelMenu::Plan); d.press("Start fueling: hold plan");
+    assert(d.ui.plan_held());
+    d.open(FuelMenu::Tank);
+    const std::string level = d.value("Fuel in tank");
+    d.press("Fuel in tank");
+    assert(same(d.ui.notice(), "Cancel the held plan to change this.") && level == d.value("Fuel in tank"));
+    d.press("Ethanol source");
+    assert(same(d.ui.notice(), "Cancel the held plan to change this.") && !d.ui.model().prefs().ethanol_manual);
+  }
+}
+
+// A reading that adds or removes a Plan row above the focus keeps the focus
+// on the same action; a vanished action never hands its press to another.
+void focus_stays_on_its_action() {
+  FakeEngine engine; Dial d(&engine);
+  me_prefs p = d.ui.model().prefs(); p.target = 40; assert(d.ui.model().update_prefs(p));
+  d.feed.set(1, 32); engine.set(10); now += 1000;
+  d.open(FuelMenu::Plan);
+  const size_t start = d.row("Start fueling: hold plan");
+  assert(start < d.page.item_count());
+  for (size_t n = 0; n < 10 && d.page.focus != start; ++n) d.key(kNavNext);
+  assert(d.page.focus == start);
+  // Find a level at which the plan stops being ready (the Closest row appears).
+  unsigned liters = 33, seq = 1;
+  for (; liters <= 60; ++liters) {
+    now += 1000; d.feed.set(++seq, liters); engine.set(10); d.draw();
+    if (d.has("Use closest reachable blend") || !d.has("Start fueling: hold plan")) break;
+  }
+  assert(liters <= 60);
+  Item item = {}; d.page.items->get(d.page.focus, item);
+  assert(!same(item.text, "Use closest reachable blend"));
+  d.key(kNavSelect);
+  assert(d.ui.model().prefs().target == 40);
+  printf("focus check: at %u L the focus went to \"%s\"\n", liters, item.text);
+}
+
+// What the car changes after a frame was drawn is noticed, so a reading that
+// arrives just after the first draw is never left off the screen.
+void redraw_after_late_reading() {
+  FakeEngine engine; Dial d(&engine);
+  engine.set(10); now += 1000;
+  d.dashboard();
+  assert(!d.ui.live_changed());
+  d.feed.set(1, 30);  // arrives after the frame
+  assert(d.ui.live_changed());
+  assert(same(d.dashboard().remaining, "7.93 gal  (50%)") && !d.ui.live_changed());
+}
+
+// The dashboard's help names the right fix for each engine answer.
+void engine_help_matches_the_answer() {
+  using methanol::engine::Status;
+  const struct { Status s; const char* what; const char* detail; const char* footer; } cases[] = {
+    {Status::NoChannel, "Engine data off", "Allow it in NBT Manager", "Engine data not allowed in NBT Manager"},
+    {Status::NotAllowed, "Engine data refused", "Update NBT Manager", "Engine data needs NBT Manager 0.45 or later"},
+    {Status::NoMhd, "No MHD ethanol", "Set Manual on Tank page", "No MHD ethanol: use Manual (Tank page)"},
+    {Status::Unreadable, "Ethanol unreadable", "Set Manual on Tank page", "Engine ethanol unreadable: use Manual"},
+    {Status::NoAnswer, "Waiting for ethanol", "Turn the ignition on", "Waiting for engine ethanol"},
+  };
+  for (const auto& c : cases) {
+    FakeEngine engine; Dial d(&engine);
+    d.feed.set(1, 20); engine.fail(c.s); now += 1000;
+    const methanol::Dashboard x = d.dashboard();
+    assert(same(x.reason, c.what) && same(x.reason_detail, c.detail) && same(x.footer, c.footer));
+  }
 }
 
 // When there is nothing to add, the ADD FUEL panel says why instead of
@@ -847,6 +970,11 @@ int main(int argc, char** argv) {
   dashboard_fueling_button();
   dashboard_save_warning();
   dashboard_no_plan_reason();
+  saved_only_when_written();
+  fill_done_checks_the_tank();
+  focus_stays_on_its_action();
+  redraw_after_late_reading();
+  engine_help_matches_the_answer();
   unreadable_settings_are_kept();
   volumes_keep_their_value();
   closest_and_footer();

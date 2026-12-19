@@ -176,7 +176,7 @@ int main(int argc, char** argv) {
 
 #if !defined(ME_HOST_PREVIEW)
   // The car's fuel level can change with no input (while fueling).
-  uint64_t live_checked = 0, live_shown = preview.live_key();
+  uint64_t live_checked = 0;
 #endif
   for (;;) {
     const uint64_t now = nbt::app::monotonic_ms();
@@ -276,12 +276,11 @@ int main(int argc, char** argv) {
     }
 
 #if !defined(ME_HOST_PREVIEW)
-    // About once a second: redraw only if the fuel level or plan changed.
+    // About once a second: redraw only if the fuel level or plan changed
+    // since the frame on screen was drawn.
     if (now - live_checked >= 1000) {
       live_checked = now;
-      const uint64_t live = preview.live_key();
-      if (live != live_shown) {
-        live_shown = live;
+      if (preview.live_changed()) {
         if (settings_visible) draw_settings();
         else { preview.update_dashboard(dashboard); needs_frame = true; }
       }
