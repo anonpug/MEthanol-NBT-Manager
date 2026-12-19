@@ -15,13 +15,13 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 
 | Tested on the car | Tested off the car | Still needed |
 | --- | --- | --- |
-| Dashboard smoke build, tap BACK to App Manager, read-only gear and speed delivery to a separate probe. | Simplified four-page fuel settings on the real rotary dispatch and offscreen renderer; car fuel level with change-only delivery, Manager re-subscription, unreadable and over-capacity values; signed-package format checks. | Install over the previous build, `sensors.fuel` delivery and its units on this car, and everything listed in the [on-car record](docs/ON-CAR-VALIDATION.md). |
+| Dashboard smoke build, tap BACK to App Manager, read-only gear and speed delivery to a separate probe. | Simplified four-page fuel settings on the real rotary dispatch and offscreen renderer; car fuel level with change-only delivery, Manager re-subscription, unreadable and over-capacity values; settings kept between launches, including failed and unconfirmed writes; signed-package format checks. | Install over the previous build, `sensors.fuel` delivery and its units on this car, settings surviving an app restart, and everything listed in the [on-car record](docs/ON-CAR-VALIDATION.md). |
 
 [On-car smoke-test record](docs/ON-CAR-VALIDATION.md) · [Park-only rules](docs/PARK-ONLY.md) · [Native Park event bench](docs/PARK-EVENTS.md)
 
 ## What it does
 
-The dashboard keeps the original three-panel layout and six presets. **US gallons** are the default; choose **Liters** on the **Tank** page. **BMW Orange** (`#FF5500`) is the default accent, matching the [MTools Factory orange swatch](https://github.com/CalgonDD/Custom-ID6-Apps/blob/v2.0.1/source/native/tools/mtools_accent_pages.py#L22); pick another under **Display** or with NBT Manager's **Accent color** setting.
+The dashboard keeps the original three-panel layout and six presets. **US gallons** are the default; choose **Liters** on the **Tank** page. **BMW Orange** (`#FF5500`) is the default accent, matching the [MTools Factory orange swatch](https://github.com/CalgonDD/Custom-ID6-Apps/blob/v2.0.1/source/native/tools/mtools_accent_pages.py#L22); pick another under **Display** or with NBT Manager's **Accent color** setting. A color picked in the app stays until you pick another or change Manager's setting.
 
 On the car, **OPTION** opens four pages:
 
@@ -32,9 +32,11 @@ On the car, **OPTION** opens four pages:
 | **Pump fuel** | The ethanol content posted on the gasoline and flex fuel pumps. |
 | **Display** | Accent color and *Restore BMW Orange*. |
 
-Values are used as soon as they are saved; there are no separate confirmation steps. Turn to change a value (quick turns move faster), press to save, BACK to cancel. Settings are not yet saved between launches.
+Values are used as soon as they are saved; there are no separate confirmation steps. Turn to change a value (quick turns move faster), press to save, BACK to cancel.
 
-**Automatic fuel level.** With car data allowed in NBT Manager, the app reads iDrive's `sensors.fuel` value (`tanklevel`, liters). iDrive only sends it when the level changes, so the app keeps the last value it received while it runs. If the value is missing, unreadable or larger than Tank size, the Tank page says so; set Fuel level to Manual to type it from the gauge.
+**Settings kept between launches.** Everything on the four pages and the entered **Ethanol in tank** is saved when you change it and restored the next time the app opens. **Fuel in tank** is not kept, because it changes as you drive: the car's value is read again, or enter it again in Manual. The file is `methanol-preferences.bin` in the app's own NBT Manager data folder; it is written only on a launch from the menu, never during an update's health check, and only when a value actually changes. The **Display** page says whether saving works on your head unit. See [preference storage](docs/preference-storage.md).
+
+**Automatic fuel level.** With car data allowed in NBT Manager, the app reads iDrive's `sensors.fuel` value (`tanklevel`, liters). iDrive only sends it when the level changes, so the app keeps the last value it received while it runs. The dashboard and the open page update by themselves when it changes, for example while fueling. If the value is missing, unreadable or larger than Tank size, the Tank page says so; set Fuel level to Manual to type it from the gauge.
 
 ## Preview
 
@@ -47,7 +49,7 @@ Values are used as soon as they are saved; there are no separate confirmation st
 <img src="docs/assets/vehicle/tank-auto.png" alt="Tank page with the fuel level from the car" width="960">
 <img src="docs/assets/vehicle/tank-manual.png" alt="Tank page with a manual fuel level" width="960">
 <img src="docs/assets/vehicle/pump-fuel.png" alt="Pump fuel page" width="960">
-<img src="docs/assets/vehicle/display.png" alt="Display page" width="960">
+<img src="docs/assets/vehicle/display.png" alt="Display page with Blue selected and settings kept between launches" width="960">
 
 </details>
 
@@ -115,7 +117,7 @@ Values are used as soon as they are saved; there are no separate confirmation st
 
 ## Tank capacity
 
-Under **Vehicle and units**, you can enter a capacity manually or explicitly select the factory specification for the **U.S. 2017 BMW 340i xDrive Sedan**. Automatic estimates require multiple independently fresh, compatible fuel observations and a separate confirmation. This has not been verified on a head unit. See [what capacity detection needs](docs/CAPACITY.md).
+On the car, **Tank size** on the **Tank** page starts at the factory specification for the **U.S. 2017 BMW 340i xDrive Sedan** (60 L / 15.85 gal); change it there if yours differs. The desktop harness's **Vehicle and units** page also has an automatic estimate, which needs several fresh, compatible fuel observations and a separate confirmation; it is not in the car build and has not been verified on a head unit. See [what capacity detection needs](docs/CAPACITY.md).
 
 <details>
 <summary>Alternate accent example (off-car)</summary>
@@ -128,7 +130,7 @@ Under **Vehicle and units**, you can enter a capacity manually or explicitly sel
 
 ## Performance and release readiness
 
-See [what changed and how it was tested](docs/OPTIMIZATION.md). Faster rendering, a smaller module and an appearance setting do not unlock the car planner.
+See [what changed and how it was tested](docs/OPTIMIZATION.md).
 
 ## Compatibility
 
@@ -136,7 +138,8 @@ See [what changed and how it was tested](docs/OPTIMIZATION.md). Faster rendering
 | --- | --- |
 | Linux desktop | Planner tests and SDK-rendered dashboard and settings checks passed. The graphical preview requires X11, EGL and GLES development libraries. |
 | NBT Manager ARM module | Built with the pinned SDK and passed the NBTFoundry ABI 1.1 checker. This verifies the module format, not vehicle behavior. |
-| BMW NBT Evo ID6, `NBTevo_P18362I` | The owner verified the locked dashboard and BACK tap on NBT Manager 0.42.0. The interactive planner is not enabled. |
+| BMW NBT Evo ID6, `NBTevo_P18362I` | The owner verified the locked dashboard and BACK tap (0.1.0-smoke.2) on NBT Manager 0.42.0. The 0.2.0 betas, with the planner editable, have not been confirmed on the car yet. |
+| NBT Manager 0.42.0 to 0.44.0 | Packages are made with Manager's `tools/package.py`, which is identical in 0.42.0 and 0.44.0, as are the car-data plugin and the app data folder. 0.44.0 needs no app changes; it only adds an optional `NBT_MOTION=off` hint, which this app does not need because it has no animations. |
 
 MEthanol is intended to open in **NBT Manager’s App Manager**, not as an app under **My Vehicle**. Building this source alone does not create a signed package. See the [vehicle smoke-test record](docs/ON-CAR-VALIDATION.md) and [manual planner integration checks](docs/MANUAL-PLANNER.md).
 
@@ -148,12 +151,14 @@ MEthanol follows the official template’s module and Manager lifecycle. See the
 
 Run `make test` with Make, GCC, G++ and Python 3 to test the planner without an SDK or a vehicle. See the [review fixes](docs/REVIEW-FIXES.md) for what changed and what still blocks installation. The [developer guide](docs/DEVELOPMENT.md) covers the pinned SDK, ARM build, and off-car checks. The [parity and release checklist](docs/PARITY.md) separates the preview from vehicle features that still need validation.
 
-## Before enabling the planner in a vehicle build
+## Park gate
+
+The owner's vehicle builds since 0.2.0-beta.1 have **no gear or Park gate**, by the owner's choice, for a car that is not road-legal. The earlier Park-only work stays in the repository for any build meant for other cars:
 
 - Verify a trusted baseline of actual Park engagement and loss-aware updates on the head unit. Leaving Park, missing or conflicting evidence, or a lost feed must lock editing; a cached P never qualifies.
-- Verify camera and parking-sensor priority, focus loss, clean close/reopen and reboot behavior. A new session must not accept queued inputs, old confirmations or an interrupted fuel plan.
 - Confirm the [native event prototype](docs/PARK-EVENTS.md) against the real interface. The 4,410 host-only assertions exercise simulated transitions and loss, not proof of stock Manager's gear interface.
-- Any private package uses NBT Manager’s [developer-signing route](https://nbtfoundry.github.io/developers.html) and separate approval on iDrive. Neither test fixtures nor simulated readings are part of a signed vehicle build.
+
+Either way, check camera and parking-sensor priority, focus loss, clean close/reopen and reboot behavior on the car. Private packages use NBT Manager’s [developer-signing route](https://nbtfoundry.github.io/developers.html) and separate approval on iDrive. Neither test fixtures nor simulated readings are part of a signed vehicle build.
 
 ## Credits
 

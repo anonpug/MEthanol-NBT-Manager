@@ -137,9 +137,9 @@ $(BUILD_DIR)/test-fuel-menu: tests/test_fuel_menu.cpp $(test_objs) $(offscreen_o
 # vehicle inputs. This executable is never packaged or distributed.
 check-lifecycle: $(BUILD_DIR)/lifecycle-fixture
 	$(PYTHON) tests/test_lifecycle.py "$<"
-$(BUILD_DIR)/lifecycle-fixture: src/main.cpp $(BUILD_DIR)/mix-test.o $(NBT_SDK_UI_HOST_LIBS) $(host_stamp)
-	$(CXX) $(filter-out -DME_HOST_PREVIEW=1,$(host_cxx)) -UME_HOST_PREVIEW $(dep) $< \
-		$(BUILD_DIR)/mix-test.o $(NBT_SDK_UI_HOST_LIBS) $(host_link) -o $@
+$(BUILD_DIR)/lifecycle-fixture: src/main.cpp src/preference_store.cpp $(test_objs) $(NBT_SDK_UI_HOST_LIBS) $(host_stamp)
+	$(CXX) $(filter-out -DME_HOST_PREVIEW=1,$(host_cxx)) -UME_HOST_PREVIEW $(dep) $< src/preference_store.cpp \
+		$(test_objs) $(NBT_SDK_UI_HOST_LIBS) $(host_link) -o $@
 
 ifneq ($(mod_goals),)
 # A module must use the pinned tools, not a path or command-line override
@@ -162,7 +162,7 @@ NBT_MOD_LDFLAGS += --strip-debug
 else ifneq ($(ME_KEEP_DWARF),1)
 $(error ME_KEEP_DWARF must be 0 or 1)
 endif
-module_objs := $(BUILD_DIR)/main-mod.o $(BUILD_DIR)/mix-mod.o $(BUILD_DIR)/state-mod.o
+module_objs := $(BUILD_DIR)/main-mod.o $(BUILD_DIR)/mix-mod.o $(BUILD_DIR)/state-mod.o $(BUILD_DIR)/prefs-mod.o
 module_stamp := $(BUILD_DIR)/.module-config
 module_image := $(BUILD_DIR)/methanol.so
 module_license := MPL-2.0 AND MIT
@@ -187,6 +187,9 @@ $(BUILD_DIR)/mix-mod.o: src/core/methanol_mix.c $(module_stamp) | nbt-sdk-mod
 	$(NBT_MOD_CC) $(module_c) $(dep) -c $< -o $@
 $(BUILD_DIR)/state-mod.o: src/core/methanol_state.c $(module_stamp) | nbt-sdk-mod
 	$(NBT_MOD_CC) $(module_c) $(dep) -c $< -o $@
+# Settings file in Manager's data folder, with the QNX6 commit sequence.
+$(BUILD_DIR)/prefs-mod.o: src/preference_store.cpp $(module_stamp) | nbt-sdk-mod
+	$(NBT_MOD_CXX) $(module_cxx) -DME_PREFS_MANAGER_QNX6=1 $(dep) -c $< -o $@
 # The SDK checker needs both files. If either one is lost, relink the pair.
 $(module_image) $(module_image).map &: $(module_objs) $(NBT_SDK_MOD_DEPS) $(module_stamp)
 	$(call nbt_module_link,$(module_image),$(module_objs),$(module_license))

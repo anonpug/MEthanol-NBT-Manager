@@ -22,6 +22,17 @@ class FuelFeed {
   virtual bool read(char* value, size_t size, uint64_t* sequence) = 0;
 };
 
+// Where settings are kept between launches. The vehicle uses NBT Manager's
+// data folder; tests supply their own.
+class SettingsStore {
+ public:
+  enum class Saved { Ok, Failed, Uncertain };
+  virtual ~SettingsStore() {}
+  // Fill a new, unused workspace with the saved settings; false when none.
+  virtual bool load(Workspace& fresh) = 0;
+  virtual Saved save(const Workspace& current) = 0;
+};
+
 // The vehicle's fuel settings: four short pages instead of the development
 // harness's nine. Inputs the driver enters are used as entered; there are no
 // separate confirmation steps and no gear or Park gate.
@@ -53,6 +64,54 @@ class FuelMenu {
 
   Workspace& model() { return model_; }
   Screen screen() const { return screen_; }
+
+  // Restore the saved settings, then keep each change. Call once, right
+  // after construction, and only for a user launch (never a health check).
+  // Kept: every setting on the four pages and the entered tank ethanol.
+  // Not kept: Fuel in tank, which changes as the car is driven.
+  void use_store(SettingsStore* store) {
+    store_ = store;
+    if (!store_) return;
+    Workspace fresh;
+    bool outdated = false;
+    if (store_->load(fresh)) {
+      me_prefs p = fresh.prefs();
+      p.ethanol_manual = 1;
+      if (!(p.capacity > 0)) p.capacity = factory_liters();
+      restored_ = model_.update_prefs(p);
+      if (restored_) {
+        // Keep the app's own color unless NBT Manager's setting changed since.
+        if (!fresh.manager_accent() || fresh.manager_accent() == model_.manager_accent())
+          model_.set_accent_rgb(fresh.accent_rgb());
+        else outdated = true;  // record it, so a later change back is not mistaken for no change
+        double ethanol = 0;
+        if (fresh.saved_ethanol(&ethanol)) me_manual(&model_.state, 1, ethanol);
+      }
+    }
+    saved_valid_ = model_.encode(saved_, sizeof saved_) && !outdated;  // what the store holds, or defaults
+    if (outdated) persist();
+    refresh();
+  }
+  bool restored() const { return restored_; }
+  // NBT Manager's accent setting: at startup (before use_store) and when it
+  // changes while the app runs.
+  bool apply_accent(uint32_t rgb) {
+    model_.note_manager_accent(rgb);
+    const bool ok = model_.set_accent_rgb(rgb);
+    persist();
+    return ok;
+  }
+  // What the car can change without any input: the fuel level and the plan
+  // it feeds. Also keeps the car's value fresh. Redraw when this changes.
+  uint64_t live_key() {
+    refresh();
+    const me_view r = me_get_readings(&model_.state, now_);
+    const me_view v = model_.view(now_);
+    uint64_t key = uint64_t(level()) | uint64_t(v.phase) << 4 | uint64_t(r.has_level) << 9;
+    const double parts[] = {r.has_level ? r.remaining : -1, v.result.flex, v.result.gas};
+    for (double x : parts) key = key * 1000003u + uint64_t(int64_t(x * 1000. + .5) & 0xffffffff);
+    return key;
+  }
   unsigned preset_focus() const { return preset_focus_; }
 
   void open(Screen screen = Menu) {
@@ -115,6 +174,7 @@ class FuelMenu {
       case kNavSelect: {
         const bool ok = set_number(adjust_, draft_);
         adjust_ = None; notice_ = ok ? "Saved." : "Not saved: value out of range.";
+        persist();
         break;
       }
       case kNavBack: adjust_ = None; notice_ = "Not changed."; break;
@@ -125,6 +185,7 @@ class FuelMenu {
   }
 
   void select(size_t i) {
+    const KeepChanges keep(*this);
     refresh();
     if (i >= used_) return;
     focus_ = i; notice_ = NULL;
@@ -180,6 +241,7 @@ class FuelMenu {
   // The dashboard's preset row: E30..E85, then Custom (opens the target).
   bool dashboard_event(nbt::ui::NavKey key) {
     using namespace nbt::ui;
+    const KeepChanges keep(*this);
     refresh();
     if (key == kNavPrev || key == kNavLeft) { preset_focus_ = (preset_focus_ + 5) % 6; return true; }
     if (key == kNavNext || key == kNavRight) { preset_focus_ = (preset_focus_ + 1) % 6; return true; }
@@ -214,7 +276,8 @@ class FuelMenu {
          current.has_ethanol ? int(current.ethanol * 42 / 100 + 0.5) : 0, selected, false};
     d.accent = model_.accent_rgb();
     d.focus = int(preset_focus_);
-    snprintf(dash_info_, sizeof dash_info_, "Manual ethanol  |  %s  |  %s", level_name(), mode_name());
+    snprintf(dash_info_, sizeof dash_info_, "%s  |  %s", level_brief(),
+             model_.mode() == Workspace::Mode::Minimum ? "Minimum fill" : mode_name());
     d.info = dash_info_;
     d.footer = hint_line(v);
     snprintf(dash_flex_, sizeof dash_flex_, "FLEX FUEL   %s", blend(p.flex, scratch_));
@@ -252,6 +315,15 @@ class FuelMenu {
   Workspace model_;
   Clock clock_;
   FuelFeed* feed_;
+  // Settings kept between launches: the store and the record it last took.
+  SettingsStore* store_ = NULL;
+  bool restored_ = false, saved_valid_ = false, save_failed_ = false, save_uncertain_ = false;
+  unsigned char saved_[Workspace::PreferenceBytes] = {};
+  struct KeepChanges {
+    FuelMenu& menu;
+    explicit KeepChanges(FuelMenu& m) : menu(m) {}
+    ~KeepChanges() { menu.persist(); }
+  };
   uint64_t now_ = 0;
   Screen screen_ = Plan;
   bool categories_ = true;
@@ -276,6 +348,17 @@ class FuelMenu {
   nbt::ui::Custom view_;
   char scratch_[32] = {}, value_[32] = {}, status_[96] = {}, range_[96] = {}, dash_[7][32] = {};
   char dash_info_[96] = {}, dash_level_[72] = {}, dash_flex_[48] = {}, dash_gas_[48] = {}, planned_[48] = {};
+
+  // Write the settings only when they differ from what was last written.
+  void persist() {
+    if (!store_) return;
+    unsigned char record[Workspace::PreferenceBytes];
+    if (!model_.encode(record, sizeof record) || (saved_valid_ && !memcmp(record, saved_, sizeof record))) return;
+    const SettingsStore::Saved result = store_->save(model_);
+    save_failed_ = result == SettingsStore::Saved::Failed;
+    save_uncertain_ = result == SettingsStore::Saved::Uncertain;
+    if (!save_failed_) { memcpy(saved_, record, sizeof saved_); saved_valid_ = true; }  // a failure retries next change
+  }
 
   void refresh() {
     const uint64_t t = clock_();
@@ -372,6 +455,10 @@ class FuelMenu {
 
   void display_page() {
     line("Press a color to use it.");
+    line(!store_ ? "Settings are not kept in this mode." :
+         save_failed_ ? "Settings could not be saved on this head unit." :
+         save_uncertain_ ? "Settings saved; the head unit did not confirm the write." :
+                           "Settings are kept between launches.");
     for (unsigned i = 0; i < theme::Count; ++i) {
       const theme::Accent& a = theme::choice(i);
       row(a.label, Accent + i, a.rgb == model_.accent_rgb() ? "Selected" :
@@ -391,6 +478,14 @@ class FuelMenu {
       case Level::Ready: return "Fuel level from car";
       case Level::Waiting: return "Waiting for car fuel level";
       default: return "Car fuel level unavailable";
+    }
+  }
+  const char* level_brief() const {
+    switch (level()) {
+      case Level::Manual: return "Manual fuel level";
+      case Level::Ready: return "Fuel level from car";
+      case Level::Waiting: return "Waiting for car";
+      default: return "No car fuel level";
     }
   }
   const char* level_short() const {
@@ -433,8 +528,8 @@ class FuelMenu {
   const char* hint_line(const me_view& v) const {
     if (v.phase == ME_READY) return level() == Level::Ready ? "Fuel level from car" : "Manual fuel inputs";
     const me_view r = me_get_readings(&model_.state, now_);
-    if (!r.has_ethanol) return "OPTION: enter ethanol in tank";
-    if (!r.has_level) return model_.prefs().level_manual ? "OPTION: enter fuel in tank" : "Waiting for car fuel level";
+    if (!r.has_ethanol) return "Enter ethanol in tank (Tank page)";
+    if (!r.has_level) return model_.prefs().level_manual ? "Enter fuel in tank (Tank page)" : "Waiting for car fuel level";
     return "Manual fuel inputs";
   }
 

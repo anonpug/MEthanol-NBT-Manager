@@ -1,11 +1,23 @@
-# MEthanol preference storage: isolated candidate
+# MEthanol preference storage
 
-This adapter is not included in the app entry point, ARM build recipes, preview,
-package, or load/launch checks. It adds no live source and reads no vehicle
-telemetry. It is an integration candidate, not evidence of a successful install
-or persistence across power loss on a head unit.
+Since the save-settings change (after 0.2.0-beta.2), the vehicle build keeps
+its settings with this adapter. `ManagerSettingsStore` in `src/app_ui.hpp`
+loads once at a user launch and saves through `FuelMenu` (`src/fuel_menu.hpp`)
+when a value actually changes; the ARM module is built with
+`ME_PREFS_MANAGER_QNX6=1`. It reads no vehicle telemetry. Off-car fixtures pass;
+persistence across an app restart and power loss on the head unit is not yet
+confirmed.
 
-## Contract for later integration
+What is kept: target blend, fill type and amount, tolerance, fuel level source,
+tank size, units, both pump blends, the accent, NBT Manager's accent setting at
+the time of the save, and the entered ethanol in the tank. Fuel in tank is not
+kept. Record `MEW2` (`ME_PREF_BYTES + 20` bytes): magic, accent, tank ethanol
+(milli-percent + 1, 0 = none), Manager accent (0 = unknown), preferences,
+FNV-1a checksum. `MEW1` records and bare preference records still load. When
+NBT Manager's accent setting differs from the one saved, Manager's wins and the
+record is updated once.
+
+## Contract
 
 - Use only the Manager-provisioned absolute `NBT_DATA_DIR`.
   [Manager v0.42.0's bridge contract](https://github.com/NBTFoundry/manager/blob/v0.42.0/docs/app-bridge.md#3-settings-for-larger-applications-live-settings)
@@ -54,8 +66,9 @@ or persistence across power loss on a head unit.
   uses a writable regular sync file under QNX and directory sync only off-car.
   This candidate follows the equivalent per-app regular-file approach, never
   touching Manager transaction/sync files.
-- `ME_PREFS_MANAGER_QNX6=1` explicitly selects that path; do not add the define
-  to the released target yet. The module ABI does not expose the ownership,
+- `ME_PREFS_MANAGER_QNX6=1` explicitly selects that path for the ARM module.
+  NBT Manager v0.44.0 uses runner SDK `f15e022`; its runner and module runtime
+  are unchanged from `b22a11d` (only UI kit commits differ). The module ABI does not expose the ownership,
   link identity or descriptor-relative/no-follow validation available on native
   POSIX. This backend depends on the Manager-provisioned directory and a
   trusted single-writer environment; it is not isolation from other processes
@@ -68,16 +81,14 @@ or persistence across power loss on a head unit.
   SDK `0ea6d572…` and NBT toolchain 1.3.0 (Clang 17.0.6) linked with no
   undefined imports and passed the SDK module checker (ABI 1.1). The probe
   disables both methods and is not an app payload.
-- Before enabling persistence on ARM, confirm the provisioned directory and
-  regular-file sync/rename behavior on the target release, with a benign local
-  scratch application and no live fuel-plan effects. Confirm no application
-  file writes during install/update check or service mode, then confirm that
-  explicit settings survive a normal app exit/restart. Hardware/media durability
-  beyond the documented QNX contract remains untested.
+- Still to confirm on the car: settings survive a normal app exit and restart,
+  the Display page reports *Settings are kept between launches* after a change,
+  and an update's health check writes nothing (it never calls the store).
+  Hardware/media durability beyond the documented QNX contract remains untested.
 
 ## Re-run portable checks
 
 In a checkout with the adapter and workspace source:
-`sh tests/run_preference_store.sh`. In this isolated patch staging area, pass the
-separately staged original `src` directory as its first argument. These fixtures
+`sh tests/run_preference_store.sh`. `tests/test_fuel_menu.cpp` covers the menu
+side: restore, writes only on change, failed-write retry, and accent precedence. These fixtures
 exercise only file handling and preference bytes under a new temporary directory.

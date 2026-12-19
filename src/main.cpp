@@ -132,9 +132,11 @@ int main(int argc, char** argv) {
   // Start from the Manager's accent setting; the in-app Appearance page can
   // still change it afterwards.
   uint32_t manager_accent = methanol::theme::from_id(lifecycle.settings().get("accent"));
-  preview.model().set_accent_rgb(manager_accent);
-  // The fuel level is car data. A health check reads none of it.
-  if (!check) preview.start_car_data();
+  preview.apply_accent(manager_accent);
+  // A user launch restores saved settings (an accent picked in the app wins
+  // over Manager's setting) and reads the car's fuel level. A health check
+  // touches neither the data folder nor car data.
+  if (!check && lifecycle.is_user_mode()) preview.start();
 #endif
   preview.update_dashboard(dashboard);
   // The custom canvas extends above/below the SDK's built-in body rectangle.
@@ -172,6 +174,10 @@ int main(int argc, char** argv) {
   if (!check) window.observe(&resize);
 #endif
 
+#if !defined(ME_HOST_PREVIEW)
+  // The car's fuel level can change with no input (while fueling).
+  uint64_t live_checked = 0, live_shown = preview.live_key();
+#endif
   for (;;) {
     const uint64_t now = nbt::app::monotonic_ms();
     bool changed = false;
@@ -192,7 +198,7 @@ int main(int argc, char** argv) {
 #if !defined(ME_HOST_PREVIEW)
     if (changed) {
       const uint32_t accent = methanol::theme::from_id(lifecycle.settings().get("accent"));
-      if (accent != manager_accent && preview.model().set_accent_rgb(accent)) {
+      if (accent != manager_accent && preview.apply_accent(accent)) {
         manager_accent = accent;
         if (settings_visible) draw_settings();
         else preview.update_dashboard(dashboard);
@@ -269,6 +275,18 @@ int main(int argc, char** argv) {
       }
     }
 
+#if !defined(ME_HOST_PREVIEW)
+    // About once a second: redraw only if the fuel level or plan changed.
+    if (now - live_checked >= 1000) {
+      live_checked = now;
+      const uint64_t live = preview.live_key();
+      if (live != live_shown) {
+        live_shown = live;
+        if (settings_visible) draw_settings();
+        else { preview.update_dashboard(dashboard); needs_frame = true; }
+      }
+    }
+#endif
     // A heartbeat, debug setting or ignored knob movement is not a frame.
     // Multiple edits/SHOW in a single batch cost at most one full repaint.
     if (needs_frame || show_requested) {

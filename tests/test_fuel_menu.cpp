@@ -41,6 +41,22 @@ struct FakeFeed : methanol::FuelFeed {
 
 const char* out_dir = NULL;
 
+struct MemoryStore : methanol::SettingsStore {
+  std::vector<unsigned char> bytes;
+  int saves = 0;
+  Saved next = Saved::Ok;
+  bool load(methanol::Workspace& fresh) override {
+    return !bytes.empty() && fresh.decode(bytes.data(), unsigned(bytes.size()));
+  }
+  Saved save(const methanol::Workspace& current) override {
+    ++saves;
+    if (next == Saved::Failed) return next;
+    bytes.resize(methanol::Workspace::PreferenceBytes);
+    assert(current.encode(bytes.data(), unsigned(bytes.size())));
+    return next;
+  }
+};
+
 struct Dial {
   FakeFeed feed;
   FuelMenu ui;
@@ -263,11 +279,111 @@ void pumps_and_colors() {
   d.open(FuelMenu::Display);
   d.press("Blue");
   assert(d.ui.model().accent_rgb() == 0x60aaec && same(d.value("Blue"), "Selected"));
-  d.capture("display");
   d.press("Restore BMW Orange");
   assert(d.ui.model().accent_rgb() == 0xff5500 && same(d.value("BMW Orange"), "Selected"));
 }
 }  // namespace
+
+void live_redraw_key() {
+  Dial d;
+  const uint64_t waiting = d.ui.live_key();
+  assert(d.ui.live_key() == waiting);
+  d.feed.set(1, 30); now += 100;
+  const uint64_t first = d.ui.live_key();
+  assert(first != waiting);
+  for (int i = 0; i < 20; ++i) { now += 1000; assert(d.ui.live_key() == first); }  // parked: no redraws
+  d.feed.set(2, 35); now += 1000;  // fueling
+  assert(d.ui.live_key() != first);
+}
+
+void settings_are_kept() {
+  MemoryStore store;
+  {
+    Dial d; d.feed.set(1, 30);
+    d.ui.use_store(&store);
+    assert(!d.ui.restored() && store.saves == 0);
+    d.open(FuelMenu::Plan);
+    d.press("Target blend"); d.turn(5);
+    assert(store.saves == 0);  // turning is not saving
+    d.key(kNavSelect);
+    assert(store.saves == 1 && same(d.value("Target blend"), "E45"));
+    d.press("Tolerance"); d.turn(2); d.key(kNavBack);
+    assert(store.saves == 1);  // cancelled
+    d.press("Fill");
+    assert(store.saves == 2);
+    d.open(FuelMenu::Tank);
+    d.press("Ethanol in tank"); d.turn(12); d.key(kNavSelect);
+    assert(store.saves == 3 && same(d.value("Ethanol in tank"), "E22"));
+    d.press("Units");
+    d.press("Fuel level");
+    assert(store.saves == 5);
+    d.press("Fuel in tank"); d.turn(3); d.key(kNavSelect);
+    assert(store.saves == 5);  // the fuel level is not kept
+    d.open(FuelMenu::Display);
+    d.press("Green");
+    assert(store.saves == 6);
+    d.press("Green");
+    assert(store.saves == 6);  // nothing changed
+    assert(d.ui.apply_accent(0xc5b5ff) && store.saves == 7);  // Manager's setting
+    d.draw();
+    assert(d.page.item_count() && store.saves == 7);
+  }
+  {
+    Dial d; d.feed.set(1, 30);
+    d.ui.apply_accent(0xc5b5ff);  // Manager's setting, as main.cpp applies it first
+    d.ui.use_store(&store);
+    assert(d.ui.restored() && store.saves == 7);
+    d.open(FuelMenu::Plan);
+    assert(same(d.value("Target blend"), "E45") && same(d.value("Fill"), "Partial fill"));
+    assert(same(d.value("Fill amount"), "18.93 L"));
+    d.open(FuelMenu::Tank);
+    assert(same(d.value("Ethanol in tank"), "E22") && same(d.value("Units"), "Liters"));
+    assert(same(d.value("Fuel level"), "Manual") && same(d.value("Fuel in tank"), "Not entered"));
+    assert(d.ui.model().accent_rgb() == 0xc5b5ff);
+    // A failed write is reported and tried again with the next change.
+    store.next = MemoryStore::Saved::Failed;
+    d.press("Units");
+    d.open(FuelMenu::Display);
+    assert(d.page.item_count() && store.saves == 8);
+    d.capture("display-save-failed");
+    store.next = MemoryStore::Saved::Ok;
+    d.press("Blue");
+    assert(store.saves == 9);
+    d.capture("display");
+    Dial again; again.ui.apply_accent(0xc5b5ff); again.ui.use_store(&store);
+    again.open(FuelMenu::Tank);
+    assert(same(again.value("Units"), "US gallons") && again.ui.model().accent_rgb() == 0x60aaec);
+    // NBT Manager's accent changed while the app was closed: it wins.
+    Dial changed; changed.ui.apply_accent(0xef7777); changed.ui.use_store(&store);
+    assert(changed.ui.restored() && changed.ui.model().accent_rgb() == 0xef7777);
+    assert(store.saves == 10);  // the new Manager setting is recorded once
+    changed.open(FuelMenu::Pumps);
+    assert(store.saves == 10);
+    // Manager's setting changed back: the record now matches it, so it wins again.
+    Dial back; back.ui.apply_accent(0xc5b5ff); back.ui.use_store(&store);
+    assert(back.ui.model().accent_rgb() == 0xc5b5ff && store.saves == 11);
+    Dial same_again; same_again.ui.apply_accent(0xc5b5ff); same_again.ui.use_store(&store);
+    assert(same_again.ui.model().accent_rgb() == 0xc5b5ff && store.saves == 11);  // nothing to write
+  }
+  {
+    // A record from before car data (no level choice) still restores.
+    MemoryStore old;
+    methanol::Workspace w;
+    me_prefs p = w.prefs(); p.capacity = 50; p.level_manual = 1; p.ethanol_manual = 0; w.state.prefs = p;
+    old.bytes.resize(ME_PREF_BYTES);
+    assert(me_encode_prefs(&w.prefs(), old.bytes.data()));
+    Dial d; d.ui.use_store(&old);
+    d.open(FuelMenu::Tank);
+    assert(d.ui.restored() && same(d.value("Tank size"), "13.21 gal") && same(d.value("Fuel level"), "Manual"));
+    assert(same(d.value("Ethanol in tank"), "Not entered"));
+  }
+  {
+    // No store (as in a health check): nothing is written.
+    Dial d; d.open(FuelMenu::Display);
+    d.press("Rose");
+    assert(d.ui.model().accent_rgb() == 0xef7777);
+  }
+}
 
 int main(int argc, char** argv) {
   if (argc > 1) out_dir = argv[1];
@@ -276,6 +392,8 @@ int main(int argc, char** argv) {
   plan_with_car_level();
   manual_level_and_units();
   pumps_and_colors();
-  puts("Fuel settings: pages, car fuel level, planning, manual level, units and colors passed");
+  live_redraw_key();
+  settings_are_kept();
+  puts("Fuel settings: pages, car fuel level, planning, manual level, units, colors and kept settings passed");
   return 0;
 }
