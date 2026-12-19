@@ -99,3 +99,12 @@ Source `e776138` (`main` after PR #5, which removed the Park and speed lock code
 Passed off the car: `make test`, `make test-ui` under Cygwin GCC, `tests/run_preference_store.sh`, and `make check-package` (SDK `check_module.py`: valid NBT module ABI 1.1, no undefined imports; repository preflight). Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
 
 Needs an on-car check, with the car stopped: it installs as an update over beta.3 and launches, settings saved by beta.3 are still there, and every setting can be edited. The beta.3 checks above still apply.
+
+### Confirmed on the car (2026-12-19, from the app log)
+
+- The 0.2.0-beta.4 update's install check passed (03:51), and it launched with car data granted (`car data available`).
+- Settings are kept between launches: the first launch after the update logged `settings: none restored (status 2)` (no file yet), the next launch `settings: restored`.
+- BACK closes it with status 0; when iDrive takes the screen it pauses (`paused while iDrive is shown`).
+
+Not yet confirmed: the fuel level from the car against the gauge, settings after a head-unit restart, and a Manager accent change while the app is closed.
+

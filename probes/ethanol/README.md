@@ -33,3 +33,26 @@ make qnx NBT_SDK_DIR=/path/to/sdk           # SDK 0ea6d572, toolchain 1.3.0
 python3 /path/to/manager/tools/package.py @package.args --version 0.1.0 --sequence 1 \
   --compress none --key /path/to/private.pem --output meethprobe-0.1.0.nbt build/meethprobe
 ```
+
+## Results on the car (2026-12-19, meethprobe 0.1.0)
+
+2017 340i xDrive (F30, Gen1 B58, NBTevo_P18362I), NBT Manager 0.44, Dorch CAN flex fuel kit (Zeitronix ECA-CAN) with an MHD flex fuel tune. Car stopped, MHD Wi-Fi adapter in the OBD port. Four scans gave identical answers.
+
+| Request | Answer | Meaning |
+| --- | --- | --- |
+| Route | MOST tunnel | The gateway route did not come up, even with the MHD adapter plugged in; NBT Manager fell back to the MOST diagnosis tunnel, which works. |
+| `01 00` / `01 20` / `01 40` | `41 00 BE 3F A8 13` / `41 20 A0 07 B0 11` / `41 40 FE D0 84 11` | All three OBD support lists answer. |
+| `01 51` | `41 51 01` | Fuel type: gasoline. |
+| `01 52` | `7F 01 12` | Ethanol % is refused, and the `41-60` list does not mark it supported: MHD's flex fuel code does not publish ethanol through standard OBD. |
+| `22 F150` | `62 F1 50 0F 24 28` | |
+| `22 F101` | 68 bytes, 6 entries | Software list. Program (SWFL) `00003076` version `50 11 03`: software **`00003076501103`**, which matches `B58gen1/00003076501103.xdf` in [dmacpro91/BMW-XDFs](https://github.com/dmacpro91/BMW-XDFs). |
+
+Full `22 F101` answer: `62 F1 01 01 01 00 06 26 11 18 8F 04 D2 01 00 00 00 10 00 00 01 00 00 30 74 03 13 0A 02 00 00 30 7D FF FF FF 06 00 00 30 75 00 01 20 08 00 00 30 76 50 11 03 0D 00 00 34 7E 50 11 04 05 00 00 27 42 00 91 06`. Read as BMW's software list: HWEL `00003074` 003.019.010, HWAP `0000307D`, BTLD `00003075` 000.001.032, SWFL `00003076` 080.017.003, class `0D` `0000347E` 080.017.004, CAFD `00002742` 000.145.006; header bytes `26 11 18` look like the last programming date (2026-11-18). This layout was read from memory of BMW's format, not checked against a specification.
+
+## Still open: where the live ethanol value is
+
+The engine computer holds MHD's live ethanol content (its CAN ECA settings are in the XDF for this software), but its memory address, size and scaling for `00003076501103` are not known. MHD's logger reads it (MHD's `UserChannels.xml` format describes a channel as an address, a size and a scaling), so MHD or the BMW-XDFs author may provide them. With them, the probe can define and read that value through the MOST tunnel with the `read` class (`2C` dynamic identifier, then `22`), each request within the tunnel's 16-byte limit, to compare with MHD before MEthanol uses it.
+
+Other routes considered: a small CAN-to-Wi-Fi/Bluetooth adapter reading the ECA-CAN's own message and sending it to a native app through NBT Manager's `net` or `spp` channel (needs hardware and the ECA-CAN message format), or estimating the blend after each fill from the car's fuel level (no live reading).
+
+MEthanol itself is an SDK module and cannot use the diagnostics channel; a live engine reading in MEthanol means building it as a native QNX program like this probe.
