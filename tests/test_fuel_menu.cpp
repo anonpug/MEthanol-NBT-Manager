@@ -1,0 +1,281 @@
+// SPDX-License-Identifier: MPL-2.0
+// Off-car test of the vehicle's fuel settings: the real rotary dispatch and
+// SDK offscreen renderer, with invented car-data values and clock. With an
+// output folder argument it also writes each page as a 1280x480 PPM.
+#if defined(ME_HOST_PREVIEW) || defined(__arm__) || defined(__QNXNTO__)
+#error "Compile this test without the desktop fixture and never for a vehicle"
+#endif
+
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include <string>
+#include <vector>
+#include "fuel_menu.hpp"
+
+namespace {
+using methanol::FuelMenu;
+using namespace nbt::ui;
+
+uint64_t now = 1000;
+uint64_t clock_ms() { return now; }
+bool same(const char* a, const char* b) { return a && b && !strcmp(a, b); }
+
+struct FakeFeed : methanol::FuelFeed {
+  bool on = true, has = false;
+  uint64_t seq = 0;
+  std::string text;
+  bool granted() const override { return on; }
+  bool read(char* value, size_t size, uint64_t* sequence) override {
+    if (!on || !has || text.size() >= size) return false;
+    memcpy(value, text.c_str(), text.size() + 1);
+    *sequence = seq;
+    return true;
+  }
+  void set(uint64_t s, unsigned liters) {
+    char t[96];
+    snprintf(t, sizeof t, "{\"fuel\":{\"range\":%u,\"reserve\":0,\"tanklevel\":%u}}", liters * 10, liters);
+    has = true; seq = s; text = t;
+  }
+};
+
+const char* out_dir = NULL;
+
+struct Dial {
+  FakeFeed feed;
+  FuelMenu ui;
+  Page page;
+  PageRenderer renderer;
+  std::vector<unsigned char> pixels;
+  Frame frame;
+  Dial() : ui(clock_ms, &feed), pixels(1280 * 480 * 4), frame{pixels.data(), 1280, 480, 1280 * 4} {}
+  void draw() {
+    page = Page(); ui.render(page);
+    renderer.invalidate(); assert(renderer.render(page, frame));
+  }
+  void open(FuelMenu::Screen s) { ui.open(s); draw(); }
+  void key(NavKey k, uint64_t gap = 200) {
+    now += gap;
+    const NavEvent ev = {k, 0, 0};
+    if (!ui.edit(ev) && !ui.navigate(k) && !(k == kNavBack && ui.up())) {
+      const Action a = handle(page, ev, renderer); ui.focus(page.focus);
+      if (a.kind == Action::kChoose) ui.select(a.index);
+    }
+    draw();
+  }
+  size_t row(const char* label) const {
+    for (size_t i = 0; i < page.item_count(); ++i) {
+      Item item = {}; page.items->get(i, item);
+      if (same(item.text, label)) return i;
+    }
+    return page.item_count();
+  }
+  bool has(const char* label) const { return row(label) < page.item_count(); }
+  const char* value(const char* label) const {
+    const size_t i = row(label); assert(i < page.item_count());
+    Item item = {}; page.items->get(i, item); return item.value ? item.value : "";
+  }
+  void press(const char* label) {
+    const size_t i = row(label); assert(i < page.item_count());
+    for (size_t n = 0; n < page.item_count() && page.focus != i; ++n) key(kNavNext);
+    assert(page.focus == i); key(kNavSelect);
+  }
+  void turn(int clicks) { for (int i = 0; i < (clicks < 0 ? -clicks : clicks); ++i) key(clicks < 0 ? kNavPrev : kNavNext); }
+  methanol::Dashboard dashboard() {
+    methanol::Dashboard d("--", "--", "--", "--", "--", "--", "--", 0, -1, true);
+    ui.update_dashboard(d); return d;
+  }
+  void capture(const char* name) {
+    if (!out_dir) return;
+    renderer.invalidate(); renderer.animate(page, 0); assert(renderer.render(page, frame));
+    save(name);
+  }
+  void capture_dashboard(const char* name) {
+    if (!out_dir) return;
+    methanol::Dashboard d = dashboard();
+    Custom custom = {methanol::draw_dashboard, NULL, &d, 1};
+    Page dash; dash.custom = &custom; dash.backdrop = kBackdropDim;
+    renderer.invalidate(); assert(renderer.render(dash, frame));
+    save(name);
+  }
+  void save(const char* name) {
+    const std::string path = std::string(out_dir) + "/" + name + ".ppm";
+    FILE* f = fopen(path.c_str(), "wb"); assert(f);
+    fprintf(f, "P6\n1280 480\n255\n");
+    for (size_t y = 0; y < 480; ++y) for (size_t x = 0; x < 1280; ++x) {
+      const unsigned char* p = frame.pixels + y * frame.stride + x * 4;
+      const unsigned char rgb[3] = {p[2], p[1], p[0]};
+      assert(fwrite(rgb, 1, 3, f) == 3);
+    }
+    assert(fclose(f) == 0);
+  }
+};
+
+void defaults_and_pages() {
+  Dial d;
+  d.open(FuelMenu::Tank);
+  assert(same(d.value("Fuel level"), "Auto (from car)"));
+  assert(same(d.value("Fuel in tank"), "Waiting for car"));
+  assert(same(d.value("Tank size"), "15.85 gal"));
+  assert(same(d.value("Units"), "US gallons"));
+  assert(same(d.value("Ethanol in tank"), "Not entered"));
+  assert(d.ui.level() == FuelMenu::Level::Waiting);
+  d.open(FuelMenu::Pumps);
+  assert(same(d.value("Gasoline pump"), "E10") && same(d.value("Flex fuel pump"), "E75"));
+  d.open(FuelMenu::Plan);
+  assert(same(d.value("Target blend"), "E40") && same(d.value("Fill"), "Full tank"));
+  assert(!d.has("Fill amount") && !d.has("Done fueling: update tank") && !d.has("Use closest reachable blend"));
+  // Four pages, round and round; BACK goes from a page to the list.
+  d.ui.open(); d.draw();
+  for (FuelMenu::Screen s : {FuelMenu::Tank, FuelMenu::Pumps, FuelMenu::Display, FuelMenu::Plan}) {
+    d.key(kNavNext); assert(d.ui.screen() == s);
+  }
+  d.key(kNavPrev); assert(d.ui.screen() == FuelMenu::Display);
+  d.key(kNavSelect); assert(d.page.focus == 0);  // BMW Orange is selected
+  d.key(kNavBack); d.key(kNavPrev); assert(d.ui.screen() == FuelMenu::Pumps);
+  assert(!d.ui.up());  // already at the list: BACK then belongs to main.cpp
+}
+
+void car_fuel_level_stays_current() {
+  Dial d;
+  d.feed.set(1, 30);
+  d.open(FuelMenu::Tank);
+  assert(d.ui.level() == FuelMenu::Level::Ready);
+  assert(same(d.value("Fuel in tank"), "7.93 gal"));
+  // The car sends nothing more while parked: the value must not lapse.
+  for (int i = 0; i < 12; ++i) { now += 5000; d.draw(); }
+  now += 60000; d.draw();
+  assert(same(d.value("Fuel in tank"), "7.93 gal") && d.ui.level() == FuelMenu::Level::Ready);
+  assert(same(d.dashboard().remaining, "7.93 gal  (50%)"));
+  // A new value from the car.
+  d.feed.set(2, 20); now += 100; d.draw();
+  assert(same(d.value("Fuel in tank"), "5.28 gal"));
+  // Manager subscribed again: its sequence starts over.
+  d.feed.set(1, 25); now += 100; d.draw();
+  assert(same(d.value("Fuel in tank"), "6.60 gal"));
+  // The same text, the same sequence, read again and again: still one value.
+  for (int i = 0; i < 40; ++i) { now += 25; d.draw(); }
+  assert(same(d.value("Fuel in tank"), "6.60 gal"));
+  // Pressing the read-only row explains how to type a level.
+  d.press("Fuel in tank");
+  assert(same(d.value("Fuel in tank"), "6.60 gal"));
+  d.capture("tank-auto");
+  // An unusable value replaces the reading at once.
+  d.feed.seq = 2; d.feed.text = "{\"fuel\":{}}"; now += 100; d.draw();
+  assert(d.ui.level() == FuelMenu::Level::Unreadable && same(d.value("Fuel in tank"), "Unreadable"));
+  assert(same(d.dashboard().remaining, "--"));
+  // More fuel than the tank holds: say so instead of planning with it.
+  d.feed.set(3, 70); now += 100; d.draw();
+  assert(d.ui.level() == FuelMenu::Level::TooHigh && same(d.value("Fuel in tank"), "Above tank size"));
+  d.press("Tank size"); d.turn(4); d.key(kNavSelect);  // 15.90 -> 16.30 gal = 61.7 L
+  d.feed.set(4, 61); now += 100; d.draw();
+  assert(d.ui.level() == FuelMenu::Level::Ready && same(d.value("Fuel in tank"), "16.11 gal"));
+  {
+    Dial off; off.feed.on = false; off.feed.set(1, 30);
+    off.open(FuelMenu::Tank);
+    assert(off.ui.level() == FuelMenu::Level::NoAccess && same(off.value("Fuel in tank"), "No car data"));
+    off.press("Fuel level");
+    assert(same(off.value("Fuel level"), "Manual") && same(off.value("Fuel in tank"), "Not entered"));
+  }
+}
+
+void plan_with_car_level() {
+  Dial d;
+  d.feed.set(7, 30);
+  d.open(FuelMenu::Plan);
+  d.capture("plan-waiting");
+  d.open(FuelMenu::Tank);
+  d.press("Ethanol in tank");
+  assert(same(d.value("Ethanol in tank"), "E10"));  // starts at the gasoline pump's value
+  d.turn(10); d.key(kNavSelect);
+  assert(same(d.value("Ethanol in tank"), "E20"));
+  methanol::Dashboard dash = d.dashboard();
+  assert(same(dash.ethanol, "E20") && same(dash.total, "7.93 gal") && same(dash.footer, "Fuel level from car"));
+  assert(same(dash.flex_label, "FLEX FUEL   E75") && same(dash.gas_label, "GASOLINE   E10"));
+  d.capture_dashboard("dashboard-ready");
+  d.open(FuelMenu::Plan);
+  assert(d.has("Done fueling: update tank"));
+  d.capture("plan-ready");
+  // Unreachable target: offer the closest blend.
+  d.press("Target blend"); d.turn(50); d.key(kNavSelect);
+  assert(same(d.value("Target blend"), "E90"));
+  assert(d.has("Use closest reachable blend") && !d.has("Done fueling: update tank"));
+  d.press("Use closest reachable blend");
+  assert(!d.has("Use closest reachable blend") && d.has("Done fueling: update tank"));
+  // Back to E40 from the dashboard's presets.
+  for (int i = 0; i < 1; ++i) assert(d.ui.dashboard_event(kNavNext));
+  assert(d.ui.dashboard_event(kNavSelect));
+  assert(same(d.dashboard().target, "E40"));
+  d.open(FuelMenu::Plan);
+  d.press("Done fueling: update tank");
+  assert(same(d.dashboard().ethanol, "E40"));
+  // Fill type: Full -> Partial -> Minimum -> Full.
+  d.press("Fill"); assert(same(d.value("Fill"), "Partial fill") && same(d.value("Fill amount"), "5.00 gal"));
+  d.press("Fill amount"); d.turn(-10); d.key(kNavSelect);
+  assert(same(d.value("Fill amount"), "4.00 gal"));
+  d.press("Fill"); assert(same(d.value("Fill"), "Minimum to reach target") && !d.has("Fill amount"));
+  d.press("Fill"); assert(same(d.value("Fill"), "Full tank"));
+  // BACK while editing cancels; the value stays.
+  d.press("Tolerance"); d.turn(3); assert(same(d.value("Tolerance"), "+/- 3 pts"));
+  d.key(kNavBack); assert(same(d.value("Tolerance"), "+/- 0 pts"));
+  // The dashboard's Custom button opens the target ready to turn.
+  Dial c;
+  assert(c.ui.dashboard_event(kNavPrev) && c.ui.preset_focus() == 5);
+  assert(!c.ui.dashboard_event(kNavSelect));
+  c.draw(); c.key(kNavNext); c.key(kNavSelect);
+  assert(c.ui.screen() == FuelMenu::Plan && same(c.value("Target blend"), "E41"));
+}
+
+void manual_level_and_units() {
+  Dial d;
+  d.feed.set(1, 30);
+  d.open(FuelMenu::Tank);
+  d.press("Fuel level");
+  assert(same(d.value("Fuel level"), "Manual") && same(d.value("Fuel in tank"), "Not entered"));
+  assert(d.ui.level() == FuelMenu::Level::Manual);
+  d.press("Fuel in tank");
+  assert(same(d.value("Fuel in tank"), "7.90 gal"));  // starts at half a tank
+  d.turn(-9); d.key(kNavSelect);
+  assert(same(d.value("Fuel in tank"), "7.00 gal"));
+  d.capture("tank-manual");
+  d.press("Units");
+  assert(same(d.value("Units"), "Liters") && same(d.value("Tank size"), "60.00 L"));
+  d.press("Fuel in tank"); d.turn(2); d.key(kNavSelect);
+  assert(same(d.value("Fuel in tank"), "27.50 L"));
+  // Fast turning speeds up after four quick clicks.
+  d.press("Tank size");
+  for (int i = 0; i < 8; ++i) d.key(kNavNext, 50);
+  d.key(kNavSelect);
+  assert(same(d.value("Tank size"), "72.00 L"));  // 4 x 0.5 + 4 x 2.5 = 12 L
+  // Back to the car's level.
+  d.press("Fuel level");
+  assert(same(d.value("Fuel level"), "Auto (from car)") && same(d.value("Fuel in tank"), "30.00 L"));
+}
+
+void pumps_and_colors() {
+  Dial d;
+  d.open(FuelMenu::Pumps);
+  d.press("Flex fuel pump"); d.turn(10); d.key(kNavSelect);
+  assert(same(d.value("Flex fuel pump"), "E85"));
+  d.press("Gasoline pump"); d.turn(-10); d.key(kNavSelect);
+  assert(same(d.value("Gasoline pump"), "E0"));
+  d.capture("pump-fuel");
+  d.open(FuelMenu::Display);
+  d.press("Blue");
+  assert(d.ui.model().accent_rgb() == 0x60aaec && same(d.value("Blue"), "Selected"));
+  d.capture("display");
+  d.press("Restore BMW Orange");
+  assert(d.ui.model().accent_rgb() == 0xff5500 && same(d.value("BMW Orange"), "Selected"));
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc > 1) out_dir = argv[1];
+  defaults_and_pages();
+  car_fuel_level_stays_current();
+  plan_with_car_level();
+  manual_level_and_units();
+  pumps_and_colors();
+  puts("Fuel settings: pages, car fuel level, planning, manual level, units and colors passed");
+  return 0;
+}

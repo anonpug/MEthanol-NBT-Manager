@@ -107,12 +107,14 @@ static int fresh(const me_sample *x,uint64_t now,uint64_t opened,unsigned max_ag
  * fields, duplicate fields, error responses and non-JSON values fail closed. */
 static const char *skip_ws(const char *p){while(*p==' '||*p=='\t'||*p=='\r'||*p=='\n')++p;return p;}
 static int token(const char **p,const char *s){size_t n=strlen(s);*p=skip_ws(*p);if(strncmp(*p,s,n))return 0;*p+=n;return 1;}
-static int fuel_number(const char **p,double *value){
+/* iDrive declares reserve as a signed int (%d); the volumes are unsigned. */
+static int fuel_number(const char **p,double *value,int signed_ok){
  const char *a=skip_ws(*p),*b=a;char *end;double n;
+ if(signed_ok&&*b=='-')++b;
  if(*b<'0'||*b>'9')return 0;
  if(*b=='0')++b;else while(*b>='0'&&*b<='9')++b;
  if(*b=='.'){++b;if(*b<'0'||*b>'9')return 0;while(*b>='0'&&*b<='9')++b;}
- n=strtod(a,&end);if(end!=b||!range(n,0,100000))return 0;*p=b;*value=n;return 1;
+ n=strtod(a,&end);if(end!=b||!range(n<0?-n:n,0,100000))return 0;*p=b;*value=n;return 1;
 }
 int me_parse_fuel_liters(const char *payload,double *liters){
  const char *p=payload;unsigned i,seen=0,bit;double v,l=0;
@@ -121,7 +123,7 @@ int me_parse_fuel_liters(const char *payload,double *liters){
  if(i==256||!token(&p,"{")||!token(&p,"\"fuel\"")||!token(&p,":")||!token(&p,"{"))return 0;
  for(i=0;i<3;i++){
   if(token(&p,"\"tanklevel\""))bit=1;else if(token(&p,"\"range\""))bit=2;else if(token(&p,"\"reserve\""))bit=4;else return 0;
-  if((seen&bit)||!token(&p,":")||!fuel_number(&p,&v))return 0;
+  if((seen&bit)||!token(&p,":")||!fuel_number(&p,&v,bit==4))return 0;
   seen|=bit;if(bit==1)l=v;
   if(i<2&&!token(&p,","))return 0;
  }

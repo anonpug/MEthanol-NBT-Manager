@@ -13,9 +13,10 @@ import re
 import struct
 import sys
 
-EXPECTED = {"app": "methanol", "compat": "nbt_6.5_armv7", "bridge": "1.7"}
+# car-data is optional and limited to the fuel level (iDrive sensors.fuel).
+EXPECTED = {"app": "methanol", "compat": "nbt_6.5_armv7", "bridge": "1.7", "bridge-cds": "sensors.fuel"}
 CAPS = {"bridge-uses": ("show", "controller", "runner"),
-        "bridge-optional": ("status", "live-settings")}
+        "bridge-optional": ("status", "live-settings", "car-data")}
 SETTINGS = {"accent": ("orange", ("orange", "blue", "green", "lavender", "rose")),
             "debug_log": ("off", ("off", "on"))}
 REPEATED = {"setting", "property", "text"}

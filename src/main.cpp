@@ -17,7 +17,7 @@ typedef methanol::Preview PlannerView;  // desktop QA harness with synthetic dat
 #include <errno.h>
 #include <time.h>
 #include "app_ui.hpp"
-typedef methanol::LiveUi PlannerView;  // manual planner for the head unit
+typedef methanol::LiveUi PlannerView;  // fuel planner for the head unit
 #endif
 
 #include "nbt/app/clock.hpp"
@@ -133,6 +133,8 @@ int main(int argc, char** argv) {
   // still change it afterwards.
   uint32_t manager_accent = methanol::theme::from_id(lifecycle.settings().get("accent"));
   preview.model().set_accent_rgb(manager_accent);
+  // The fuel level is car data. A health check reads none of it.
+  if (!check) preview.start_car_data();
 #endif
   preview.update_dashboard(dashboard);
   // The custom canvas extends above/below the SDK's built-in body rectangle.
@@ -176,7 +178,7 @@ int main(int argc, char** argv) {
 #if defined(ME_HOST_PREVIEW)
     lifecycle.tick(now, "Desktop preview", &changed);
 #else
-    lifecycle.tick(now, "Manual planner", &changed);
+    lifecycle.tick(now, "Fuel planner", &changed);
 #endif
     // The runner may have stopped or the heartbeat pipe closed during tick.
     if (lifecycle.stopping()) break;
