@@ -284,10 +284,11 @@ class FuelMenu {
 
   // The dashboard's button row: E30..E60, the fueling button (Start fill
   // holds the plan; Fill done updates the tank and releases it), then
-  // Custom (opens the target). The footer says what a press did.
+  // Custom (opens the target). The footer says what a press did, or that
+  // the change it made could not be saved.
   bool dashboard_event(nbt::ui::NavKey key) {
     using namespace nbt::ui;
-    const KeepChanges keep(*this);
+    const KeepChanges keep(*this, &dash_notice_);
     refresh();
     if (key == kNavPrev || key == kNavLeft) { preset_focus_ = (preset_focus_ + 5) % 6; dash_notice_ = NULL; return true; }
     if (key == kNavNext || key == kNavRight) { preset_focus_ = (preset_focus_ + 1) % 6; dash_notice_ = NULL; return true; }
@@ -330,6 +331,8 @@ class FuelMenu {
     snprintf(dash_info_, sizeof dash_info_, "%s  |  %s", held_ ? "Plan held while fueling" : level_brief(),
              model_.mode() == Workspace::Mode::Minimum ? "Minimum fill" : mode_name());
     d.info = dash_info_;
+    // A plan that has since become ready makes "No plan to hold yet." untrue.
+    if (dash_notice_ == kNoPlanToHold && v.phase == ME_READY) dash_notice_ = NULL;
     d.footer = dash_notice_ ? dash_notice_ : hint_line(v);
     d.fuel_button = held_ ? "Fill done" : "Start fill";
     d.fuel_active = held_;
@@ -399,11 +402,18 @@ class FuelMenu {
   bool held_ = false;
   me_view held_view_ = {};
   const char* dash_notice_ = NULL;  // what the last dashboard press did, in the footer
+  static constexpr const char* kNoPlanToHold = "No plan to hold yet.";
   unsigned char saved_[Workspace::PreferenceBytes] = {};
+  // Saves what an input changed once it is handled. With `note`, a save
+  // warning also replaces that message (the dashboard's footer).
   struct KeepChanges {
     FuelMenu& menu;
-    explicit KeepChanges(FuelMenu& m) : menu(m) {}
-    ~KeepChanges() { menu.persist(); }
+    const char** note;
+    explicit KeepChanges(FuelMenu& m, const char** shown = NULL) : menu(m), note(shown) {}
+    ~KeepChanges() {
+      const char* warning = menu.persist();
+      if (note && warning) *note = warning;
+    }
   };
   uint64_t now_ = 0;
   Screen screen_ = Plan;
@@ -431,15 +441,16 @@ class FuelMenu {
   char dash_info_[96] = {}, dash_level_[72] = {}, dash_flex_[48] = {}, dash_gas_[48] = {}, planned_[48] = {};
 
   // Write the settings only when they differ from what was last written.
-  // A change that isn't saved says so where it was made.
-  void persist() {
-    if (!store_) return;
+  // A change that isn't saved says so where it was made: the warning is
+  // returned (NULL when there was nothing to write or it was written).
+  const char* persist() {
+    if (!store_) return NULL;
     unsigned char record[Workspace::PreferenceBytes];
-    if (!model_.encode(record, sizeof record) || (saved_valid_ && !memcmp(record, saved_, sizeof record))) return;
+    if (!model_.encode(record, sizeof record) || (saved_valid_ && !memcmp(record, saved_, sizeof record))) return NULL;
     if (store_blocked_) {
       notice_ = "Changed for now. Saved settings could not be read.";
       memcpy(saved_, record, sizeof saved_); saved_valid_ = true;  // say so once per change
-      return;
+      return notice_;
     }
     const SettingsStore::Saved result = store_->save(model_);
     save_failed_ = result == SettingsStore::Saved::Failed;
@@ -447,12 +458,13 @@ class FuelMenu {
     if (save_failed_) notice_ = "Changed, but not saved on the head unit.";
     else if (save_uncertain_) notice_ = "Changed. The head unit did not confirm the save.";
     if (!save_failed_) { memcpy(saved_, record, sizeof saved_); saved_valid_ = true; }  // a failure retries next change
+    return save_failed_ || save_uncertain_ ? notice_ : NULL;
   }
 
   // Start fueling: keep the plan on screen as it is now.
   void hold_plan() {
     const me_view v = model_.view(now_);
-    if (v.phase != ME_READY) { notice_ = "No plan to hold yet."; return; }
+    if (v.phase != ME_READY) { notice_ = kNoPlanToHold; return; }
     held_ = true; held_view_ = v;
     notice_ = "Plan held until Done fueling or Cancel.";
   }

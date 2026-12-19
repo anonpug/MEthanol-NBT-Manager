@@ -526,6 +526,46 @@ void dashboard_fueling_button() {
   for (int i = 0; i < 4; ++i) empty.ui.dashboard_event(kNavNext);
   assert(empty.ui.dashboard_event(kNavSelect) && !empty.ui.plan_held());
   assert(same(empty.dashboard().footer, "No plan to hold yet."));
+  // Once a plan is ready, that message goes and the button can hold it.
+  FakeEngine later_engine;
+  Dial later(&later_engine);
+  later_engine.fail(methanol::engine::Status::NoAnswer); now += 1000;
+  for (int i = 0; i < 4; ++i) later.ui.dashboard_event(kNavNext);
+  assert(later.ui.dashboard_event(kNavSelect) && same(later.dashboard().footer, "No plan to hold yet."));
+  later.feed.set(1, 20); later_engine.set(10); now += 1000;
+  dash = later.dashboard();
+  assert(!same(dash.footer, "No plan to hold yet.") && same(dash.footer, "Ethanol from engine, fuel level from car"));
+  assert(later.ui.dashboard_event(kNavSelect) && later.ui.plan_held());
+}
+
+// A dashboard press whose change can't be saved says so in the footer, as the
+// settings pages do. Every input retries the save; the warning stays until a
+// retry works.
+void dashboard_save_warning() {
+  FakeEngine engine;
+  Dial d(&engine);
+  MemoryStore store;
+  d.ui.use_store(&store);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  store.next = methanol::SettingsStore::Saved::Failed;
+  assert(d.ui.dashboard_event(kNavSelect) && d.ui.model().prefs().target == 30 && store.saves == 1);
+  assert(same(d.dashboard().footer, "Changed, but not saved on the head unit."));
+  d.ui.dashboard_event(kNavNext);
+  assert(store.saves == 2 && same(d.dashboard().footer, "Changed, but not saved on the head unit."));
+  store.next = methanol::SettingsStore::Saved::Ok;
+  d.ui.dashboard_event(kNavPrev);
+  assert(store.saves == 3 && same(d.dashboard().footer, "Ethanol from engine, fuel level from car"));
+  // Saved now: moving along the row writes nothing more.
+  d.ui.dashboard_event(kNavNext);
+  assert(store.saves == 3);
+  store.next = methanol::SettingsStore::Saved::Uncertain;
+  assert(d.ui.dashboard_event(kNavSelect) && d.ui.model().prefs().target == 40 && store.saves == 4);
+  assert(same(d.dashboard().footer, "Changed. The head unit did not confirm the save."));
+  // Pressing the preset that is already set changes nothing and warns of nothing.
+  store.next = methanol::SettingsStore::Saved::Failed;
+  d.ui.dashboard_event(kNavPrev); d.ui.dashboard_event(kNavNext);
+  assert(d.ui.dashboard_event(kNavSelect) && store.saves == 4);
+  assert(same(d.dashboard().footer, "Ethanol from engine, fuel level from car"));
 }
 
 // 2 and 7: a file that can't be read now is never overwritten, and a change
@@ -753,6 +793,7 @@ int main(int argc, char** argv) {
   engine_answer_after_clock();
   hold_plan_while_fueling();
   dashboard_fueling_button();
+  dashboard_save_warning();
   unreadable_settings_are_kept();
   volumes_keep_their_value();
   closest_and_footer();
