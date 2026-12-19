@@ -573,6 +573,101 @@ void dashboard_save_warning() {
   assert(same(d.dashboard().footer, "Ethanol from engine, fuel level from car"));
 }
 
+// Changing a value back to the saved one leaves nothing unsaved, so the
+// Display page stops saying settings could not be saved.
+void save_line_clears_on_revert() {
+  FakeEngine engine; Dial d(&engine); MemoryStore store; d.ui.use_store(&store);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  d.open(FuelMenu::Plan); d.press("Target blend"); d.turn(1); d.key(kNavSelect);
+  assert(store.saves == 1 && same(d.ui.save_line(), "Settings are kept between launches."));
+  store.next = methanol::SettingsStore::Saved::Failed;
+  d.press("Target blend"); d.turn(1); d.key(kNavSelect);
+  assert(store.saves == 2 && same(d.ui.save_line(), "Settings could not be saved on this head unit."));
+  d.press("Target blend"); d.turn(-1); d.key(kNavSelect);
+  assert(store.saves == 2 && same(d.ui.notice(), "Saved."));
+  assert(same(d.ui.save_line(), "Settings are kept between launches."));
+}
+
+// A conflicting reading pauses a held plan at once: even one that arrives in
+// the same millisecond as the last reading is used right away, the held
+// amounts give way to the reason, and Fill done waits until it clears.
+void conflict_pauses_held_plan() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  d.dashboard();                       // feeds 20 L at this millisecond
+  for (int i = 0; i < 4; ++i) d.ui.dashboard_event(kNavNext);
+  d.ui.dashboard_event(kNavSelect);
+  assert(d.ui.plan_held());
+  methanol::Dashboard x = d.dashboard();
+  assert(!x.reason && !same(x.flex, "--"));
+  d.feed.set(2, 65);                   // arrives in the millisecond the last value was fed
+  d.dashboard();                       // seen in that same millisecond
+  now += 1;                            // the next check, long before the 5 s resend
+  assert(d.ui.live_changed());
+  x = d.dashboard();
+  assert(same(x.reason, "Check Tank size") && same(x.reason_detail, "Fuel in tank is more"));
+  assert(same(x.footer, "Plan paused: check Tank size"));
+  assert(same(x.info, "Plan paused  |  Full tank"));
+  d.capture_dashboard("dashboard-paused");
+  d.ui.dashboard_event(kNavSelect);    // Fill done waits
+  assert(d.ui.plan_held());
+  d.open(FuelMenu::Plan);
+  assert(d.has("Done fueling: update tank"));
+  now += 1000; d.feed.set(3, 59); engine.set(10); d.draw();
+  x = d.dashboard();
+  assert(!x.reason && !same(x.flex, "--"));
+  assert(!same(x.footer, "Fuel in tank is more than Tank size. Check Tank page.") &&
+         !same(x.footer, "Plan paused: check Tank size"));
+  d.ui.dashboard_event(kNavSelect);
+  assert(!d.ui.plan_held());
+}
+
+// After Fill done with the car's fuel level, a reading still from before the
+// fill never offers the same fill again: the app waits for a new level, or
+// for the level to be entered by hand.
+void wait_for_level_after_fill() {
+  {
+    FakeEngine engine; Dial d(&engine);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    for (int i = 0; i < 4; ++i) d.ui.dashboard_event(kNavNext);
+    d.ui.dashboard_event(kNavSelect); assert(d.ui.plan_held());
+    d.ui.dashboard_event(kNavSelect); assert(!d.ui.plan_held());
+    now += 3000; d.feed.set(2, 20); engine.set(10);  // same level, fresh E%
+    methanol::Dashboard x = d.dashboard();
+    assert(same(x.flex, "--") && same(x.reason, "Waiting for fuel") && same(x.reason_detail, "New level after the fill"));
+    assert(same(x.footer, "Tank updated to the planned blend."));
+    d.ui.dashboard_event(kNavSelect);  // Start fill is refused
+    assert(!d.ui.plan_held() && same(d.dashboard().footer, "Waiting for new fuel level, or set Manual"));
+    d.capture_dashboard("dashboard-after-fill");
+    d.open(FuelMenu::Plan);
+    assert(!d.has("Start fueling: hold plan") && !d.has("Done fueling: update tank"));
+    now += 1000; d.feed.set(3, 59); engine.set(10); d.draw();  // the new level
+    x = d.dashboard();
+    assert(!same(x.reason, "Waiting for fuel"));
+    assert(!same(x.footer, "Waiting for new fuel level, or set Manual"));
+  }
+  {
+    FakeEngine engine; Dial d(&engine);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    d.open(FuelMenu::Plan); d.press("Done fueling: update tank");
+    assert(same(d.dashboard().reason, "Waiting for fuel"));
+    d.open(FuelMenu::Tank); d.press("Fuel level");  // Manual ends the wait
+    assert(!same(d.dashboard().reason, "Waiting for fuel"));
+  }
+}
+
+// Start fueling lands on Done fueling, the next step.
+void hold_focuses_done_fueling() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  d.open(FuelMenu::Plan); d.press("Start fueling: hold plan");
+  assert(d.ui.plan_held() && d.page.focus == d.row("Done fueling: update tank"));
+  // A press there now finishes the fill.
+  now += 1000; d.feed.set(2, 59); engine.set(10); d.draw();
+  d.key(kNavSelect);
+  assert(!d.ui.plan_held());
+}
+
 // The editor says "Saved." only when the head unit holds the value.
 void saved_only_when_written() {
   FakeEngine engine;
@@ -615,7 +710,8 @@ void fill_done_checks_the_tank() {
     assert(d.ui.plan_held());
     now += 1000; d.feed.set(2, 65); engine.set(10);  // more than the 60 L Tank size
     d.ui.dashboard_event(kNavSelect);
-    assert(d.ui.plan_held() && same(d.dashboard().footer, "Fuel in tank is more than Tank size. Check Tank page."));
+    assert(d.ui.plan_held() && same(d.ui.notice(), "Fuel in tank is more than Tank size. Check Tank page."));
+    assert(same(d.dashboard().footer, "Plan paused: check Tank size"));
     now += 1000; d.feed.set(3, 59); engine.set(10);
     d.ui.dashboard_event(kNavSelect);
     assert(!d.ui.plan_held() && same(d.dashboard().footer, "Tank updated to the planned blend."));
@@ -971,6 +1067,10 @@ int main(int argc, char** argv) {
   dashboard_save_warning();
   dashboard_no_plan_reason();
   saved_only_when_written();
+  save_line_clears_on_revert();
+  hold_focuses_done_fueling();
+  conflict_pauses_held_plan();
+  wait_for_level_after_fill();
   fill_done_checks_the_tank();
   focus_stays_on_its_action();
   redraw_after_late_reading();
