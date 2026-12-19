@@ -112,11 +112,12 @@ def source_description():
     require(len(lines) % 2 == 0, "missing package-description argument")
     fields = list(zip(lines[::2], lines[1::2]))
     for name, expected in (("--app", "methanol"), ("--compat", "nbt_6.5_armv7"),
-                           ("--bridge", "1.7"), ("--bridge-uses", "show,controller,runner"),
-                           ("--bridge-optional", "status,live-settings")):
+                           ("--bridge", "1.24"), ("--bridge-uses", "show,controller"),
+                           ("--bridge-optional", "status,live-settings,car-data,diag"),
+                           ("--bridge-cds", "sensors.fuel"), ("--bridge-diag", "12:mhd-monitor")):
         require([v for k, v in fields if k == name] == [expected], f"unexpected {name}")
-    require(all(k in {"--app", "--compat", "--bridge", "--bridge-uses",
-                      "--bridge-optional", "--setting", "--text"} for k, _ in fields),
+    require(all(k in {"--app", "--compat", "--bridge", "--bridge-uses", "--bridge-optional",
+                      "--bridge-cds", "--bridge-diag", "--setting", "--text"} for k, _ in fields),
             "unexpected capability, key, binary or package action")
     settings = [v for k, v in fields if k == "--setting"]
     require(sorted(settings) == sorted(["accent|Accent color|orange|orange,blue,green,lavender,rose",
@@ -216,14 +217,16 @@ def controller_cases(binary, display=None):
             app.ready()
             send(1, back)  # a button held when launch starts must not count
             send(2)
-            send(3, option)  # normal locked input must not trigger exit
-            send(4, rotation=1)
+            send(3, option)  # OPTION opens the fuel settings ...
+            send(4)
+            send(5, option)  # ... and OPTION again returns to the dashboard
+            send(6, rotation=1)  # turning on the dashboard must not exit
             start = time.monotonic()
-            send(5, back, rotation=1)
+            send(7, back, rotation=1)
             if not hold:
                 time.sleep(.08)
                 require(app.child.poll() is None, "BACK exited before release")
-                send(6, rotation=1)
+                send(8, rotation=1)
             require(app.child.wait(timeout=5) == 0, "BACK did not cleanly return to iDrive")
             reason = "quit requested: closing" if hold else "BACK tapped: closing"
             require(reason in app.output(), f"wrong exit for {'held' if hold else 'tapped'} BACK")

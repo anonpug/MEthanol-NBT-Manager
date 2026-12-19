@@ -56,8 +56,10 @@ struct MemoryStore : methanol::SettingsStore {
   std::vector<unsigned char> bytes;
   int saves = 0;
   Saved next = Saved::Ok;
-  bool load(methanol::Workspace& fresh) override {
-    return !bytes.empty() && fresh.decode(bytes.data(), unsigned(bytes.size()));
+  bool unreadable = false;  // the file is there but can't be read this time
+  Loaded load(methanol::Workspace& fresh) override {
+    if (unreadable) return Loaded::Unreadable;
+    return !bytes.empty() && fresh.decode(bytes.data(), unsigned(bytes.size())) ? Loaded::Ok : Loaded::None;
   }
   Saved save(const methanol::Workspace& current) override {
     ++saves;
@@ -262,9 +264,9 @@ void manual_level_and_units() {
   assert(same(d.value("Fuel level"), "Manual") && same(d.value("Fuel in tank"), "Not entered"));
   assert(d.ui.level() == FuelMenu::Level::Manual);
   d.press("Fuel in tank");
-  assert(same(d.value("Fuel in tank"), "7.90 gal"));  // starts at half a tank
-  d.turn(-9); d.key(kNavSelect);
-  assert(same(d.value("Fuel in tank"), "7.00 gal"));
+  assert(same(d.value("Fuel in tank"), "7.93 gal"));  // starts at exactly half a tank
+  d.turn(-9); d.key(kNavSelect);  // the first click lands on 7.90, then 0.1 gal each
+  assert(same(d.value("Fuel in tank"), "7.10 gal"));
   d.capture("tank-manual");
   d.press("Units");
   assert(same(d.value("Units"), "Liters") && same(d.value("Tank size"), "60.00 L"));
@@ -417,6 +419,10 @@ void engine_answers() {
   a[1] = 0x89; assert(parse(a, 38, &pct) == Status::Unreadable);
   const unsigned char refused[] = {0x7F, 0x2C, 0x31};
   assert(parse(refused, 3, &pct) == Status::NoMhd);
+  // 4: busy or still pending is not "no MHD"; a cut-off refusal is unreadable.
+  const unsigned char busy[] = {0x7F, 0x2C, 0x21}, pending[] = {0x7F, 0x2C, 0x78};
+  assert(parse(busy, 3, &pct) == Status::NoAnswer && parse(pending, 3, &pct) == Status::NoAnswer);
+  assert(parse(refused, 2, &pct) == Status::Unreadable);
   assert(kRequest[0] == 0x2C && kRequest[1] == 0x88 && kRequest[2] == 0x01 && kEngine == 0x12);
 }
 
@@ -438,6 +444,131 @@ void engine_answer_after_clock() {
     d.open(FuelMenu::Tank);
     assert(d.ui.ethanol() == FuelMenu::Ethanol::Ready && same(d.value("Ethanol in tank"), "E10"));
     assert(same(d.dashboard().ethanol, "E10"));
+  }
+}
+
+// 1: a plan held while fueling keeps its amounts as the tank fills, and
+// Done fueling stays until it is used or the plan is cancelled.
+void hold_plan_while_fueling() {
+  FakeEngine engine;
+  Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  d.open(FuelMenu::Plan);
+  assert(!d.has("Cancel held plan") && d.has("Done fueling: update tank"));
+  const methanol::Dashboard before = d.dashboard();
+  const std::string flex = before.flex, gas = before.gas;
+  assert(flex != "--" && gas != "--");
+  d.press("Start fueling: hold plan");
+  assert(d.ui.plan_held() && same(d.ui.notice(), "Plan held until Done fueling or Cancel."));
+  assert(d.has("Done fueling: update tank") && d.has("Cancel held plan") && !d.has("Target blend"));
+  d.capture("plan-held");
+  // Fuel goes in; the engine stops answering (ignition off) for a while.
+  unsigned seq = 1;
+  for (unsigned liters : {30u, 40u, 50u, 58u}) {
+    now += 1000; d.feed.set(++seq, liters); engine.fail(methanol::engine::Status::NoAnswer);
+    d.open(FuelMenu::Plan);
+    const methanol::Dashboard during = d.dashboard();
+    assert(flex == during.flex && gas == during.gas && same(during.footer, "Plan held while fueling"));
+    assert(d.has("Done fueling: update tank"));
+  }
+  // What changes the plan waits for the hold to end; the dashboard presets too.
+  d.open(FuelMenu::Pumps);
+  d.press("Gasoline pump");
+  assert(same(d.ui.notice(), "Cancel the held plan to change this.") && same(d.value("Gasoline pump"), "E10"));
+  d.ui.dashboard_event(kNavNext); d.ui.dashboard_event(kNavNext); d.ui.dashboard_event(kNavSelect);  // E50
+  assert(d.ui.model().prefs().target == 40);
+  d.open(FuelMenu::Plan);
+  d.press("Done fueling: update tank");
+  assert(!d.ui.plan_held() && same(d.ui.notice(), "Tank updated to the planned blend."));
+  // Cancel releases a hold without changing the tank.
+  now += 1000; d.feed.set(++seq, 20); engine.set(10); now += 1000;
+  d.open(FuelMenu::Plan);
+  d.press("Start fueling: hold plan");
+  d.press("Cancel held plan");
+  assert(!d.ui.plan_held() && same(d.ui.notice(), "Plan released.") && d.has("Target blend"));
+}
+
+// 2 and 7: a file that can't be read now is never overwritten, and a change
+// that isn't saved says so where it was made.
+void unreadable_settings_are_kept() {
+  MemoryStore store;
+  {
+    Dial d; d.feed.set(1, 30); d.ui.use_store(&store);
+    d.open(FuelMenu::Plan); d.press("Target blend"); d.turn(5); d.key(kNavSelect);
+    assert(store.saves == 1);
+  }
+  const std::vector<unsigned char> kept = store.bytes;
+  store.unreadable = true;
+  {
+    Dial d; d.feed.set(1, 30); d.ui.use_store(&store);
+    assert(!d.ui.restored());
+    d.open(FuelMenu::Plan); d.press("Target blend"); d.turn(-5); d.key(kNavSelect);
+    assert(store.saves == 1 && store.bytes == kept);
+    assert(same(d.ui.notice(), "Changed for now. Saved settings could not be read."));
+    d.open(FuelMenu::Display);
+    assert(d.has("Blue"));
+  }
+  store.unreadable = false;
+  {
+    Dial d; d.feed.set(1, 30); d.ui.use_store(&store);
+    d.open(FuelMenu::Plan);
+    assert(d.ui.restored() && same(d.value("Target blend"), "E45"));
+    store.next = MemoryStore::Saved::Failed;
+    d.press("Target blend"); d.turn(1); d.key(kNavSelect);
+    assert(same(d.ui.notice(), "Changed, but not saved on the head unit."));
+    store.next = MemoryStore::Saved::Uncertain;
+    d.press("Target blend"); d.turn(1); d.key(kNavSelect);
+    assert(same(d.ui.notice(), "Changed. The head unit did not confirm the save."));
+    store.next = MemoryStore::Saved::Ok;
+    d.press("Target blend"); d.turn(1); d.key(kNavSelect);
+    assert(same(d.ui.notice(), "Saved."));
+  }
+}
+
+// 3: pressing a volume without turning keeps it exactly; a new tank size
+// keeps a hand-entered Fuel in tank that still fits.
+void volumes_keep_their_value() {
+  Dial d; d.feed.set(1, 30);
+  me_prefs p = d.ui.model().prefs(); p.level_manual = 1; assert(d.ui.model().update_prefs(p));
+  assert(me_manual(&d.ui.model().state, 0, 30.0));
+  d.open(FuelMenu::Tank);
+  assert(same(d.value("Tank size"), "15.85 gal"));
+  d.press("Tank size"); d.key(kNavSelect);
+  assert(d.ui.model().prefs().capacity == 60.0);
+  assert(d.ui.model().state.manual_remaining_set && d.ui.model().state.manual_remaining == 30.0);
+  d.press("Tank size"); d.turn(1);
+  assert(same(d.value("Tank size"), "15.90 gal"));
+  d.key(kNavBack);
+  d.press("Tank size"); d.turn(-1);
+  assert(same(d.value("Tank size"), "15.80 gal"));
+  d.key(kNavSelect);
+  assert(d.ui.model().prefs().capacity < 60.0 && d.ui.model().state.manual_remaining == 30.0);
+  assert(d.ui.model().state.manual_remaining_set);
+}
+
+// 5 and 6: the closest blend when no whole E% is in reach, and the footer
+// names automatic readings even when no plan is ready.
+void closest_and_footer() {
+  {
+    Dial d; d.feed.set(1, 30);
+    me_prefs p = d.ui.model().prefs(); p.level_manual = 1; p.target = 40; assert(d.ui.model().update_prefs(p));
+    assert(me_manual(&d.ui.model().state, 1, 10.3) && me_manual(&d.ui.model().state, 0, 59.6));
+    d.open(FuelMenu::Plan);
+    assert(d.has("Use closest reachable blend"));
+    d.press("Use closest reachable blend");
+    assert(same(d.ui.notice(), "Target set to the closest reachable blend."));
+    assert(d.ui.model().prefs().target > 10.7 && d.ui.model().prefs().target < 10.74);
+    const me_view v = d.ui.model().view(now);
+    assert(v.phase == ME_READY || v.phase == ME_ALREADY_IN_BAND);
+  }
+  {
+    FakeEngine engine;
+    Dial d(&engine);
+    d.feed.set(1, 58); engine.set(10); now += 1000;
+    me_prefs p = d.ui.model().prefs(); p.target = 85; assert(d.ui.model().update_prefs(p));
+    d.open(FuelMenu::Plan);
+    assert(d.ui.model().view(now).phase == ME_IMPOSSIBLE);
+    assert(same(d.dashboard().footer, "Ethanol from engine, fuel level from car"));
   }
 }
 
@@ -580,6 +711,10 @@ int main(int argc, char** argv) {
   settings_are_kept();
   engine_answers();
   engine_answer_after_clock();
+  hold_plan_while_fueling();
+  unreadable_settings_are_kept();
+  volumes_keep_their_value();
+  closest_and_footer();
   engine_ethanol();
   engine_ethanol_settings();
   puts("Engine ethanol: answers, Auto and Manual, live updates, expiry and kept choice passed");

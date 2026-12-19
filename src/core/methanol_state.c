@@ -436,7 +436,10 @@ int me_reset(me_state *s,uint64_t now){if(!is_active(s))return 0;s->locked=0;s->
 int me_smart_target(me_state *s,uint64_t now){
  me_view v=me_get(s,now);me_prefs p=s->prefs;double lo,hi;
  if(v.phase!=ME_IMPOSSIBLE)return 0;
- lo=ceil(v.result.min_pct-1e-8);hi=floor(v.result.max_pct+1e-8);if(lo>hi)return 0;
+ lo=ceil(v.result.min_pct-1e-8);hi=floor(v.result.max_pct+1e-8);
+ /* No whole E% in reach (a range under one point wide): the nearest
+    reachable blend at the planner's 0.001 precision. */
+ if(lo>hi){lo=ceil(v.result.min_pct*1000.-1e-6)/1000.;hi=floor(v.result.max_pct*1000.+1e-6)/1000.;if(lo>hi)return 0;}
  p.target=p.target<lo?lo:p.target>hi?hi:p.target;return me_update_prefs(s,&p);
 }
 int me_profile(me_state *s,unsigned slot,unsigned save){

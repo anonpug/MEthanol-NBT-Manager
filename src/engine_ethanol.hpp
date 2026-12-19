@@ -25,7 +25,7 @@ enum class Status {
   Ok,          // a value
   NoChannel,   // NBT Manager gave this app no diagnostics channel
   NotAllowed,  // NBT Manager refused the request (an older manager or package)
-  NoMhd,       // the engine computer refused it (7F 2C ..): no MHD+ tune
+  NoMhd,       // the engine computer refused it (7F 2C nn): no MHD+ tune
   NoAnswer,    // no answer in time, no route or busy (ignition off, for example)
   Unreadable,  // an answer of another shape, or a value above 100
 };
@@ -39,7 +39,12 @@ struct Reading {
 
 // 6C 88 + 36 data bytes; the ethanol % is byte 17 of the whole answer.
 inline Status parse(const uint8_t* answer, size_t size, unsigned* percent) {
-  if (size >= 2 && answer[0] == 0x7F && answer[1] == 0x2C) return Status::NoMhd;
+  if (size >= 2 && answer[0] == 0x7F && answer[1] == 0x2C) {
+    if (size != 3) return Status::Unreadable;  // a refusal is exactly 7F 2C nn
+    // 21 busy, try again; 78 answer still pending: not a refusal.
+    if (answer[2] == 0x21 || answer[2] == 0x78) return Status::NoAnswer;
+    return Status::NoMhd;
+  }
   if (size != kAnswerSize || answer[0] != 0x6C || answer[1] != 0x88 || answer[kEthanolAt] > 100)
     return Status::Unreadable;
   *percent = answer[kEthanolAt];
