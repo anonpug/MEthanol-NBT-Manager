@@ -1,17 +1,18 @@
 # SPDX-License-Identifier: MPL-2.0
 # Unsigned description for Manager's tools/package.py (one argument per line).
-# Native QNX program (no runner). Diagnostics: the engine computer, reads only.
+# Native QNX program (no runner). Diagnostics: the engine computer, reads only;
+# mhd-monitor (MHD's 2C 88 01) needs bridge 1.24, NBT Manager 0.45.0 or later.
 --app
 meethprobe
 --compat
 nbt_6.5_armv7
 --bridge
-1.8
+1.24
 --bridge-uses
 show,controller,diag
 --bridge-diag
-12:read
+12:read+mhd-monitor
 --text
-MEthanol engine check. Reads the engine computer (OBD and identification).
+MEthanol engine check. Reads the engine computer (OBD, identification and MHD's monitor block).
 --text
 Read only: sends no writes, fault-code clears or tests.

@@ -14,24 +14,26 @@ namespace ethprobe {
 const uint8_t kEngine = 0x12;
 
 // The only requests the probe ever sends. All are reads; the signed package
-// policy (12:read) refuses anything else on the head unit as well.
+// policy (12:read+mhd-monitor) refuses anything else on the head unit as well.
+// `echo`: how many leading bytes a positive answer repeats (service + 0x40 first).
 struct Request {
   const char* name;
   uint8_t uds[3];
   uint8_t size;
+  uint8_t echo;
 };
-enum Index { PidsA, PidsB, PidsC, FuelType, Ethanol, Alcohol, SgbdIndex, Software, RequestCount };
+enum Index { PidsA, PidsB, PidsC, FuelType, Ethanol, Mhd, SgbdIndex, Software, RequestCount };
 static const Request kRequests[RequestCount] = {
-    {"OBD 01 00 (PIDs 01-20)", {0x01, 0x00, 0}, 2},
-    {"OBD 01 20 (PIDs 21-40)", {0x01, 0x20, 0}, 2},
-    {"OBD 01 40 (PIDs 41-60)", {0x01, 0x40, 0}, 2},
-    {"OBD 01 51 (fuel type)", {0x01, 0x51, 0}, 2},
-    {"OBD 01 52 (ethanol %)", {0x01, 0x52, 0}, 2},
-    // BMW's own "Prozent Alkohol im Kraftstoff" (PROZENT_ALK_KRST) in the
-    // DME8FF_R description, which 22 F150 0F 24 28 selects on this car.
-    {"UDS 22 550D (alcohol in fuel)", {0x22, 0x55, 0x0D}, 3},
-    {"UDS 22 F150", {0x22, 0xF1, 0x50}, 3},
-    {"UDS 22 F101", {0x22, 0xF1, 0x01}, 3},
+    {"OBD 01 00 (PIDs 01-20)", {0x01, 0x00, 0}, 2, 2},
+    {"OBD 01 20 (PIDs 21-40)", {0x01, 0x20, 0}, 2, 2},
+    {"OBD 01 40 (PIDs 41-60)", {0x01, 0x40, 0}, 2, 2},
+    {"OBD 01 51 (fuel type)", {0x01, 0x51, 0}, 2, 2},
+    {"OBD 01 52 (ethanol %)", {0x01, 0x52, 0}, 2, 2},
+    // MHD+'s monitor block (NBT Manager 0.45+, class mhd-monitor): a positive
+    // answer is 6C 88 and its data. (0.2.0's 22 550D got 7F 31 on this car.)
+    {"MHD 2C 88 01 (monitor)", {0x2C, 0x88, 0x01}, 3, 2},
+    {"UDS 22 F150", {0x22, 0xF1, 0x50}, 3, 3},
+    {"UDS 22 F101", {0x22, 0xF1, 0x01}, 3, 3},
 };
 
 // Mirrors nbt::app::Diag::Status and Via, so this header needs no SDK.
@@ -65,9 +67,9 @@ inline const char* via_name(int v) {
 
 // A positive answer to this request: its service + 0x40 and its parameter.
 inline bool positive(const Request& q, const Result& r) {
-  if (r.status != Ok || r.size < q.size) return false;
+  if (r.status != Ok || r.size < q.echo) return false;
   if (r.answer[0] != uint8_t(q.uds[0] | 0x40)) return false;
-  for (uint8_t i = 1; i < q.size; ++i)
+  for (uint8_t i = 1; i < q.echo; ++i)
     if (r.answer[i] != q.uds[i]) return false;
   return true;
 }
@@ -81,7 +83,7 @@ inline bool negative(const Request& q, const Result& r, uint8_t* nrc) {
 // 41 <base> A B C D: bit 7 of A is PID base+1 ... bit 0 of D is base+0x20.
 // 1 supported, 0 not, -1 unknown (no positive answer or another range).
 inline int pid_supported(const Result& r, uint8_t base, uint8_t pid) {
-  const Request q = {"", {0x01, base, 0}, 2};
+  const Request q = {"", {0x01, base, 0}, 2, 2};
   if (!positive(q, r) || r.size < 6 || pid <= base || pid > base + 0x20) return -1;
   const unsigned i = unsigned(pid - base - 1);
   return (r.answer[2 + i / 8] >> (7 - i % 8)) & 1;
@@ -93,12 +95,14 @@ inline bool ethanol_percent(const Result& r, double* pct) {
   *pct = r.answer[2] * 100.0 / 255.0;
   return true;
 }
-// 62 55 0D A: alcohol in the fuel, A * 0.39215686 % (A * 100 / 255), per
-// DME8FF_R's STAT_PROZENT_ALK_KRST_WERT (u8). Whether MHD's flex fuel code
-// fills it is what the car has to show.
-inline bool alcohol_percent(const Result& r, double* pct) {
-  if (!positive(kRequests[Alcohol], r) || r.size < 4) return false;
-  *pct = r.answer[3] * 100.0 / 255.0;
+// 6C 88 + 36 data bytes: the tune's active ethanol % is byte 17 of the whole
+// 38-byte answer, 0-100, as iDriveDeck's BoostDeck reads it (MIT,
+// source/native/src/workers/boost_deck_worker.c). Any other length, or a byte
+// above 100, is not taken as a value.
+const size_t kMhdSize = 38, kMhdEthanolAt = 17;
+inline bool mhd_ethanol(const Result& r, unsigned* pct) {
+  if (!positive(kRequests[Mhd], r) || r.size != kMhdSize || r.answer[kMhdEthanolAt] > 100) return false;
+  *pct = r.answer[kMhdEthanolAt];
   return true;
 }
 // 41 51 A: fuel type code (SAE J1979: 1 gasoline, 3 ethanol, ...).
@@ -125,7 +129,7 @@ inline void describe(const Request& q, const Result& r, char* out, size_t size) 
   if (r.status != Ok) snprintf(out, size, "%s", status_name(r.status));
   else if (negative(q, r, &nrc)) snprintf(out, size, "refused by engine (7F %02X)", nrc);
   else if (positive(q, r)) {
-    hex(r.answer + q.size, r.size - q.size, 12, bytes, sizeof bytes);
+    hex(r.answer + q.echo, r.size - q.echo, 12, bytes, sizeof bytes);
     snprintf(out, size, "%s", bytes[0] ? bytes : "(empty)");
   } else {
     hex(r.answer, r.size, 8, bytes, sizeof bytes);
@@ -146,14 +150,18 @@ inline void summarize(const Result (&r)[RequestCount], bool live, Screen* s) {
   char text[96];
   snprintf(s->line[0], sizeof s->line[0], "Route to engine computer: %s", via == ViaNone ? "none answered" : via_name(via));
 
-  double pct = 0;
-  if (alcohol_percent(r[Alcohol], &pct))
-    snprintf(s->line[1], sizeof s->line[1], "Alcohol in fuel (DME 22 550D): E%.0f  (%.1f%%, raw %u)%s", pct, pct,
-             unsigned(r[Alcohol].answer[3]), every);
+  unsigned mhd = 0;
+  if (mhd_ethanol(r[Mhd], &mhd))
+    snprintf(s->line[1], sizeof s->line[1], "MHD active ethanol (2C 88 01): E%u%s", mhd, every);
+  else if (positive(kRequests[Mhd], r[Mhd]))
+    snprintf(s->line[1], sizeof s->line[1], "MHD active ethanol (2C 88 01): %u-byte answer, byte 17 = %s",
+             unsigned(r[Mhd].size), r[Mhd].size > kMhdEthanolAt ? "over 100" : "missing");
   else {
-    describe(kRequests[Alcohol], r[Alcohol], text, sizeof text);
-    snprintf(s->line[1], sizeof s->line[1], "Alcohol in fuel (DME 22 550D): %s", text);
+    describe(kRequests[Mhd], r[Mhd], text, sizeof text);
+    snprintf(s->line[1], sizeof s->line[1], "MHD active ethanol (2C 88 01): %s", text);
   }
+
+  double pct = 0;
 
   const int listed = pid_supported(r[PidsC], 0x40, 0x52);
   if (ethanol_percent(r[Ethanol], &pct))
