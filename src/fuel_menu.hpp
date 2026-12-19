@@ -113,6 +113,14 @@ class FuelMenu {
   // The message shown under the page's help lines (NULL when none).
   const char* notice() const { return notice_; }
   bool plan_held() const { return held_; }
+  // The Display page's line about saved settings.
+  const char* save_line() const {
+    return !store_ ? "Settings are not kept in this mode." :
+           store_blocked_ ? "Saved settings could not be read; changes not saved." :
+           save_failed_ ? "Settings could not be saved on this head unit." :
+           save_uncertain_ ? "Settings saved; the head unit did not confirm the write." :
+                             "Settings are kept between launches.";
+  }
   // NBT Manager's accent setting: at startup (before use_store) and when it
   // changes while the app runs.
   bool apply_accent(uint32_t rgb) {
@@ -139,7 +147,8 @@ class FuelMenu {
     const me_view r = me_get_readings(&model_.state, now_);
     const me_view v = plan_view();
     uint64_t key = uint64_t(level()) | uint64_t(v.phase) << 4 | uint64_t(r.has_level) << 9 |
-                   uint64_t(ethanol()) << 10 | uint64_t(r.has_ethanol) << 14 | uint64_t(held_) << 15;
+                   uint64_t(ethanol()) << 10 | uint64_t(r.has_ethanol) << 14 | uint64_t(held_) << 15 |
+                   uint64_t(paused()) << 16 | uint64_t(awaiting_level()) << 17;
     const double parts[] = {r.has_level ? r.remaining : -1, r.has_ethanol ? r.ethanol : -1,
                             v.result.flex, v.result.gas};
     for (double x : parts) key = key * 1000003u + uint64_t(int64_t(x * 1000. + .5) & 0xffffffff);
@@ -205,6 +214,10 @@ class FuelMenu {
       for (size_t i = 0; i < used_; ++i) if (actions_[i] == focused) { at = i; break; }
       focus_ = at;
     }
+    if (focus_after_ != None) {
+      for (size_t i = 0; i < used_; ++i) if (actions_[i] == focus_after_) { focus_ = i; break; }
+      focus_after_ = None;
+    }
     shown_screen_ = drawn;
     if (focus_ >= used_) focus_ = used_ ? used_ - 1 : 0;
     drawn_key_ = key_now();
@@ -254,6 +267,8 @@ class FuelMenu {
         start_edit(id); return;
       case StartFill:
         hold_plan();
+        // Land on Done fueling, the next step, not the read-only target row.
+        if (held_) focus_after_ = Filled;
         return;
       case CancelFill:
         held_ = false;
@@ -300,6 +315,7 @@ class FuelMenu {
       case LevelSource:
         p.level_manual = !p.level_manual;
         notice_ = model_.update_prefs(p) ? NULL : "Fuel level source not changed.";
+        after_fill_ = false;
         if (!p.level_manual) fed_at_ = 0;  // use the car's value right away
         refresh();
         return;
@@ -342,14 +358,17 @@ class FuelMenu {
 
   void update_dashboard(Dashboard& d) {
     refresh();
-    const me_view v = plan_view();
+    const bool paused_now = paused();
+    // Paused: show why, not the held amounts.
+    const me_view v = paused_now ? model_.view(now_) : plan_view();
     const me_view current = me_get_readings(&model_.state, now_);
     const me_prefs& p = model_.prefs();
     if (current.has_ethanol) percent(current.ethanol, dash_[0]); else strcpy(dash_[0], "--");
     if (current.has_level) volume(current.remaining, dash_[1]); else strcpy(dash_[1], "--");
     me_format_blend(p.target, 0, dash_[2], sizeof dash_[2]);
     if (p.capacity > 0) volume(p.capacity, dash_[3]); else strcpy(dash_[3], "--");
-    if (v.phase == ME_READY || v.phase == ME_ALREADY_IN_BAND) {
+    const bool awaiting = awaiting_level();
+    if (!awaiting && (v.phase == ME_READY || v.phase == ME_ALREADY_IN_BAND)) {
       me_format_fuel_volumes(v.result.flex, v.result.gas, p.units, dash_[4], dash_[5], dash_[6], sizeof dash_[6]);
     } else for (unsigned i = 4; i < 7; ++i) strcpy(dash_[i], "--");
     int selected = 5;  // Custom, unless the target is one of the presets
@@ -358,15 +377,21 @@ class FuelMenu {
          current.has_ethanol ? int(current.ethanol * 42 / 100 + 0.5) : 0, selected, false};
     d.accent = model_.accent_rgb();
     d.focus = int(preset_focus_);
-    snprintf(dash_info_, sizeof dash_info_, "%s  |  %s", held_ ? "Plan held while fueling" : level_brief(),
+    snprintf(dash_info_, sizeof dash_info_, "%s  |  %s",
+             paused_now ? "Plan paused" : held_ ? "Plan held while fueling" : level_brief(),
              model_.mode() == Workspace::Mode::Minimum ? "Minimum fill" : mode_name());
     d.info = dash_info_;
     // A plan that has since become ready makes "No plan to hold yet." untrue.
     if (dash_notice_ == kNoPlanToHold && v.phase == ME_READY) dash_notice_ = NULL;
-    d.footer = dash_notice_ ? dash_notice_ : hint_line(v);
+    // So does a refused Fill done once the reading is back within Tank size.
+    if (dash_notice_ == kTooMuchFuel && !paused_now) dash_notice_ = NULL;
+    if (dash_notice_ == kAwaitingLevel && !awaiting) dash_notice_ = NULL;
+    d.footer = paused_now ? "Plan paused: check Tank size" :
+               dash_notice_ ? dash_notice_ : awaiting ? kAwaitingLevel : hint_line(v);
     d.fuel_button = held_ ? "Fill done" : "Start fill";
     d.fuel_active = held_;
-    if (v.phase != ME_READY && v.phase != ME_ALREADY_IN_BAND) no_plan_reason(v, current, &d.reason, &d.reason_detail);
+    if (awaiting) { d.reason = "Waiting for fuel"; d.reason_detail = "New level after the fill"; }
+    else if (v.phase != ME_READY && v.phase != ME_ALREADY_IN_BAND) no_plan_reason(v, current, &d.reason, &d.reason_detail);
     snprintf(dash_flex_, sizeof dash_flex_, "FLEX FUEL   %s", blend(p.flex, scratch_));
     snprintf(dash_gas_, sizeof dash_gas_, "GASOLINE   %s", blend(p.gas, scratch_));
     d.flex_label = dash_flex_;
@@ -436,11 +461,14 @@ class FuelMenu {
   const char* dash_notice_ = NULL;  // what the last dashboard press did, in the footer
   uint64_t drawn_key_ = 0;          // key_now() of the last frame drawn
   Screen shown_screen_ = Menu;      // the page the last render drew
+  unsigned focus_after_ = None;     // the row to focus on the next render
   // The settings record of the last failed write: retried only once it changes.
   unsigned char failed_[Workspace::PreferenceBytes] = {};
   bool failed_valid_ = false;
   static constexpr const char* kNoPlanToHold = "No plan to hold yet.";
   static constexpr const char* kNotSaved = "Changed, but not saved on the head unit.";
+  static constexpr const char* kTooMuchFuel = "Fuel in tank is more than Tank size. Check Tank page.";
+  static constexpr const char* kAwaitingLevel = "Waiting for new fuel level, or set Manual";
   unsigned char saved_[Workspace::PreferenceBytes] = {};
   // Saves what an input changed once it is handled. With `note`, a save
   // warning also replaces that message (the dashboard's footer).
@@ -466,6 +494,9 @@ class FuelMenu {
   // The car's fuel level as last received, and what was handed to the planner.
   bool car_seen_ = false, car_ok_ = false;
   uint64_t car_seq_ = 0, fed_seq_ = 0, fed_at_ = 0;
+  bool car_pending_ = false;  // a new car value not yet given to the planner
+  bool after_fill_ = false;   // Fill done; waiting for a new car fuel level
+  char fill_text_[CarText] = {};  // the car's level text at Fill done
   char car_text_[CarText] = {};
   // This frame's rows and lines.
   nbt::ui::ItemList<Rows> rows_;
@@ -485,7 +516,11 @@ class FuelMenu {
     if (!store_) return NULL;
     unsigned char record[Workspace::PreferenceBytes];
     if (!model_.encode(record, sizeof record)) return NULL;
-    if (saved_valid_ && !memcmp(record, saved_, sizeof record)) { failed_valid_ = false; return NULL; }
+    if (saved_valid_ && !memcmp(record, saved_, sizeof record)) {
+      // Back to what the head unit holds: nothing is left unsaved.
+      failed_valid_ = false; save_failed_ = false;
+      return NULL;
+    }
     if (store_blocked_) {
       notice_ = "Changed for now. Saved settings could not be read.";
       memcpy(saved_, record, sizeof saved_); saved_valid_ = true;  // say so once per change
@@ -508,6 +543,7 @@ class FuelMenu {
   // Start fueling: keep the plan on screen as it is now.
   void hold_plan() {
     const me_view v = model_.view(now_);
+    if (awaiting_level()) { notice_ = kAwaitingLevel; return; }
     if (v.phase != ME_READY) { notice_ = kNoPlanToHold; return; }
     held_ = true; held_view_ = v;
     notice_ = "Plan held until Done fueling or Cancel.";
@@ -515,6 +551,11 @@ class FuelMenu {
 
   // The plan on screen: the held one while fueling, else the live one.
   me_view plan_view() const { return held_ ? held_view_ : model_.view(now_); }
+  // A held plan is paused while the car reports more fuel than Tank size:
+  // its amounts can't be trusted, so they are hidden and Fill done waits.
+  bool paused() const { return held_ && model_.view(now_).phase == ME_TANK_CAPACITY_CONFLICT; }
+  // After Fill done with the car's level: no new plan until it reports a new level.
+  bool awaiting_level() const { return after_fill_ && !held_ && !model_.prefs().level_manual; }
   // What a held plan depends on: changing any of them waits for the hold to
   // end, so Fill done never overwrites a correction made while fueling.
   static bool changes_plan(unsigned id) {
@@ -542,11 +583,17 @@ class FuelMenu {
       snprintf(car_text_, sizeof car_text_, "%s", text);
       double liters = 0;
       car_ok_ = me_parse_fuel_liters(text, &liters) && liters > 0 && liters <= 150;
+      car_pending_ = car_ok_;  // a new value is fed as soon as it can be
+      if (car_ok_ && strcmp(car_text_, fill_text_) != 0) after_fill_ = false;
       // A new value the planner can't use replaces the old one: drop it now.
       if (!car_ok_) me_idrive_fuel_event(&model_.state, now_, now_, ++fed_seq_, car_text_);
     }
+    // The planner takes one value per millisecond: one that arrives in the
+    // same millisecond as the last one fed waits for the next check, not for
+    // the next resend.
     if (!car_ok_ || now_ <= fed_at_) return;
-    if (changed || !model_.state.idrive.valid || now_ - fed_at_ >= repeat_ms()) {
+    if (car_pending_ || !model_.state.idrive.valid || now_ - fed_at_ >= repeat_ms()) {
+      car_pending_ = false;
       me_idrive_fuel_event(&model_.state, now_, now_, ++fed_seq_, car_text_);
       fed_at_ = now_;
     }
@@ -598,8 +645,8 @@ class FuelMenu {
     // The held amounts stay fixed while fueling, but a reading that
     // contradicts the tank (more fuel than Tank size) means the plan can't
     // be trusted: say so and keep the hold.
-    if (model_.view(now_).phase == ME_TANK_CAPACITY_CONFLICT) {
-      notice_ = "Fuel in tank is more than Tank size. Check Tank page.";
+    if (paused() || (!held_ && model_.view(now_).phase == ME_TANK_CAPACITY_CONFLICT)) {
+      notice_ = kTooMuchFuel;
       return;
     }
     const double blend_now = v.input.target_pct;
@@ -610,7 +657,16 @@ class FuelMenu {
     if (model_.prefs().ethanol_manual) ok = me_manual(&model_.state, 1, blend_now) != 0;
     else keep_fallback(blend_now);
     if (ok && model_.prefs().level_manual) ok = me_manual(&model_.state, 0, volume_now) != 0;
-    if (ok) held_ = false;
+    if (ok) {
+      held_ = false;
+      // With the car's fuel level, the reading may still be the one from
+      // before the fill: plan again only once the car reports a new level
+      // (or the level is entered by hand).
+      if (!model_.prefs().level_manual) {
+        after_fill_ = true;
+        snprintf(fill_text_, sizeof fill_text_, "%s", car_text_);
+      }
+    }
     notice_ = ok ? "Tank updated to the planned blend." : "Tank not updated.";
   }
 
@@ -635,7 +691,7 @@ class FuelMenu {
     if (model_.mode() == Workspace::Mode::Partial) number_row("Fill amount", FillAmount, p.fill);
     number_row("Tolerance", Tolerance, p.tolerance);
     if (v.phase == ME_IMPOSSIBLE) row("Use closest reachable blend", Closest);
-    if (v.phase == ME_READY) {
+    if (v.phase == ME_READY && !awaiting_level()) {
       row("Start fueling: hold plan", StartFill);
       row("Done fueling: update tank", Filled);
     }
@@ -674,11 +730,7 @@ class FuelMenu {
 
   void display_page() {
     line("Press a color to use it.");
-    line(!store_ ? "Settings are not kept in this mode." :
-         store_blocked_ ? "Saved settings could not be read; changes not saved." :
-         save_failed_ ? "Settings could not be saved on this head unit." :
-         save_uncertain_ ? "Settings saved; the head unit did not confirm the write." :
-                           "Settings are kept between launches.");
+    line(save_line());
     for (unsigned i = 0; i < theme::Count; ++i) {
       const theme::Accent& a = theme::choice(i);
       row(a.label, Accent + i, a.rgb == model_.accent_rgb() ? "Selected" :
@@ -765,6 +817,8 @@ class FuelMenu {
     }
   }
   const char* plan_status(const me_view& v) {
+    if (paused()) return "Plan paused: more fuel than Tank size. Check Tank page.";
+    if (awaiting_level()) return kAwaitingLevel;
     if (held_) return "Fueling: plan held. Amounts stay as planned.";
     const me_view r = me_get_readings(&model_.state, now_);
     switch (v.phase) {
