@@ -68,4 +68,6 @@ The live data app of [cauliflowermossgrape/idrive7-apps](https://github.com/caul
 
 NBT Manager 0.45.0 (bridge 1.24) added the diagnostics class `mhd-monitor` after [NBTFoundry/manager#15](https://github.com/NBTFoundry/manager/issues/15): exactly `2C 88 01`, nothing else. Packages need Manager 0.45.0's `tools/package.py` or later, and a car on an older Manager refuses the install. Through the MOST tunnel, NBT Manager accepts a positive answer starting `6C 88`; a unit without MHD+ answers `7F 2C`. 0.3.0 sends it after OBD `52` and shows byte 17 of the 38-byte answer on the second line; the log has every answer in full.
 
+**Result on the car (2026-12-19, 0.3.0, NBT Manager 0.45 or later):** through the MOST tunnel, `2C 88 01` answers with a 38-byte `6C 88` block whose byte 17 reads **E10**, and the probe keeps reading it live every 2 s. The other answers are unchanged. Still to compare: the value against MHD's own ethanol reading, and after a fill that changes the blend.
+
 MEthanol itself is an SDK module and cannot use the diagnostics channel; a live engine reading in MEthanol means building it as a native QNX program like this probe.
