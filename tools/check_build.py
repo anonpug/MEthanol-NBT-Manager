@@ -140,7 +140,7 @@ def build_dir(args):
     names = set(p.name for p in dst.iterdir())
     # Older Makefiles' products stay listed so their folders can still be cleaned.
     parts = ("main-mod.o mix-mod.o state-mod.o prefs-mod.o mix-test.o state-test.o ui-test.o main-host.o "
-             "main-qnx.o mix-qnx.o state-qnx.o prefs-qnx.o "
+             "main-qnx.o mix-qnx.o state-qnx.o prefs-qnx.o main-fixture.o prefs-fixture.o "
              "test-planner test-workspace test-math-regressions test-state-regressions test-target-context "
              "test-ui test-fuel-menu test-manual-ui lifecycle-fixture methanol-host methanol.so methanol").split()
     cfg = {".test-config", ".host-config", ".module-config", ".native-config"}

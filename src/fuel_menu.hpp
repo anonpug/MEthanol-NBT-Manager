@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #ifndef METHANOL_FUEL_MENU_HPP
 #define METHANOL_FUEL_MENU_HPP
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include "core/methanol_display.h"
@@ -28,9 +29,13 @@ class FuelFeed {
 class SettingsStore {
  public:
   enum class Saved { Ok, Failed, Uncertain };
+  // None: nothing usable is saved (no file, or one that can't be decoded), so
+  // saving replaces it. Unreadable: the file could not be read this time (an
+  // I/O or folder error); it is left alone for the rest of the launch.
+  enum class Loaded { Ok, None, Unreadable };
   virtual ~SettingsStore() {}
-  // Fill a new, unused workspace with the saved settings; false when none.
-  virtual bool load(Workspace& fresh) = 0;
+  // Fill a new, unused workspace with the saved settings.
+  virtual Loaded load(Workspace& fresh) = 0;
   virtual Saved save(const Workspace& current) = 0;
 };
 
@@ -79,7 +84,9 @@ class FuelMenu {
     if (!store_) return;
     Workspace fresh;
     bool outdated = false;
-    if (store_->load(fresh)) {
+    const SettingsStore::Loaded loaded = store_->load(fresh);
+    store_blocked_ = loaded == SettingsStore::Loaded::Unreadable;
+    if (loaded == SettingsStore::Loaded::Ok) {
       me_prefs p = fresh.prefs();
       // Before MEW3, Manual was the only choice, so it was not picked: start in Auto.
       if (!engine_) p.ethanol_manual = 1;
@@ -103,6 +110,9 @@ class FuelMenu {
     refresh();
   }
   bool restored() const { return restored_; }
+  // The message shown under the page's help lines (NULL when none).
+  const char* notice() const { return notice_; }
+  bool plan_held() const { return held_; }
   // NBT Manager's accent setting: at startup (before use_store) and when it
   // changes while the app runs.
   bool apply_accent(uint32_t rgb) {
@@ -116,9 +126,9 @@ class FuelMenu {
   uint64_t live_key() {
     refresh();
     const me_view r = me_get_readings(&model_.state, now_);
-    const me_view v = model_.view(now_);
+    const me_view v = plan_view();
     uint64_t key = uint64_t(level()) | uint64_t(v.phase) << 4 | uint64_t(r.has_level) << 9 |
-                   uint64_t(ethanol()) << 10 | uint64_t(r.has_ethanol) << 14;
+                   uint64_t(ethanol()) << 10 | uint64_t(r.has_ethanol) << 14 | uint64_t(held_) << 15;
     const double parts[] = {r.has_level ? r.remaining : -1, r.has_ethanol ? r.ethanol : -1,
                             v.result.flex, v.result.gas};
     for (double x : parts) key = key * 1000003u + uint64_t(int64_t(x * 1000. + .5) & 0xffffffff);
@@ -209,9 +219,21 @@ class FuelMenu {
                                             : "Color not changed.";
       return;
     }
+    if (held_ && changes_plan(id)) { notice_ = "Cancel the held plan to change this."; return; }
     switch (id) {
       case Target: case FillAmount: case Tolerance: case Capacity: case Gas: case Flex:
         start_edit(id); return;
+      case StartFill: {
+        const me_view v = model_.view(now_);
+        if (v.phase != ME_READY) { notice_ = "No plan to hold yet."; return; }
+        held_ = true; held_view_ = v;
+        notice_ = "Plan held until Done fueling or Cancel.";
+        return;
+      }
+      case CancelFill:
+        held_ = false;
+        notice_ = "Plan released.";
+        return;
       case EthanolValue:
         if (p.ethanol_manual) start_edit(id);
         else notice_ = "Set Ethanol source to Manual to enter it yourself.";
@@ -275,9 +297,10 @@ class FuelMenu {
     if (preset_focus_ == 5) {
       open(Plan);
       focus_ = 0;  // Target blend is the first row
-      start_edit(Target);
+      if (!held_) start_edit(Target);
       return false;
     }
+    if (held_) return true;  // the held plan keeps its target
     static const int presets[] = {30, 40, 50, 60, 85};
     set_number(Target, presets[preset_focus_]);
     return true;
@@ -285,7 +308,7 @@ class FuelMenu {
 
   void update_dashboard(Dashboard& d) {
     refresh();
-    const me_view v = model_.view(now_);
+    const me_view v = plan_view();
     const me_view current = me_get_readings(&model_.state, now_);
     const me_prefs& p = model_.prefs();
     if (current.has_ethanol) percent(current.ethanol, dash_[0]); else strcpy(dash_[0], "--");
@@ -302,7 +325,7 @@ class FuelMenu {
          current.has_ethanol ? int(current.ethanol * 42 / 100 + 0.5) : 0, selected, false};
     d.accent = model_.accent_rgb();
     d.focus = int(preset_focus_);
-    snprintf(dash_info_, sizeof dash_info_, "%s  |  %s", level_brief(),
+    snprintf(dash_info_, sizeof dash_info_, "%s  |  %s", held_ ? "Plan held while fueling" : level_brief(),
              model_.mode() == Workspace::Mode::Minimum ? "Minimum fill" : mode_name());
     d.info = dash_info_;
     d.footer = hint_line(v);
@@ -347,7 +370,7 @@ class FuelMenu {
  private:
   enum Id { None, Target, FillMode, FillAmount, Tolerance, Closest, Filled,
             EthanolValue, LevelSource, Remaining, Capacity, Units, Gas, Flex, EthanolSource,
-            Accent = 40, RestoreAccent = Accent + theme::Count };
+            StartFill, CancelFill, Accent = 40, RestoreAccent = Accent + theme::Count };
   enum { Rows = 16, Lines = 3, CarText = 201 };
 
   Workspace model_;
@@ -363,6 +386,11 @@ class FuelMenu {
   // Settings kept between launches: the store and the record it last took.
   SettingsStore* store_ = NULL;
   bool restored_ = false, saved_valid_ = false, save_failed_ = false, save_uncertain_ = false;
+  bool store_blocked_ = false;  // the saved file could not be read: never overwrite it
+  // A plan held while fueling: the car's rising fuel level (and an engine
+  // that stops answering with the ignition off) must not change it.
+  bool held_ = false;
+  me_view held_view_ = {};
   unsigned char saved_[Workspace::PreferenceBytes] = {};
   struct KeepChanges {
     FuelMenu& menu;
@@ -395,14 +423,29 @@ class FuelMenu {
   char dash_info_[96] = {}, dash_level_[72] = {}, dash_flex_[48] = {}, dash_gas_[48] = {}, planned_[48] = {};
 
   // Write the settings only when they differ from what was last written.
+  // A change that isn't saved says so where it was made.
   void persist() {
     if (!store_) return;
     unsigned char record[Workspace::PreferenceBytes];
     if (!model_.encode(record, sizeof record) || (saved_valid_ && !memcmp(record, saved_, sizeof record))) return;
+    if (store_blocked_) {
+      notice_ = "Changed for now. Saved settings could not be read.";
+      memcpy(saved_, record, sizeof saved_); saved_valid_ = true;  // say so once per change
+      return;
+    }
     const SettingsStore::Saved result = store_->save(model_);
     save_failed_ = result == SettingsStore::Saved::Failed;
     save_uncertain_ = result == SettingsStore::Saved::Uncertain;
+    if (save_failed_) notice_ = "Changed, but not saved on the head unit.";
+    else if (save_uncertain_) notice_ = "Changed. The head unit did not confirm the save.";
     if (!save_failed_) { memcpy(saved_, record, sizeof saved_); saved_valid_ = true; }  // a failure retries next change
+  }
+
+  // The plan on screen: the held one while fueling, else the live one.
+  me_view plan_view() const { return held_ ? held_view_ : model_.view(now_); }
+  static bool changes_plan(unsigned id) {
+    return id == Target || id == FillMode || id == FillAmount || id == Tolerance || id == Closest ||
+           id == Capacity || id == Gas || id == Flex;
   }
 
   void refresh() {
@@ -445,6 +488,11 @@ class FuelMenu {
   void poll_engine() {
     if (!engine_ || model_.prefs().ethanol_manual) return;
     engine_seen_ = engine_->latest();
+    // The engine thread may have stored this answer after refresh() read the
+    // clock. The planner drops readings dated after the frame, so read the
+    // clock again: the frame is never older than the answer it carries.
+    const uint64_t t = clock_();
+    if (t > now_) now_ = t;
     if (now_ <= engine_frame_) return;
     engine_frame_ = now_;
     // A failed attempt carries its own time (none before the first), never
@@ -470,7 +518,7 @@ class FuelMenu {
   // After fueling as planned the tank holds the planned blend (and, with a
   // manual level, the planned volume), so the next plan starts from there.
   void filled() {
-    const me_view v = model_.view(now_);
+    const me_view v = plan_view();
     if (v.phase != ME_READY) { notice_ = "No plan to apply yet."; return; }
     const double blend_now = v.input.target_pct;
     const double volume_now = v.input.final_volume;
@@ -480,14 +528,22 @@ class FuelMenu {
     if (model_.prefs().ethanol_manual) ok = me_manual(&model_.state, 1, blend_now) != 0;
     else keep_fallback(blend_now);
     if (ok && model_.prefs().level_manual) ok = me_manual(&model_.state, 0, volume_now) != 0;
+    if (ok) held_ = false;
     notice_ = ok ? "Tank updated to the planned blend." : "Tank not updated.";
   }
 
   // ---- Pages -------------------------------------------------------------
   void plan_page() {
     const me_prefs& p = model_.prefs();
-    const me_view v = model_.view(now_);
+    const me_view v = plan_view();
     line(plan_status(v));
+    if (held_) {
+      line("Fuel in tank still updates; the amounts do not.");
+      row("Held target", None, me_format_blend(v.input.target_pct, 0, value_, sizeof value_), true);
+      row("Done fueling: update tank", Filled);
+      row("Cancel held plan", CancelFill);
+      return;
+    }
     if (v.phase == ME_READY || v.phase == ME_IMPOSSIBLE || v.phase == ME_ALREADY_IN_BAND) {
       snprintf(range_, sizeof range_, "Reachable with this fill: E%.1f to E%.1f", v.result.min_pct, v.result.max_pct);
       line(range_);
@@ -497,7 +553,10 @@ class FuelMenu {
     if (model_.mode() == Workspace::Mode::Partial) number_row("Fill amount", FillAmount, p.fill);
     number_row("Tolerance", Tolerance, p.tolerance);
     if (v.phase == ME_IMPOSSIBLE) row("Use closest reachable blend", Closest);
-    if (v.phase == ME_READY) row("Done fueling: update tank", Filled);
+    if (v.phase == ME_READY) {
+      row("Start fueling: hold plan", StartFill);
+      row("Done fueling: update tank", Filled);
+    }
   }
 
   void tank_page() {
@@ -534,6 +593,7 @@ class FuelMenu {
   void display_page() {
     line("Press a color to use it.");
     line(!store_ ? "Settings are not kept in this mode." :
+         store_blocked_ ? "Saved settings could not be read; changes not saved." :
          save_failed_ ? "Settings could not be saved on this head unit." :
          save_uncertain_ ? "Settings saved; the head unit did not confirm the write." :
                            "Settings are kept between launches.");
@@ -623,6 +683,7 @@ class FuelMenu {
     }
   }
   const char* plan_status(const me_view& v) {
+    if (held_) return "Fueling: plan held. Amounts stay as planned.";
     const me_view r = me_get_readings(&model_.state, now_);
     switch (v.phase) {
       case ME_READY: return "Plan ready. Amounts are on the dashboard.";
@@ -643,16 +704,18 @@ class FuelMenu {
     return status_;
   }
   const char* hint_line(const me_view& v) const {
-    if (v.phase == ME_READY) {
-      const bool e = ethanol() == Ethanol::Ready, l = level() == Level::Ready;
-      return e && l ? "Ethanol from engine, fuel level from car" : e ? "Ethanol from engine" :
-             l ? "Fuel level from car" : "Manual fuel inputs";
+    if (held_) return "Plan held while fueling";
+    if (v.phase != ME_READY) {
+      const me_view r = me_get_readings(&model_.state, now_);
+      if (!r.has_ethanol) return model_.prefs().ethanol_manual ? "Enter ethanol in tank (Tank page)" :
+                                                                 "Waiting for engine ethanol";
+      if (!r.has_level) return model_.prefs().level_manual ? "Enter fuel in tank (Tank page)" :
+                                                             "Waiting for car fuel level";
     }
-    const me_view r = me_get_readings(&model_.state, now_);
-    if (!r.has_ethanol) return model_.prefs().ethanol_manual ? "Enter ethanol in tank (Tank page)" :
-                                                               "Waiting for engine ethanol";
-    if (!r.has_level) return model_.prefs().level_manual ? "Enter fuel in tank (Tank page)" : "Waiting for car fuel level";
-    return "Manual fuel inputs";
+    // Where the readings come from, whether or not a plan is ready.
+    const bool e = ethanol() == Ethanol::Ready, l = level() == Level::Ready;
+    return e && l ? "Ethanol from engine, fuel level from car" : e ? "Ethanol from engine" :
+           l ? "Fuel level from car" : "Manual fuel inputs";
   }
 
   // ---- Rows and values ---------------------------------------------------
@@ -711,13 +774,8 @@ class FuelMenu {
                                r.has_level ? r.remaining : p.capacity / 2; break;
       default: return;
     }
-    if (is_volume(id)) draft_ = snap(draft_);
+    // The exact value until the knob turns: pressing without a turn keeps it.
     adjust_ = id; streak_ = 0; last_step_ = 0;
-  }
-  // Round a volume to the knob's step in the units shown.
-  double snap(double liters) const {
-    const double unit = model_.gallons() ? 0.1 * Workspace::LitersPerUsGallon : 0.5;
-    return unit * int(liters / unit + .5);
   }
   void step(int dir) {
     // Turning quickly speeds up: after a few fast clicks each click counts five.
@@ -734,7 +792,10 @@ class FuelMenu {
     } else if (adjust_ == Tolerance) {
       hi = 10;
     }
-    draft_ += dir * times * unit;
+    // Move to the next step in the units shown: from 60 L in gallons, one
+    // click up is 15.9 gal, not 15.85 + 0.1.
+    const double n = draft_ / unit;
+    draft_ = (dir > 0 ? floor(n + 1e-6) + times : ceil(n - 1e-6) - times) * unit;
     if (draft_ < lo) draft_ = lo;
     if (draft_ > hi) draft_ = hi;
   }
@@ -748,11 +809,17 @@ class FuelMenu {
       case Gas: p.gas = value; break;
       case Flex: p.flex = value; break;
       case Tolerance: p.tolerance = unsigned(value + .5); break;
-      case Capacity:
+      case Capacity: {
         if (!(value >= 1 && value <= 200)) return false;
         p.capacity = value;
         if (p.fill > p.capacity) p.fill = p.capacity;
-        break;
+        // A new tank size clears a hand-entered Fuel in tank; keep it if it still fits.
+        const bool kept = model_.state.manual_remaining_set;
+        const double remaining = model_.state.manual_remaining;
+        if (!model_.update_prefs(p)) return false;
+        if (kept && remaining <= model_.prefs().capacity) me_manual(&model_.state, 0, remaining);
+        return true;
+      }
       default: return false;
     }
     return model_.update_prefs(p);

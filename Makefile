@@ -115,9 +115,14 @@ $(BUILD_DIR)/test-fuel-menu: tests/test_fuel_menu.cpp $(test_objs) $(offscreen_o
 # vehicle inputs. This executable is never packaged or distributed.
 check-lifecycle: $(BUILD_DIR)/lifecycle-fixture
 	$(PYTHON) tests/test_lifecycle.py "$<"
-$(BUILD_DIR)/lifecycle-fixture: src/main.cpp src/preference_store.cpp $(test_objs) $(NBT_SDK_UI_HOST_LIBS) $(host_stamp)
-	$(CXX) $(filter-out -DME_HOST_PREVIEW=1,$(host_cxx)) -UME_HOST_PREVIEW $(dep) $< src/preference_store.cpp \
-		$(test_objs) $(NBT_SDK_UI_HOST_LIBS) $(host_link) -o $@
+# One object per source, so each keeps its own header dependencies.
+fixture_cxx = $(filter-out -DME_HOST_PREVIEW=1,$(host_cxx)) -UME_HOST_PREVIEW
+$(BUILD_DIR)/main-fixture.o: src/main.cpp $(host_stamp)
+	$(CXX) $(fixture_cxx) $(dep) -c $< -o $@
+$(BUILD_DIR)/prefs-fixture.o: src/preference_store.cpp $(host_stamp)
+	$(CXX) $(fixture_cxx) $(dep) -c $< -o $@
+$(BUILD_DIR)/lifecycle-fixture: $(BUILD_DIR)/main-fixture.o $(BUILD_DIR)/prefs-fixture.o $(test_objs) $(NBT_SDK_UI_HOST_LIBS) $(host_stamp)
+	$(CXX) $(BUILD_DIR)/main-fixture.o $(BUILD_DIR)/prefs-fixture.o $(test_objs) $(NBT_SDK_UI_HOST_LIBS) $(host_link) -o $@
 
 ifneq ($(mod_goals),)
 # A module must use the pinned tools, not a path or command-line override

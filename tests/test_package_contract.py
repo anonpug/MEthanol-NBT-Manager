@@ -143,6 +143,36 @@ class PayloadTest(unittest.TestCase):
                 self.payload(data)
 
 
+CAR_LIBRARIES = ("libscreen.so.1", "libEGL.so.1", "libGLESv2.so.1", "libsocket.so.3", "libm.so.2", "libc.so.3")
+
+
+def native_elf(loader=b"/usr/lib/ldqnx.so.2", needed=CAR_LIBRARIES, flags=0x05000200, load=True,
+               elf_type=2, note=False):
+    """A minimal native QNX executable: one segment, loader, dynamic table."""
+    base, phnum = 0x100000, 3 + note
+    interp_at = 52 + 32 * phnum
+    interp = loader + b"\0"
+    names, index = b"\0", []
+    for lib in needed:
+        index.append(len(names)); names += lib.encode() + b"\0"
+    strtab_at = interp_at + len(interp)
+    note_at = strtab_at + len(names)
+    note_bytes = struct.pack("<III", 4, 12, 1) + b"NBT\0" + struct.pack("<III", 1, 1, 1) if note else b""
+    dyn_at = (note_at + len(note_bytes) + 3) & ~3
+    dyn = b"".join(struct.pack("<iI", 1, i) for i in index)
+    dyn += struct.pack("<iIiIiI", 5, base + strtab_at, 10, len(names), 0, 0)
+    size = dyn_at + len(dyn)
+    head = struct.pack("<16sHHIIIIIHHHHHH", b"\x7fELF\x01\x01\x01" + bytes(9), elf_type, 40, 1, base, 52, 0,
+                       flags, 52, 32, phnum, 40, 0, 0)
+    phdrs = struct.pack("<8I", 1 if load else 6, 0, base, base, size, size, 5, 0x1000)
+    phdrs += struct.pack("<8I", 3, interp_at, base + interp_at, base + interp_at, len(interp), len(interp), 4, 1)
+    phdrs += struct.pack("<8I", 2, dyn_at, base + dyn_at, base + dyn_at, len(dyn), len(dyn), 6, 4)
+    if note:
+        phdrs += struct.pack("<8I", 4, note_at, base + note_at, base + note_at, len(note_bytes), len(note_bytes), 4, 4)
+    body = head + phdrs + interp + names + note_bytes
+    return body + bytes(dyn_at - len(body)) + dyn
+
+
 class NativeProgramTest(unittest.TestCase):
     """The vehicle payload: an ARM executable without the module note."""
     def program(self, data):
@@ -152,12 +182,18 @@ class NativeProgramTest(unittest.TestCase):
             check_program(path)
 
     def test_accept_native_executable(self):
-        self.program(elf(elf_type=2).replace(b"NBT\0", b"GNU\0"))
+        self.program(native_elf())
+        self.program(native_elf(needed=("libc.so.3",)))
 
     def test_reject_module_or_other_files(self):
         for data in (b"", b"x" * 128, elf(elf_type=2), elf(),
                      elf(elf_type=3).replace(b"NBT\0", b"GNU\0"),
-                     elf(elf_type=2, machine=62).replace(b"NBT\0", b"GNU\0")):
+                     elf(elf_type=2, machine=62).replace(b"NBT\0", b"GNU\0"),
+                     # Loads but would not run on the car: header-only checks accepted these.
+                     elf(elf_type=2).replace(b"NBT\0", b"GNU\0"),
+                     native_elf(loader=b"/lib/ld-linux.so.3"), native_elf(needed=CAR_LIBRARIES + ("libstdc++.so.6",)),
+                     native_elf(needed=()), native_elf(flags=0x05000400), native_elf(load=False),
+                     native_elf(elf_type=3), native_elf(note=True), native_elf()[:-8]):
             with self.subTest(size=len(data)), self.assertRaises(ValueError):
                 self.program(data)
 

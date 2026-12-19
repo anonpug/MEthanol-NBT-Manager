@@ -37,6 +37,10 @@ ELF_HEADER = struct.Struct("<16sHHIIIIIHHHHHH")
 PROGRAM_HEADER = struct.Struct("<8I")
 NOTE_HEADER = struct.Struct("<III")
 MODULE_ABI = (1, 1, 1)  # ABI major, minor, module (not guest).
+QNX_LOADER = b"/usr/lib/ldqnx.so.2"
+# The head unit's own libraries a native program may import (screen, GLES 2
+# and its EGL, sockets for NBT Manager's channels, maths, C).
+NATIVE_LIBRARIES = {"libscreen.so.1", "libEGL.so.1", "libGLESv2.so.1", "libsocket.so.3", "libm.so.2", "libc.so.3"}
 
 
 def read_declaration(path):
@@ -110,12 +114,14 @@ def check_declaration(source):
     if len(text) > 20 or not all(TEXT.fullmatch(line) for line in text):
         raise ValueError("Manager allows at most 20 text lines of up to 120 printable ASCII characters")
 
-    # Reserve the maximum length of Manager v0.32.4's generated fields for an
-    # ordinary zstd-compressed executable with no assets (the only allowed form).
-    # No key, actual version, hash, compression or output is needed here.
+    # Reserve the maximum length of the fields Manager's packager generates
+    # (v0.46.0 tools/package.py) for a zstd-compressed executable with the
+    # icon and name assets the release adds. No key, actual version, hash,
+    # compression or output is needed here.
     records = ["package=" + "0" * 32, "version=" + "0" * 48, "sequence=" + str(2**64 - 1),
                "platform=qnx6.5-armv7le", f"size={MAX_PAYLOAD}", "sha256=" + "0" * 64,
-               f"stored_size={MAX_PAYLOAD}", "stored_sha256=" + "0" * 64]
+               f"stored_size={MAX_PAYLOAD}", "stored_sha256=" + "0" * 64,
+               f"executable_stored={MAX_PAYLOAD}", f"assets_size={MAX_PAYLOAD}", "assets_sha256=" + "0" * 64]
     for field, values in args.items():
         records.extend(f"{field}={v}" for v in values)
     if sum(len(record) + 1 for record in records) > MAX_MANIFEST:
@@ -153,16 +159,57 @@ def check_abi(prefix):
         raise ValueError("expected one NBT module ABI 1.1 note in Manager's first 64 KiB")
 
 
-def check_native(prefix):
-    """A native QNX 6.5 program: an ARM executable with no module note, so
-    Manager runs it itself instead of handing it to nbt-runner."""
-    if len(prefix) < ELF_HEADER.size:
+def check_native(data):
+    """A native QNX 6.5 program: an ARM EABI5 soft-float executable with no
+    module note, so Manager runs it itself instead of handing it to nbt-runner.
+    It must name the QNX loader, load from its segments, and import only the
+    car's own libraries."""
+    if len(data) < ELF_HEADER.size:
         raise ValueError("not an ELF executable")
-    ident, elf_type, machine = ELF_HEADER.unpack_from(prefix)[:3]
-    if ident[:7] != b"\x7fELF\x01\x01\x01" or elf_type != 2 or machine != 40:
+    ident, elf_type, machine, version, _, phoff, _, flags, _, phsize, phnum, *_ = ELF_HEADER.unpack_from(data)
+    if ident[:7] != b"\x7fELF\x01\x01\x01" or elf_type != 2 or machine != 40 or version != 1:
         raise ValueError("expected a 32-bit little-endian ARM executable")
-    if b"NBT\0" in prefix:
+    if flags >> 24 != 5 or flags & 0x400:
+        raise ValueError("expected the ARM EABI5 soft-float ABI")
+    if b"NBT\0" in data[:NOTE_READ]:
         raise ValueError("a native program must not carry the NBT module note")
+    if (phoff < ELF_HEADER.size or phsize < PROGRAM_HEADER.size or not 1 <= phnum <= 64
+            or phoff + phsize * phnum > len(data)):
+        raise ValueError("unreadable ELF program header table")
+    headers = [PROGRAM_HEADER.unpack_from(data, phoff + phsize * i) for i in range(phnum)]
+    loads = [h for h in headers if h[0] == 1]  # PT_LOAD: type, offset, vaddr, paddr, filesz, memsz
+    if not loads or any(h[1] + h[4] > len(data) or h[4] > h[5] for h in loads):
+        raise ValueError("expected loadable segments inside the file")
+
+    def at(vaddr, size):  # a virtual address in a loaded segment, as a file offset
+        for _, off, va, _, filesz, *_ in loads:
+            if va <= vaddr and vaddr + size <= va + filesz:
+                return off + vaddr - va
+        raise ValueError("dynamic table points outside the loaded segments")
+
+    interp = [h for h in headers if h[0] == 3]  # PT_INTERP
+    if len(interp) != 1 or data[interp[0][1]:interp[0][1] + interp[0][4]] != QNX_LOADER + b"\0":
+        raise ValueError("expected the QNX 6.5 loader " + QNX_LOADER.decode())
+    dynamic = [h for h in headers if h[0] == 2]  # PT_DYNAMIC
+    if len(dynamic) != 1 or dynamic[0][1] + dynamic[0][4] > len(data):
+        raise ValueError("expected one dynamic table")
+    entries = [struct.unpack_from("<iI", data, dynamic[0][1] + 8 * i) for i in range(dynamic[0][4] // 8)]
+    strtab = [v for t, v in entries if t == 5]  # DT_STRTAB
+    strsz = [v for t, v in entries if t == 10]  # DT_STRSZ
+    if len(strtab) != 1 or len(strsz) != 1:
+        raise ValueError("dynamic table without its string table")
+    names = data[at(strtab[0], strsz[0]):][:strsz[0]]
+    needed = set()
+    for t, v in entries:
+        if t == 0:  # DT_NULL
+            break
+        if t == 1:  # DT_NEEDED
+            if v >= len(names):
+                raise ValueError("unreadable imported library name")
+            needed.add(names[v:names.index(b"\0", v)].decode("ascii", "replace"))
+    if not needed or not needed <= NATIVE_LIBRARIES:
+        raise ValueError("imports libraries the car may not have: " + ", ".join(sorted(needed - NATIVE_LIBRARIES))
+                         if needed else "imports no libraries")
 
 
 def check_program(path):
@@ -172,7 +219,7 @@ def check_program(path):
         if source.seek(0, 2) > MAX_PAYLOAD:
             raise ValueError("executable exceeds Manager's 64 MiB limit")
         source.seek(0)
-        check_native(source.read(NOTE_READ))
+        check_native(source.read())
 
 
 def check_payload(path):
