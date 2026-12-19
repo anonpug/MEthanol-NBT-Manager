@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
-# Derived in part from NBTFoundry/template; see NOTICE.md.
+# Parts of this recipe are derived from other work; see CREDITS.md.
 .DEFAULT_GOAL := test
 .DELETE_ON_ERROR:
 BUILD_DIR ?= build
@@ -22,7 +22,7 @@ test_bins := $(addprefix $(BUILD_DIR)/,test-planner test-workspace test-math-reg
 test_stamp := $(BUILD_DIR)/.test-config
 dep = -MMD -MP -MF "$@.d" -MT "$@"
 
-.PHONY: test clean host module test-ui test-package check-package check-lifecycle prepare-build FORCE
+.PHONY: test clean host module native check-native test-ui test-package check-package check-lifecycle prepare-build FORCE
 prepare-build:
 	@$(check) prepare $(call q,$(BUILD_DIR))
 
@@ -60,7 +60,7 @@ $(BUILD_DIR)/state-test.o: src/core/methanol_state.c $(test_stamp)
 
 # Validate before including any SDK makefile. The portable tests above do
 # not read an SDK, require a network connection or call a vehicle.
-mod_goals := $(filter module check-package $(addprefix $(BUILD_DIR)/,methanol.so methanol.so.map main-mod.o mix-mod.o),$(MAKECMDGOALS))
+mod_goals := $(filter module check-package native check-native $(addprefix $(BUILD_DIR)/,methanol.so methanol.so.map main-mod.o mix-mod.o methanol main-qnx.o),$(MAKECMDGOALS))
 host_goals := $(filter host test-ui check-lifecycle $(addprefix $(BUILD_DIR)/,methanol-host main-host.o test-ui test-fuel-menu lifecycle-fixture),$(MAKECMDGOALS))
 ifneq ($(strip $(mod_goals) $(host_goals)),)
 NBT_TOOLCHAIN ?= $(abspath $(NBT_SDK_DIR))/toolchain/nbt-toolchain-1.3.0
@@ -176,6 +176,41 @@ $(BUILD_DIR)/prefs-mod.o: src/preference_store.cpp $(module_stamp) | nbt-sdk-mod
 # The SDK checker needs both files. If either one is lost, relink the pair.
 $(module_image) $(module_image).map &: $(module_objs) $(NBT_SDK_MOD_DEPS) $(module_stamp)
 	$(call nbt_module_link,$(module_image),$(module_objs),$(module_license))
+
+# The vehicle build since 0.3.0: an ordinary QNX 6.5 program, linking the
+# car's own libraries when it starts (no nbt-runner), because only a native
+# program has NBT Manager's diagnostics channel, for the engine's ethanol
+# reading (ME_ENGINE_DIAG). Same pinned toolchain and SDK UI libraries.
+native_c = $(NBT_QNX_CFLAGS) $(APP_INC) $(CPPFLAGS) -O2 $(C_WARN) $(CFLAGS)
+native_cxx = $(NBT_QNX_CXXFLAGS) $(NBT_QNX_SDK_INC) $(APP_INC) -DME_ENGINE_DIAG=1 -DME_NATIVE_QNX=1 $(CPPFLAGS) -O2 $(CXX_WARN) $(CXXFLAGS)
+native_objs := $(addprefix $(BUILD_DIR)/,main-qnx.o mix-qnx.o state-qnx.o prefs-qnx.o)
+native_image := $(BUILD_DIR)/methanol
+native_stamp := $(BUILD_DIR)/.native-config
+native: $(native_image)
+
+# The program's shape: a dynamically linked ARM QNX executable without the
+# module note (NBT Manager would hand a payload with it to nbt-runner).
+check-native: test-package native
+	$(NBT_MOD_READELF) -h -d $(native_image)
+	@$(NBT_MOD_READELF) -h $(native_image) | grep -q 'EXEC' || { echo "not an executable"; exit 1; }
+	@! $(NBT_MOD_READELF) -n $(native_image) | grep -q 'NBT' || { echo "unexpected NBT module note"; exit 1; }
+	$(PYTHON) -B tools/check_package.py --native "$(native_image)"
+
+$(native_stamp): FORCE | prepare-build
+	@$(check) stamp "$@" --value=$(call q,$(sdk_key)) \
+		--value=$(call q,$(native_c)) --value=$(call q,$(native_cxx)) \
+		--value=$(call q,$(NBT_MOD_LD) $(NBT_QNX_LDFLAGS) $(NBT_SDK_QNX_LDLIBS) $(NBT_QNX_LDLIBS))
+
+$(BUILD_DIR)/main-qnx.o: src/main.cpp $(native_stamp) | nbt-sdk-qnx
+	$(NBT_QNX_CXX) $(native_cxx) $(dep) -c $< -o $@
+$(BUILD_DIR)/mix-qnx.o: src/core/methanol_mix.c $(native_stamp)
+	$(NBT_QNX_CC) $(native_c) $(dep) -c $< -o $@
+$(BUILD_DIR)/state-qnx.o: src/core/methanol_state.c $(native_stamp)
+	$(NBT_QNX_CC) $(native_c) $(dep) -c $< -o $@
+$(BUILD_DIR)/prefs-qnx.o: src/preference_store.cpp $(native_stamp)
+	$(NBT_QNX_CXX) $(native_cxx) -DME_PREFS_MANAGER_QNX6=1 $(dep) -c $< -o $@
+$(native_image): $(native_objs) $(NBT_SDK_UI_QNX_LIBS) $(native_stamp) | nbt-sdk-qnx
+	$(call nbt_qnx_link,$@,$(native_objs) $(NBT_SDK_UI_QNX_LIBS),$(NBT_SDK_QNX_LDLIBS))
 endif
 endif
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""Check MEthanol's ARM module and unsigned NBT Manager declaration.
+"""Check MEthanol's ARM payload and unsigned NBT Manager declaration.
 
 This is deliberately not a general-purpose packager. No signature, permission,
 or artifact is produced. See NBTFoundry/manager v0.32.4 tools/package.py and
@@ -13,10 +13,13 @@ import re
 import struct
 import sys
 
-# car-data is optional and limited to the fuel level (iDrive sensors.fuel).
-EXPECTED = {"app": "methanol", "compat": "nbt_6.5_armv7", "bridge": "1.7", "bridge-cds": "sensors.fuel"}
-CAPS = {"bridge-uses": ("show", "controller", "runner"),
-        "bridge-optional": ("status", "live-settings", "car-data")}
+# car-data is optional and limited to the fuel level (iDrive sensors.fuel);
+# diag is optional and limited to the engine's MHD monitor block (2C 88 01).
+# The vehicle payload is a native QNX program, so no runner.
+EXPECTED = {"app": "methanol", "compat": "nbt_6.5_armv7", "bridge": "1.24", "bridge-cds": "sensors.fuel",
+            "bridge-diag": "12:mhd-monitor"}
+CAPS = {"bridge-uses": ("show", "controller"),
+        "bridge-optional": ("status", "live-settings", "car-data", "diag")}
 SETTINGS = {"accent": ("orange", ("orange", "blue", "green", "lavender", "rose")),
             "debug_log": ("off", ("off", "on"))}
 REPEATED = {"setting", "property", "text"}
@@ -150,6 +153,28 @@ def check_abi(prefix):
         raise ValueError("expected one NBT module ABI 1.1 note in Manager's first 64 KiB")
 
 
+def check_native(prefix):
+    """A native QNX 6.5 program: an ARM executable with no module note, so
+    Manager runs it itself instead of handing it to nbt-runner."""
+    if len(prefix) < ELF_HEADER.size:
+        raise ValueError("not an ELF executable")
+    ident, elf_type, machine = ELF_HEADER.unpack_from(prefix)[:3]
+    if ident[:7] != b"\x7fELF\x01\x01\x01" or elf_type != 2 or machine != 40:
+        raise ValueError("expected a 32-bit little-endian ARM executable")
+    if b"NBT\0" in prefix:
+        raise ValueError("a native program must not carry the NBT module note")
+
+
+def check_program(path):
+    if not path.is_file():
+        raise ValueError("program must be a regular file")
+    with path.open("rb") as source:
+        if source.seek(0, 2) > MAX_PAYLOAD:
+            raise ValueError("executable exceeds Manager's 64 MiB limit")
+        source.seek(0)
+        check_native(source.read(NOTE_READ))
+
+
 def check_payload(path):
     if not path.is_file():
         raise ValueError("module must be a regular file")
@@ -162,16 +187,18 @@ def check_payload(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("module", type=Path, help="the SDK-verified app module")
+    parser.add_argument("payload", type=Path, help="the SDK-verified app module, or with --native the program")
+    parser.add_argument("--native", action="store_true", help="check a native QNX program (the vehicle build)")
     parser.add_argument("--args", type=Path, default=Path("release/package.args"))
     params = parser.parse_args()
     for path, check in ((params.args, lambda path: check_declaration(read_declaration(path))),
-                        (params.module, check_payload)):
+                        (params.payload, check_program if params.native else check_payload)):
         try:
             check(path)
         except (ValueError, OSError) as exc:
             sys.exit(f"Development preflight: {path}: {exc}")
-    print("Development preflight passed: unsigned declaration and NBT module ABI 1.1.")
+    print("Development preflight passed: unsigned declaration and " +
+          ("native QNX program." if params.native else "NBT module ABI 1.1."))
     print("No package was created or signed; not an installation or vehicle check.")
 
 

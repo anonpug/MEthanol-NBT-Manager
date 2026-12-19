@@ -1,23 +1,30 @@
 # SPDX-License-Identifier: MPL-2.0
 # Unsigned description for Manager's tools/package.py (one argument per line).
-# Fuel planner. Reads only iDrive's sensors.fuel (fuel level).
+# Fuel planner, a native QNX program (no runner) since 0.3.0. Reads iDrive's
+# sensors.fuel (fuel level) and, through the diagnostics channel, only the
+# engine computer's MHD monitor block (2C 88 01) for the tune's ethanol.
+# mhd-monitor needs bridge 1.24: NBT Manager 0.45.0 or later.
 --app
 methanol
 --compat
 nbt_6.5_armv7
 --bridge
-1.7
+1.24
 --bridge-uses
-show,controller,runner
+show,controller
 --bridge-optional
-status,live-settings,car-data
+status,live-settings,car-data,diag
 --bridge-cds
 sensors.fuel
+--bridge-diag
+12:mhd-monitor
 --setting
 accent|Accent color|orange|orange,blue,green,lavender,rose
 --setting
 debug_log|Debug log|off|off,on
 --text
-MEthanol ethanol blend planner. Ethanol and pump values are entered by hand.
+MEthanol ethanol blend planner. Pump values are entered by hand.
 --text
 Reads the fuel level from the car (sensors.fuel) when car data is allowed.
+--text
+Reads the tune's ethanol from the engine (MHD monitor, read only) when allowed.
