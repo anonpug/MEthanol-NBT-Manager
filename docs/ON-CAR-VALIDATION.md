@@ -128,3 +128,22 @@ Needs an on-car check, with the car stopped and NBT Manager 0.45.0 or later:
 3. With the ignition off, the Tank page says the engine isn't answering, and Manual still works.
 4. Settings saved by beta.4 are still there; the ethanol entered in beta.4 is kept as the Manual value.
 5. Camera and parking-sensor screens take over and hand back, and BACK exits.
+
+## Plan held while fueling and review fixes: 0.3.0-beta.2 (sequence 8)
+
+Built from `main` at `923818b` (PRs #14 and #15) as a native QNX program (`make check-native`) in a fresh build folder, with the pinned SDK (`0ea6d572`) and toolchain 1.3.0. Packaged with NBT Manager 0.46.0's `tools/package.py` (`--compress zstd`, `--icon release/icon.png --name MEthanol`) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows `zstd` and `--name` workarounds as 0.3.0-beta.1.
+
+- Program SHA-256 `9d351a33c99011e75d99c04b404c32900cc028803de6f7447d8bb15efaba0159` (2,287,216 bytes), identical to the build from the PR branch. The stricter `check_package.py --native` passed: the QNX loader `/usr/lib/ldqnx.so.2`, EABI5 soft-float, and only `libscreen`, `libEGL`, `libGLESv2`, `libsocket`, `libm` and `libc`.
+- Package SHA-256 `05e0e184dbfb5a89a8a311b17dfd8aeec77dd1370e7440df4c586d727904a062` (797,495 bytes).
+- Independent check: NBTMGR2 framing and exact manifest; the executable frame (8 MiB window) decodes to the built program; the asset frame holds only `nbt/icon.png` (identical to `release/icon.png`) and `nbt/name.txt` (`MEthanol`); the RSA-3072/SHA-256 signature verifies with the owner's public key, which also verifies smoke.2 and 0.2.0-beta.1 to 0.3.0-beta.1. Sequence 8 is higher than all of them (2 to 7).
+- Permissions unchanged from 0.3.0-beta.1: bridge 1.24; required `show,controller`; optional `status,live-settings,car-data,diag`; car data `sensors.fuel`; diagnostics `12:mhd-monitor`.
+
+Passed off the car: `make test` (including the package contract tests with the new native program cases); `make test-ui` under Cygwin GCC, including the new held-plan, unreadable-settings, save-notice, exact-volume, closest-blend, footer and engine-answer checks; `tests/run_preference_store.sh`; the engine check's tests; `make check-native`; `make module`. Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end); only its package-declaration check ran, and passed.
+
+Needs an on-car check, with the car stopped:
+
+1. It installs as an update over 0.3.0-beta.1 and keeps the saved settings.
+2. With a plan ready, *Start fueling: hold plan* keeps the dashboard amounts fixed while Fuel in tank rises during fueling, including with the ignition off.
+3. *Done fueling: update tank* and *Cancel held plan* both work and release the hold.
+4. Ethanol in tank no longer blinks to "--" while the engine is answering.
+5. Everything still open from 0.3.0-beta.1 above.
