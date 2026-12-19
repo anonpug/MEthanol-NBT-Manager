@@ -94,7 +94,7 @@ inline bool ethanol_percent(const Result& r, double* pct) {
 // A fixed DME read from the published iDrive 7 fuel-source catalog.
 // This is what the ECU reports, not confirmation of measured CAN ethanol.
 inline bool dme_alcohol_percent(const Result& r, double* pct) {
-  if (!pct || r.size != 4 || !positive(kRequests[DmeAlcohol], r)) return false;
+  if (!pct || r.size != 4 || !positive(kRequests[DmeAlcohol], r) || r.answer[3] == 0xFF) return false;
   *pct = r.answer[3] * 100.0 / 255.0;
   return true;
 }
@@ -174,7 +174,8 @@ inline void summarize(const Result (&r)[RequestCount], bool live, Screen* s) {
   if (dme_alcohol_percent(r[DmeAlcohol], &pct)) {
     snprintf(s->line[4], sizeof s->line[4], "DME alcohol (not CAN): %.1f%% - snapshot", pct);
   } else if (positive(kRequests[DmeAlcohol], r[DmeAlcohol])) {
-    snprintf(s->line[4], sizeof s->line[4], "DME alcohol (not CAN): invalid length");
+    snprintf(s->line[4], sizeof s->line[4], "DME alcohol (not CAN): %s",
+             r[DmeAlcohol].size == 4 ? "no data" : "invalid length");
   } else {
     describe(kRequests[DmeAlcohol], r[DmeAlcohol], text, sizeof text);
     snprintf(s->line[4], sizeof s->line[4], "DME alcohol (not CAN): %s", text);

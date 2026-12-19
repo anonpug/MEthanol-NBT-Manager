@@ -45,10 +45,11 @@ int main() {
 
   // DME alcohol is a distinct snapshot. Cover every byte and reject
   // partial replies, other identifiers, negative replies, and extra data.
-  for (unsigned a = 0; a < 256; ++a) {
+  for (unsigned a = 0; a < 255; ++a) {
     assert(dme_alcohol_percent(answer({0x62, 0x55, 0x0D, static_cast<uint8_t>(a)}), &pct));
     assert(fabs(pct - a * 100.0 / 255.0) < 0.0001);
   }
+  assert(!dme_alcohol_percent(answer({0x62, 0x55, 0x0D, 0xFF}), &pct));
   assert(!dme_alcohol_percent(answer({0x62, 0x55, 0x0D, 0}), nullptr));
   assert(!dme_alcohol_percent(answer({0x62, 0x55, 0x0D}), &pct));
   assert(!dme_alcohol_percent(answer({0x62, 0x55, 0x0D, 0, 1}), &pct));
@@ -95,6 +96,10 @@ int main() {
   summarize(r, false, &s);
   assert(!strcmp(s.line[4], "DME alcohol (not CAN): invalid length"));
   assert(!strcmp(s.line[1], "Ethanol (OBD PID 52): refused by engine (7F 12) - not listed as supported"));
+
+  r[DmeAlcohol] = answer({0x62, 0x55, 0x0D, 0xFF});
+  summarize(r, false, &s);
+  assert(!strcmp(s.line[4], "DME alcohol (not CAN): no data"));
 
   // Nothing reached the engine computer.
   Result none[RequestCount];
