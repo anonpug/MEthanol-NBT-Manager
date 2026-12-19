@@ -280,7 +280,8 @@ int main(int argc, char** argv) {
     // since the frame on screen was drawn.
     if (now - live_checked >= 1000) {
       live_checked = now;
-      if (preview.live_changed()) {
+      // live_changed() also polls the car and engine, so it always runs.
+      if (preview.live_changed() && (!settings_visible || preview.page_shows_live())) {
         if (settings_visible) draw_settings();
         else { preview.update_dashboard(dashboard); needs_frame = true; }
       }

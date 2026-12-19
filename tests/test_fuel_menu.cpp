@@ -32,6 +32,11 @@ struct FakeFeed : methanol::FuelFeed {
     *sequence = seq;
     return true;
   }
+  void set_range(uint64_t s, unsigned liters, unsigned range) {  // same level, another range
+    char t[96];
+    snprintf(t, sizeof t, "{\"fuel\":{\"range\":%u,\"reserve\":0,\"tanklevel\":%u}}", range, liters);
+    has = true; seq = s; text = t;
+  }
   void set(uint64_t s, unsigned liters) {
     char t[96];
     snprintf(t, sizeof t, "{\"fuel\":{\"range\":%u,\"reserve\":0,\"tanklevel\":%u}}", liters * 10, liters);
@@ -106,7 +111,9 @@ struct Dial {
     Item item = {}; page.items->get(i, item); return item.value ? item.value : "";
   }
   void press(const char* label) {
-    const size_t i = row(label); assert(i < page.item_count());
+    const size_t i = row(label);
+    if (i >= page.item_count()) fprintf(stderr, "no row \"%s\" on this page\n", label);
+    assert(i < page.item_count());
     for (size_t n = 0; n < page.item_count() && page.focus != i; ++n) key(kNavNext);
     assert(page.focus == i); key(kNavSelect);
   }
@@ -238,7 +245,10 @@ void plan_with_car_level() {
   assert(same(d.dashboard().target, "E40"));
   d.open(FuelMenu::Plan);
   d.press("Done fueling: update tank");
-  assert(same(d.dashboard().ethanol, "E40"));
+  // With the car's level, the blend is recorded once that level confirms the fill.
+  assert(same(d.dashboard().ethanol, "E20") && same(d.dashboard().reason, "Waiting for fuel"));
+  d.feed.set(8, 60); now += 1000; d.draw();  // 30 L in, as planned
+  assert(same(d.dashboard().ethanol, "E40") && same(d.dashboard().reason, "Tank is full"));
   // Fill type: Full -> Partial -> Minimum -> Full.
   d.press("Fill"); assert(same(d.value("Fill"), "Partial fill") && same(d.value("Fill amount"), "5.00 gal"));
   d.press("Fill amount"); d.turn(-10); d.key(kNavSelect);
@@ -480,8 +490,11 @@ void hold_plan_while_fueling() {
   d.open(FuelMenu::Plan);
   d.press("Done fueling: update tank");
   assert(!d.ui.plan_held() && same(d.ui.notice(), "Tank updated to the planned blend."));
+  // After the fill the next plan waits for the engine's new blend.
+  now += 1000; engine.set(10); d.open(FuelMenu::Plan);
+  assert(!d.has("Start fueling: hold plan") && same(d.dashboard().reason, "Waiting for ethanol"));
   // Cancel releases a hold without changing the tank.
-  now += 1000; d.feed.set(++seq, 20); engine.set(10); now += 1000;
+  now += 1000; d.feed.set(++seq, 20); engine.set(25); now += 1000;
   d.open(FuelMenu::Plan);
   d.press("Start fueling: hold plan");
   d.press("Cancel held plan");
@@ -504,7 +517,7 @@ void dashboard_fueling_button() {
   assert(same(dash.footer, "Plan held. Press Fill done after fueling."));
   d.capture_dashboard("dashboard-fueling");
   unsigned seq = 1;
-  for (unsigned liters : {30u, 45u}) {
+  for (unsigned liters : {30u, 58u}) {  // close to the planned 60 L
     now += 1000; d.feed.set(++seq, liters); engine.set(10);
     dash = d.dashboard();
     assert(flex == dash.flex && gas == dash.gas);
@@ -631,11 +644,12 @@ void wait_for_level_after_fill() {
     d.feed.set(1, 20); engine.set(10); now += 1000;
     for (int i = 0; i < 4; ++i) d.ui.dashboard_event(kNavNext);
     d.ui.dashboard_event(kNavSelect); assert(d.ui.plan_held());
+    now += 2000; engine.set(10);
     d.ui.dashboard_event(kNavSelect); assert(!d.ui.plan_held());
     now += 3000; d.feed.set(2, 20); engine.set(10);  // same level, fresh E%
     methanol::Dashboard x = d.dashboard();
     assert(same(x.flex, "--") && same(x.reason, "Waiting for fuel") && same(x.reason_detail, "New level after the fill"));
-    assert(same(x.footer, "Tank updated to the planned blend."));
+    assert(same(x.footer, "Waiting for new fuel level, or set Manual"));
     d.ui.dashboard_event(kNavSelect);  // Start fill is refused
     assert(!d.ui.plan_held() && same(d.dashboard().footer, "Waiting for new fuel level, or set Manual"));
     d.capture_dashboard("dashboard-after-fill");
@@ -643,17 +657,207 @@ void wait_for_level_after_fill() {
     assert(!d.has("Start fueling: hold plan") && !d.has("Done fueling: update tank"));
     now += 1000; d.feed.set(3, 59); engine.set(10); d.draw();  // the new level
     x = d.dashboard();
-    assert(!same(x.reason, "Waiting for fuel"));
-    assert(!same(x.footer, "Waiting for new fuel level, or set Manual"));
+    // The engine still reports the pre-fill E10: wait for its new blend.
+    assert(same(x.reason, "Waiting for ethanol") && same(x.reason_detail, "New blend after a drive"));
+    assert(same(x.footer, "Waiting for the new blend from the engine") && same(x.flex, "--"));
+    d.capture_dashboard("dashboard-new-blend");
+    assert(same(x.ethanol, "E10"));  // live E% stays on screen
+    now += 1000; engine.set(38); x = d.dashboard();
+    assert(!same(x.reason, "Waiting for ethanol") && !same(x.reason, "Waiting for fuel"));
   }
   {
     FakeEngine engine; Dial d(&engine);
     d.feed.set(1, 20); engine.set(10); now += 1000;
     d.open(FuelMenu::Plan); d.press("Done fueling: update tank");
     assert(same(d.dashboard().reason, "Waiting for fuel"));
-    d.open(FuelMenu::Tank); d.press("Fuel level");  // Manual ends the wait
+    d.open(FuelMenu::Tank); d.press("Fuel level");  // Manual: enter the new level
+    assert(same(d.dashboard().reason, "Enter fuel in tank"));
+  }
+}
+
+// Holds the plan on the dashboard at 20 L, E10 -> E40 (60 L tank), then
+// presses Fill done a few seconds later.
+static void fill_at_20(Dial& d, FakeEngine& engine, unsigned level_at_done) {
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  for (int i = 0; i < 4; ++i) d.ui.dashboard_event(kNavNext);
+  d.ui.dashboard_event(kNavSelect); assert(d.ui.plan_held());
+  now += 2000; d.feed.set(2, level_at_done); engine.set(10); d.dashboard();
+  now += 2000; engine.set(10);
+  d.ui.dashboard_event(kNavSelect); assert(!d.ui.plan_held());
+}
+
+// The reviewers' after-fill cases: the same fill never comes back from a
+// reading that keeps the pre-fill level, and a level already reported while
+// fueling ends the wait.
+void after_fill_level_cases() {
+  {  // a range-only update at the same 20 L
+    FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);
+    now += 3000; d.feed.set_range(3, 20, 123); engine.set(10);
+    assert(same(d.dashboard().reason, "Waiting for fuel") && same(d.dashboard().flex, "--"));
+  }
+  {  // Auto -> Manual -> Auto without entering a level
+    FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);
+    d.open(FuelMenu::Tank); d.press("Fuel level");
+    assert(same(d.dashboard().reason, "Enter fuel in tank"));
+    d.press("Fuel level"); now += 1000; engine.set(10);
+    assert(same(d.dashboard().reason, "Waiting for fuel") && same(d.dashboard().flex, "--"));
+    // Entering a level by hand ends the wait.
+    d.press("Fuel level"); d.press("Fuel in tank"); d.turn(5); d.key(kNavSelect);
+    assert(!same(d.dashboard().reason, "Enter fuel in tank") && !same(d.dashboard().reason, "Waiting for fuel"));
+  }
+  {  // iDrive reported 59 L while fueling: nothing to wait for
+    FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 59);
     assert(!same(d.dashboard().reason, "Waiting for fuel"));
   }
+}
+
+// Start fill and Fill done never act on a level the planner hasn't taken yet.
+void presses_wait_for_a_pending_level() {
+  {  // a new 25 L arrives in the millisecond of the last value fed
+    FakeEngine engine; Dial d(&engine);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    for (int i = 0; i < 4; ++i) d.ui.dashboard_event(kNavNext);
+    now += 6000; engine.set(10); d.dashboard();   // feeds the 20 L resend at this ms
+    d.feed.set(5, 25);
+    d.ui.dashboard_event(kNavSelect);             // Start fill in the same ms
+    assert(!d.ui.plan_held() && same(d.dashboard().footer, "Fuel level just changed. Press again."));
+    now += 1000; engine.set(10);
+    assert(same(d.dashboard().remaining, "6.60 gal  (42%)"));  // the 25 L is in now
+    d.ui.dashboard_event(kNavSelect);
+    assert(d.ui.plan_held());
+  }
+  {  // a 65 L reading (60 L tank) pending when Fill done is pressed
+    FakeEngine engine; Dial d(&engine);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    for (int i = 0; i < 4; ++i) d.ui.dashboard_event(kNavNext);
+    d.ui.dashboard_event(kNavSelect); assert(d.ui.plan_held());
+    now += 5000; engine.set(10); d.dashboard();   // feeds the 20 L resend at this ms
+    d.feed.set(2, 65);
+    d.ui.dashboard_event(kNavSelect);             // Fill done in the same ms
+    assert(d.ui.plan_held() && same(d.dashboard().footer, "Fuel level just changed. Press again."));
+    now += 1; methanol::Dashboard x = d.dashboard();
+    assert(same(x.reason, "Check Tank size") && same(x.footer, "Plan paused: check Tank size"));
+    d.ui.dashboard_event(kNavSelect);
+    assert(d.ui.plan_held());
+  }
+}
+
+// Two presses in one batch (Start fill, then at once Fill done) never finish
+// a fill before the held amounts have been shown.
+void quick_second_press_waits() {
+  {
+    FakeEngine engine; Dial d(&engine);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    for (int i = 0; i < 4; ++i) d.ui.dashboard_event(kNavNext);
+    d.ui.dashboard_event(kNavSelect); d.ui.dashboard_event(kNavSelect);
+    assert(d.ui.plan_held() && same(d.dashboard().footer, "Plan held. Press Fill done after fueling."));
+  }
+  {
+    FakeEngine engine; Dial d(&engine);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    d.open(FuelMenu::Plan); d.press("Start fueling: hold plan");
+    assert(d.page.focus == d.row("Done fueling: update tank"));
+    d.key(kNavSelect, 0);
+    assert(d.ui.plan_held() && same(d.ui.notice(), "Plan held. Press Fill done after fueling."));
+    d.key(kNavSelect, 1000);
+    assert(!d.ui.plan_held());
+  }
+}
+
+// Second review round: after a fill, a new tank level with the pre-fill E%
+// never makes another recipe (Minimum and Partial fills), and an interrupted
+// fill never records the target blend as what's in the tank.
+void post_fill_needs_new_inputs() {
+  for (int partial = 0; partial < 2; ++partial) {
+    FakeEngine engine; Dial d(&engine);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    d.open(FuelMenu::Plan); d.press("Fill");                 // Partial
+    if (!partial) d.press("Fill");                           // Minimum
+    assert(same(d.value("Fill"), partial ? "Partial fill" : "Minimum to reach target"));
+    const methanol::Dashboard before = d.dashboard();
+    assert(!same(before.flex, "--"));
+    d.press("Start fueling: hold plan");
+    // The car's new level, as planned (the planned total in liters).
+    const double planned = d.ui.held_final_liters();
+    now += 2000; d.feed.set(2, unsigned(planned + 0.5)); engine.set(10); d.draw();
+    d.press("Done fueling: update tank");
+    methanol::Dashboard x = d.dashboard();
+    assert(same(x.reason, "Waiting for ethanol") && same(x.flex, "--") && same(x.ethanol, "E10"));
+    now += 1000; engine.set(10); x = d.dashboard();         // still the pre-fill sample
+    assert(same(x.reason, "Waiting for ethanol") && same(x.flex, "--"));
+    now += 1000; engine.set(40); x = d.dashboard();         // the new blend reaches the sensor
+    assert(!same(x.reason, "Waiting for ethanol"));
+  }
+  {  // Manual E%: planned to 60 L, stopped at 25 L
+    FakeEngine engine; Dial d(&engine);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    d.open(FuelMenu::Tank); d.press("Ethanol source");     // Manual, starts at E10
+    d.press("Ethanol in tank"); d.key(kNavSelect);
+    assert(same(d.value("Ethanol in tank"), "E10"));
+    d.open(FuelMenu::Plan); d.press("Start fueling: hold plan");
+    now += 2000; d.feed.set(2, 25); d.draw();
+    d.press("Done fueling: update tank");
+    assert(same(d.ui.notice(), "Fill didn't match the plan: check ethanol"));
+    methanol::Dashboard x = d.dashboard();
+    assert(same(x.ethanol, "E10") && same(x.reason, "Enter ethanol") && same(x.flex, "--"));
+    assert(same(x.footer, "Fill didn't match the plan: check ethanol"));
+    d.capture_dashboard("dashboard-fill-mismatch");
+    d.open(FuelMenu::Tank); d.press("Ethanol in tank"); d.turn(8); d.key(kNavSelect);  // E18, entered
+    x = d.dashboard();
+    assert(same(x.ethanol, "E18") && !same(x.reason, "Enter ethanol"));
+  }
+}
+
+// Manual level starts from the car's last level, not a half-tank guess; a
+// pure guess has to be turned first. E% can always be pressed as offered.
+void manual_level_never_takes_a_guess() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 10); engine.set(10); now += 1000;          // 2.64 gal
+  d.open(FuelMenu::Tank);
+  assert(same(d.value("Fuel in tank"), "2.64 gal"));
+  d.press("Fuel level");
+  d.press("Fuel in tank");
+  assert(same(d.value("Fuel in tank"), "2.64 gal"));
+  d.key(kNavSelect);
+  assert(!d.ui.editing() && same(d.value("Fuel in tank"), "2.64 gal"));
+  assert(same(d.dashboard().remaining, "2.64 gal  (17%)"));
+}
+
+// A car fuel file that disappears stops counting after 2 s, not 15 s.
+void vanished_car_level_is_dropped() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 30); engine.set(10); now += 1000;
+  assert(same(d.dashboard().remaining, "7.93 gal  (50%)"));
+  d.feed.has = false;
+  now += 1000; engine.set(10);
+  assert(same(d.dashboard().remaining, "7.93 gal  (50%)"));  // a moment's gap
+  now += 2500; engine.set(10);  // 2 s after the app first saw it gone
+  assert(same(d.dashboard().remaining, "--") && same(d.dashboard().reason, "Waiting for fuel"));
+  d.feed.has = true; d.feed.set(2, 30); now += 1000; engine.set(10);
+  assert(same(d.dashboard().remaining, "7.93 gal  (50%)"));
+}
+
+// No dashboard button stays lit for the current target.
+void target_button_not_lit() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  assert(d.ui.model().prefs().target == 40 && d.dashboard().selected == -1);
+  d.ui.dashboard_event(kNavNext); d.ui.dashboard_event(kNavSelect);   // E40 pressed
+  assert(d.dashboard().selected == -1 && d.dashboard().focus == 1);
+}
+
+// Fuel updates redraw only the pages that show them.
+void live_redraw_only_where_shown() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 30); engine.set(10); now += 1000;
+  d.open(FuelMenu::Display);
+  assert(!d.ui.page_shows_live());
+  d.open(FuelMenu::Pumps);
+  assert(!d.ui.page_shows_live());
+  d.open(FuelMenu::Tank);
+  assert(d.ui.page_shows_live());
+  d.open(FuelMenu::Plan);
+  assert(d.ui.page_shows_live());
 }
 
 // Start fueling lands on Done fueling, the next step.
@@ -834,7 +1038,12 @@ void dashboard_no_plan_reason() {
     assert(d.ui.model().prefs().level_manual);
     assert(reason(d.dashboard(), "Enter fuel in tank", "On the Tank page"));
     d.capture_dashboard("reason-level-manual");
-    d.press("Fuel in tank"); d.key(kNavSelect);  // half a tank, as offered
+    // With no reading to start from, the offered half tank is a guess: it has
+    // to be turned to before it counts.
+    d.press("Fuel in tank"); d.key(kNavSelect);
+    assert(same(d.ui.notice(), "Turn to set the value first.") && d.ui.editing());
+    assert(same(d.dashboard().reason, "Enter fuel in tank"));
+    d.turn(1); d.key(kNavSelect);
     assert(!d.dashboard().reason);
   }
 }
@@ -1040,14 +1249,21 @@ void engine_ethanol_settings() {
     assert(!m.has("Ethanol source") && same(m.value("Ethanol in tank"), "E25"));
   }
   {
-    // Done fueling with Auto ethanol: the engine reports the blend; the plan's is kept for Manual.
+    // Done fueling with Auto ethanol: the engine reports the blend, and
+    // Manual keeps the last number entered by hand (not the planned E40).
     FakeEngine engine; Dial d(&engine); d.feed.set(1, 30);
     engine.set(10); now += 1000;
+    d.open(FuelMenu::Tank);
+    d.press("Ethanol source");                        // Manual
+    d.press("Ethanol in tank"); d.turn(5); d.key(kNavSelect);
+    assert(same(d.value("Ethanol in tank"), "E15"));
+    d.press("Ethanol source");                        // back to Auto
     d.open(FuelMenu::Plan);
     d.press("Done fueling: update tank");
+    d.feed.set(2, 60); now += 1000; engine.set(10); d.draw();  // the car confirms the fill
     d.open(FuelMenu::Tank);
     d.press("Ethanol source");
-    assert(same(d.value("Ethanol in tank"), "E40"));
+    assert(same(d.value("Ethanol in tank"), "E15"));
   }
 }
 
@@ -1071,6 +1287,14 @@ int main(int argc, char** argv) {
   hold_focuses_done_fueling();
   conflict_pauses_held_plan();
   wait_for_level_after_fill();
+  after_fill_level_cases();
+  presses_wait_for_a_pending_level();
+  quick_second_press_waits();
+  post_fill_needs_new_inputs();
+  manual_level_never_takes_a_guess();
+  vanished_car_level_is_dropped();
+  live_redraw_only_where_shown();
+  target_button_not_lit();
   fill_done_checks_the_tank();
   focus_stays_on_its_action();
   redraw_after_late_reading();
