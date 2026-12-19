@@ -74,7 +74,8 @@ Source `4b6a2eb` (branch `feature/save-settings`). Built with the pinned SDK (`0
 
 - Module SHA-256 `498a310e7e21614360c859f11684a07a617aec258b149ada4da03d7be070d65b` (1,993,620 bytes); package SHA-256 `e3fac164791fcf6c1db532c0fd3d30cc09372dd31958fffd47c583d3e4890dc8` (1,994,672 bytes).
 - Independent check: NBTMGR1 framing, exact manifest, payload identical to the built module, RSA-3072/SHA-256 signature verified with the owner's public key, which also verifies 0.1.0-smoke.2, 0.2.0-beta.1 and 0.2.0-beta.2. Sequence 5 is higher than all three (2, 3, 4). Permissions are identical to beta.2.
- The vehicle build saves its settings in `methanol-preferences.bin` in NBT Manager's data folder for the app (see [preference storage](preference-storage.md)), only on a launch from the menu and only when a value changes. It also redraws the dashboard and the open page by itself when the car's fuel level changes, and lets a changed NBT Manager accent setting win over a color saved in the app.
+
+The vehicle build saves its settings in `methanol-preferences.bin` in NBT Manager's data folder for the app (see [preference storage](preference-storage.md)), only on a launch from the menu and only when a value changes. It also redraws the dashboard and the open page by itself when the car's fuel level changes, and lets a changed NBT Manager accent setting win over a color saved in the app.
 
 Passed off the car: `make test`, `make test-ui` under Cygwin GCC (including the restore, write-only-on-change, failed-write retry, accent precedence and live-redraw checks in `test-fuel-menu`), `tests/run_preference_store.sh` (file store with injected write, sync and rename faults, both host and QNX6 branches), and `make check-package` (SDK `check_module.py`: valid NBT module ABI 1.1, no undefined imports; repository preflight). Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
 
@@ -85,3 +86,16 @@ Needs an on-car check, with the car stopped:
 3. Restart the head unit, or wait for it to sleep and wake, and open the app: the values are still there.
 4. Change NBT Manager's Accent color setting while the app is closed: the app opens in that color.
 5. With Fuel level on Auto, the dashboard's fuel remaining changes by itself while fueling, without turning the knob.
+
+## Park and speed lock removed: 0.2.0-beta.4 (sequence 6)
+
+Source `e776138` (`main` after PR #5, which removed the Park and speed lock code, probes, benches and their tests from the app and the core planner). Built with the pinned SDK (`0ea6d572`) and toolchain 1.3.0; packaged with NBT Manager `tools/package.py` (`--compress none`; identical in v0.42.0 and v0.44.0) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`).
+
+- Module SHA-256 `068e827c8768f1bf9b55db1366062a1b86ff32bb9480e9c7039bfb0519e90f26` (1,993,068 bytes). A clean, independent build reproduced the owner's module byte for byte.
+- Package SHA-256 `61311b943189f33382cc6703626df36ef8c767606f6f77daeb19fe4283387864` (1,994,076 bytes).
+- Independent check: NBTMGR1 framing, exact manifest, payload identical to the built module, RSA-3072/SHA-256 signature verified with the owner's public key, which also verifies 0.1.0-smoke.2, 0.2.0-beta.1, 0.2.0-beta.2 and 0.2.0-beta.3. Sequence 6 is higher than all of them (2 to 5).
+- Permissions are identical to beta.2 and beta.3. The only manifest change is that the description no longer has the line *Editing is not gated on gear or speed.*
+
+Passed off the car: `make test`, `make test-ui` under Cygwin GCC, `tests/run_preference_store.sh`, and `make check-package` (SDK `check_module.py`: valid NBT module ABI 1.1, no undefined imports; repository preflight). Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
+
+Needs an on-car check, with the car stopped: it installs as an update over beta.3 and launches, settings saved by beta.3 are still there, and every setting can be edited. The beta.3 checks above still apply.
