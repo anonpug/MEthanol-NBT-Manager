@@ -193,7 +193,7 @@ void run(const char* output) {
   require(factory.page.focus == factory.find("Keep current capacity"), "Unsafe factory default");
   factory.capture("17-factory-preset-review");
   methanol::Workspace empty;
-  me_context(&empty.state, 1, 1, 1, 0, 1000);
+  me_context(&empty.state, 1, 1, 0, 1000);
   Journey estimate(output, empty);
   estimate.screen(Preview::Vehicle);
   for (unsigned i = 0; i < 3; ++i) estimate.choose("Add simulated fuel sample");
@@ -206,7 +206,7 @@ void run(const char* output) {
 void run(const char* output) {
   Canvas target(output);
   methanol::Dashboard d = {"--","--","--","--","--","--","--",0,-1,true};
-  target.dashboard(d, "11-target-locked");
+  target.dashboard(d, "11-dashboard-inactive");
 }
 #endif
 }  // namespace

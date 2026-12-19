@@ -13,13 +13,12 @@ int main() {
   assert(w.accent_rgb() == Workspace::DefaultAccent);
   assert(near(w.display_volume(3.785411784), 1));
   assert(near(w.liters_from_display(1), 3.785411784));
-  assert(w.view(10).phase == ME_NOT_PARKED);
+  assert(w.view(10).phase == ME_WAITING);
   assert(!w.set_gallons(false) && !w.set_accent_rgb(0x123456));
   assert(!w.set_partial_fill(10) && !w.save_profile(0));
   assert(!w.lock(10));
 
-  // Host-only synthetic context; real builds need an independently verified provider.
-  me_context(&w.state, 1, 1, 1, 0, 20);
+  me_context(&w.state, 1, 1, 0, 20);
   assert(w.view(21).phase == ME_SET_CAPACITY);
   auto p = w.prefs();
   p.capacity = 60;
@@ -67,7 +66,7 @@ int main() {
   assert(restored.mode() == Workspace::Mode::Minimum);
   assert(restored.prefs().history[0].status == ME_FILL_VERIFIED);
   assert(restored.prefs().profile_mask == 1 && restored.prefs().saved_mask == 1);
-  assert(restored.view(25).phase == ME_NOT_PARKED);
+  assert(restored.view(25).phase == ME_WAITING);
   assert(!restored.state.manual_ethanol_set && !restored.state.active_confirmed);
   assert(!w.decode(bytes, sizeof bytes));
   bytes[4] ^= 1;
@@ -97,7 +96,8 @@ int main() {
   Workspace migrated;
   assert(migrated.decode(original, sizeof original));
   assert(migrated.accent_rgb() == Workspace::DefaultAccent && !migrated.gallons());
-  me_context(&w.state, 1, 1, 0, 0, 26);
-  assert(w.view(26).phase == ME_NOT_PARKED && !w.set_partial_fill(5));
+  assert(w.reset(26));  // a new fueling session clears confirmations and manual readings
   assert(!w.state.active_confirmed && !w.state.manual_ethanol_set);
+  me_context(&w.state, 1, 0, 0, 27);  // focus lost: nothing is available or editable
+  assert(w.view(27).phase == ME_WAITING && !w.set_partial_fill(5));
 }

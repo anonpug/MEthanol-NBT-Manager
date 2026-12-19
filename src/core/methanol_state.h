@@ -19,7 +19,7 @@ typedef struct {
  me_fill_record history[ME_HISTORY_COUNT]; /* newest first */
 } me_prefs;
 typedef struct { double value; uint64_t at; unsigned valid; } me_sample;
-typedef enum { ME_WAITING, ME_NOT_PARKED, ME_CONFIRM_ETHANOL, ME_CONFIRM_PUMP, ME_CONFIRM_TANK, ME_READY, ME_IMPOSSIBLE, ME_FULL, ME_BAD_INPUT, ME_LOCKED, ME_SET_CAPACITY, ME_ALREADY_IN_BAND, ME_CHOOSE_AMOUNT, ME_TANK_CAPACITY_CONFLICT } me_phase;
+typedef enum { ME_WAITING, ME_CONFIRM_ETHANOL, ME_CONFIRM_PUMP, ME_CONFIRM_TANK, ME_READY, ME_IMPOSSIBLE, ME_FULL, ME_BAD_INPUT, ME_LOCKED, ME_SET_CAPACITY, ME_ALREADY_IN_BAND, ME_CHOOSE_AMOUNT, ME_TANK_CAPACITY_CONFLICT } me_phase;
 typedef struct { me_phase phase; me_input input; me_result result; unsigned has_ethanol, has_level, from_idrive, capacity_conflict; double ethanol, remaining; } me_view;
 /* A one-second bucket preserves every sample's extrema, including high-rate input.
  * At most 12 buckets are needed to cover a complete ten-second window. */
@@ -30,16 +30,14 @@ enum { ME_CAPACITY_REQUIRED_PAIRS=3, ME_CAPACITY_PAIR_SKEW_MS=500 };
 typedef enum { ME_CAPACITY_UNAVAILABLE, ME_CAPACITY_MANUAL, ME_CAPACITY_WAITING,
  ME_CAPACITY_GATHERING, ME_CAPACITY_FILL_CONFLICT, ME_CAPACITY_READY } me_capacity_status;
 typedef struct { me_capacity_status status; unsigned pairs; double liters; } me_capacity_report;
-typedef struct { me_prefs prefs; me_sample ethanol, level, idrive; unsigned confirmed_idrive; double manual_ethanol, manual_remaining, confirmed_ethanol, confirmed_level, conflicting_liters; unsigned manual_ethanol_set, manual_remaining_set, active_confirmed, pump_confirmed, tank_confirmed, visible, focused, parked, drive_view, blocked, locked; uint64_t opened, last_frame, verify_started, trend_last_at; double trend_slots[ME_TREND_COUNT]; unsigned trend_count, trend_next, verifying; me_view snapshot; double capacity_pairs[ME_CAPACITY_REQUIRED_PAIRS], capacity_pct[ME_CAPACITY_REQUIRED_PAIRS], capacity_liters[ME_CAPACITY_REQUIRED_PAIRS]; uint64_t capacity_at[ME_CAPACITY_REQUIRED_PAIRS], capacity_level_at; unsigned capacity_count, capacity_pending, capacity_hold;
+typedef struct { me_prefs prefs; me_sample ethanol, level, idrive; unsigned confirmed_idrive; double manual_ethanol, manual_remaining, confirmed_ethanol, confirmed_level, conflicting_liters; unsigned manual_ethanol_set, manual_remaining_set, active_confirmed, pump_confirmed, tank_confirmed, visible, focused, blocked, locked; uint64_t opened, last_frame, verify_started, trend_last_at; double trend_slots[ME_TREND_COUNT]; unsigned trend_count, trend_next, verifying; me_view snapshot; double capacity_pairs[ME_CAPACITY_REQUIRED_PAIRS], capacity_pct[ME_CAPACITY_REQUIRED_PAIRS], capacity_liters[ME_CAPACITY_REQUIRED_PAIRS]; uint64_t capacity_at[ME_CAPACITY_REQUIRED_PAIRS], capacity_level_at; unsigned capacity_count, capacity_pending, capacity_hold;
  me_stability_bucket stability[ME_STABILITY_BUCKETS]; unsigned stability_count, stability_newest; uint64_t stability_floor, stability_last_at;
  me_event_stamp idrive_event, capacity_event; me_obd_stamp ethanol_stamp, level_stamp;
 } me_state;
 void me_defaults(me_prefs *p);
 int me_prefs_valid(const me_prefs *p);
 void me_init(me_state *s);
-void me_context(me_state *s, unsigned visible, unsigned focused, unsigned parked, unsigned blocked, uint64_t now);
-/* Drive observation is opt-in for verified forward gear only. Never enables editing. */
-void me_context_mode(me_state *s, unsigned visible, unsigned focused, unsigned parked, unsigned drive_view, unsigned blocked, uint64_t now);
+void me_context(me_state *s, unsigned visible, unsigned focused, unsigned blocked, uint64_t now);
 int me_update_prefs(me_state *s, const me_prefs *p);
 int me_manual(me_state *s, unsigned ethanol, double value);
 int me_confirm(me_state *s, unsigned active, unsigned pump, unsigned tank, uint64_t now);

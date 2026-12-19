@@ -13,8 +13,7 @@ struct Workspace {
   // MEW2 adds to MEW1 (accent + preferences) the entered tank ethanol and
   // the NBT Manager accent setting that was in effect when it was written.
   enum { PreferenceBytes = ME_PREF_BYTES + 20, LegacyPreferenceBytes = ME_PREF_BYTES + 12 };
-  // Only the runtime may supply positively verified parked authority.
-  // A default instance has no verified vehicle context.
+  // A default instance has no view context until the runtime supplies one.
   me_state state;
   Workspace() : accent_(DefaultAccent), saved_ethanol_(0), manager_accent_(0) { me_init(&state); }
   const me_prefs& prefs() const { return state.prefs; }
@@ -34,7 +33,7 @@ struct Workspace {
     accent_ = rgb; return true;
   }
   bool may_edit() const {
-    return state.visible && state.focused && state.parked && !state.blocked && !state.locked;
+    return state.visible && state.focused && !state.blocked && !state.locked;
   }
   me_view view(uint64_t now) const { return me_get(&state, now); }
   bool set_mode(Mode next, uint64_t now) {
@@ -90,7 +89,7 @@ struct Workspace {
     return true;
   }
   bool decode(const unsigned char* data, unsigned size) {
-    if (!data || state.opened || state.visible || state.focused || state.parked ||
+    if (!data || state.opened || state.visible || state.focused ||
         state.blocked || state.last_frame || state.locked || state.verifying) return false;
     me_prefs p;
     uint32_t accent = DefaultAccent, ethanol = 0, manager = 0;

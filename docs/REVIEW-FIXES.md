@@ -14,9 +14,9 @@ This change follows the [code review of `dc8b193`](https://github.com/anonpug/ME
 - Distinguish the requested blend, the blend used to calculate the fuel amounts, and the measured value. Keep those meanings even after Lock or a source change.
 - Don't show an old or unknown reading as current. Show which source supplied a reading and invalidate live approvals when foreground context or trustworthy samples are lost.
 - Keep a stable, readable rotary interface and explicit reset/confirmation. Keep US gallons as the default with liters and original accent choices available.
-- Leave unverified automatic capacity detection, real live-data integration, and new storage features out of a first parked test package. A manual-entry planner on verified parked controls is a smaller, clearer first target.
-- Retain the Park and zero-speed protection. A verified equivalent provider can replace redundant implementation, not the safety behavior. Do not lock or edit a recipe from assumed or stale vehicle state.
+- Leave unverified automatic capacity detection, real live-data integration, and new storage features out of a first test package. A manual-entry planner is a smaller, clearer first target.
+- Do not lock a recipe from assumed or stale vehicle state.
 
 ## Still required before installing in a car
 
-A working target planner, the exact firmware and supported Manager path, real Park/zero-speed and preemption evidence, a signed test package with a rollback path, and the parked head-unit acceptance checks. An ARM build or off-car render cannot verify those.
+A working target planner, the exact firmware and supported Manager path, preemption evidence, a signed test package with a rollback path, and the on-car acceptance checks. An ARM build or off-car render cannot verify those.

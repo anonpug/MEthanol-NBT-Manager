@@ -36,7 +36,7 @@ int cents(const char* str) {
 }
 Workspace fixture(bool live, double target, unsigned tolerance = 0) {
     Workspace w;
-    me_context(&w.state, 1, 1, 1, 0, 1000);
+    me_context(&w.state, 1, 1, 0, 1000);
     me_prefs p = w.prefs();
     p.gas = 10; p.flex = 85; p.capacity = 60; p.fill = 20;
     p.target = target; p.tolerance = tolerance; p.level_manual = p.ethanol_manual = !live;
@@ -86,7 +86,7 @@ void capacity_estimate_and_factory_review() {
     const char* factory = "Factory: 2017 US 340i xDrive sedan";
     const char* estimate = "Review sensor estimate";
     const char* fuel = "Add simulated fuel sample";
-    Workspace w; me_context(&w.state, 1, 1, 1, 0, 1000);
+    Workspace w; me_context(&w.state, 1, 1, 0, 1000);
     me_prefs p = w.prefs(); p.level_manual = 1; assert(w.update_prefs(p));
     Preview ui(w, 1000); Dial ctl(ui);
     assert(ctl.is("Tank capacity", "Not set") && ctl.is(estimate, "Manual source"));

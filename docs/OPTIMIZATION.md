@@ -25,17 +25,17 @@ The entry point validates the first frame before READY, sends healthy idle beats
 
 ## Accent compatibility
 
-The shared palette has five named choices: BMW-style orange, blue, green, lavender and rose. An unknown or absent preference falls back to orange. The draft app declaration uses Manager's normal named app settings flow for the target (OPTION on the app's row in Manager, where supported). Persistence belongs to Manager's signed settings mechanism, not a direct write from MEthanol. No private keys or signed package are provided. The module treats the setting as visual only. In the pinned ARM layout, the default or chosen accent colors the thin header underline; the warning, lock message, and gauge retain distinct colors. It does not use accent, phone connectivity or a Manager setting to change fuel inputs, unlock planner controls or infer whether the car is parked.
+The shared palette has five named choices: BMW-style orange, blue, green, lavender and rose. An unknown or absent preference falls back to orange. The draft app declaration uses Manager's normal named app settings flow for the target (OPTION on the app's row in Manager, where supported). Persistence belongs to Manager's signed settings mechanism, not a direct write from MEthanol. No private keys or signed package are provided. The module treats the setting as visual only. In the pinned ARM layout, the default or chosen accent colors the thin header underline; the warning, lock message, and gauge retain distinct colors. It does not use accent, phone connectivity or a Manager setting to change fuel inputs.
 
-## Gate for a car test
+## Before a car test
 
-Use the documented [NBT Manager developer route](https://nbtfoundry.github.io/developers.html), after verifying the exact head-unit build and recovery path. There still needs to be a target planner with verified, fresh Park and zero-speed inputs, preemption handling, physical rotary control and first-frame readiness, then a privately signed package tested while parked. Live capacity estimation needs its own independently verified sources. App appearance settings are separate from all vehicle/fuel safety gates.
+Use the documented [NBT Manager developer route](https://nbtfoundry.github.io/developers.html), after verifying the exact head-unit build and recovery path. The target planner still needs preemption handling, physical rotary control and first-frame readiness verified on the car, then a privately signed package tested with the car stopped. Live capacity estimation needs its own independently verified sources.
 
-## Parked acceptance checklist
+## Acceptance checklist
 
 1. Run the installer's read-only Connect step over wired ENET. Record the detected firmware and compatibility result, with identifiers redacted. Stop on any access or install prompt.
-2. For a parked test release, verify the installed Manager/runner combination, signing identity, and recovery route. Do not assume coexistence with existing M Apps from a format check.
-3. Verify a supported provider independently establishes Park and exact zero speed with known units, freshness, and loss-of-context behavior. Confirm that stale or missing readings, camera or parking aids, and focus loss leave all recipe edits locked.
+2. For a test release, verify the installed Manager/runner combination, signing identity, and recovery route. Do not assume coexistence with existing M Apps from a format check.
+3. Confirm that stale or missing readings, camera or parking-aid preemption, and focus loss never leave an old value shown as current.
 4. Verify opening, showing, changing the cosmetic accent, closing, and recovery on the actual display. Use manual fuel inputs first. Do not treat a reported fuel level as measured tank capacity.
 
 ## Additional stability fixes
@@ -48,4 +48,4 @@ The blend suite, including 16,000 seeded cases and subnormal edge cases, also ra
 
 1. Run the portable and offscreen UI regression suites from a clean checkout, including invalid and repeated sensor fixtures and every accent choice.
 2. Compare actual SDK frames against the prior layout at 1280 × 480 and at both alternate sizes. Explain any intended changes; do not replace screenshots with mockups.
-3. Rebuild the ARM module from frozen sources, verify the module against the pinned SDK, check control-lock/no-preview boundaries, and repeat the build to detect unstable output. None of these replaces the parked acceptance checklist.
+3. Rebuild the ARM module from frozen sources, verify the module against the pinned SDK, check no-preview boundaries, and repeat the build to detect unstable output. None of these replaces the acceptance checklist.

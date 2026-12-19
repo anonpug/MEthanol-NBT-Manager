@@ -35,7 +35,7 @@ class SettingsStore {
 
 // The vehicle's fuel settings: four short pages instead of the development
 // harness's nine. Inputs the driver enters are used as entered; there are no
-// separate confirmation steps and no gear or Park gate.
+// separate confirmation steps.
 class FuelMenu {
  public:
   // Live is the page main.cpp's UP shortcut opens: the one with the fuel level.
@@ -52,7 +52,7 @@ class FuelMenu {
   FuelMenu(Clock clock, FuelFeed* feed)
       : clock_(clock), feed_(feed), view_{draw_settings, NULL, this, 1} {
     now_ = clock_();
-    me_context(&model_.state, 1, 1, 1, 0, now_);
+    me_context(&model_.state, 1, 1, 0, now_);
     me_prefs p = model_.prefs();
     p.ethanol_manual = 1;  // the car has no ethanol-content sensor to read
     p.level_manual = 0;    // fuel level from the car unless Manual is picked

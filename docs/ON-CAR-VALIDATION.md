@@ -12,23 +12,17 @@
 
 1. **Navigation:** A single BACK from the dashboard exits to App Manager. In settings a single BACK cancels the in-progress edit or navigates up one level. Preserve the escape hold, no invisible input after preemption, and no input or app data mutation in the Manager's update health check.
 2. **Manual data first:** Never instantiate the simulated preview as a vehicle session. Fresh installs have blank fuel level, ethanol and pump composition until the driver enters and confirms their sources. No assumed tank size or synthetic chart points. Preserve the dashboard proportions, gallons by default, selectable liters and BMW orange.
-3. **Editor context:** Explicit trusted foreground, independent fresh Park and exact-zero speed, and immediate revoke on camera/PDC, focus loss, malformed observations, stale data or a clock discontinuity. Validate before each mutation and final confirmation. Discard staged edits and reacquire evidence after loss; a Manager SHOW request alone is not proof of focus. Never classify a driving observation by rounding it to zero.
-4. **Preferences:** Keep app-local state under Manager's documented private data directory. No writes in the update health check. A missing or invalid preference record is not a saved fuel confirmation. Do not persist a stationary grant or resurrect an approved plan after restart.
-5. **On-car validation:** First test no-edit behavior, open/close/reopen and focus behavior while stationary. Test negative, contradictory, timeout and resumption cases off-car or on a properly isolated bench. Do not ask the driver to move the car for a test. Only consider a functional candidate when the producer semantics and safety evidence are confirmed; roll back or uninstall if the candidate behaves unexpectedly.
-
-## Evidence required before connecting the editor gate
-
-[Manager 0.42.0's bridge](https://github.com/NBTFoundry/manager/blob/v0.42.0/docs/app-bridge.md) documents scoped, read-only car-data access. A subscribed latest value and its bridge sequence do not by themselves prove the producer time or continuous validity of the sensor value. A named gear field is not evidence of its raw Park encoding on this firmware. An internal diagnostic or phone guard is not an app entitlement. Do not use an internal guard, inferred raw code, or a poll timestamp to feed the editor gate.
+3. **Preferences:** Keep app-local state under Manager's documented private data directory. No writes in the update health check. A missing or invalid preference record is not a saved fuel confirmation. Do not resurrect an approved plan after restart.
+4. **On-car validation:** Test open/close/reopen and focus behavior with the car stopped. Test negative, contradictory, timeout and resumption cases off-car or on a properly isolated bench. Do not ask the driver to move the car for a test. Roll back or uninstall if the candidate behaves unexpectedly.
 
 Automatic tank size, live trends and post-fill verification remain separate tasks. See [capacity evidence](CAPACITY.md).
 
 ## Negative acceptance cases
 
-- Check no foreground, a single proof, replay/future timestamps, clock failure, expired age/skew, provider restarts, tiny nonzero speed and disconnected controller. Assert no apply, no actionable quantities, no revived authorization.
-- Open a draft, begin verification or finish a calculation, then revoke focus or stationary evidence. Clear the entire active session even if revoke and reacquire arrive in the same event batch. Reject the old input queue before translating operator actions. Require controls to be released, a newly rendered page and a new press against that page.
+- Open a draft, begin verification or finish a calculation, then lose focus. Clear the entire active session even if the loss and the return arrive in the same event batch.
 - A fresh file cannot silently approve the core defaults for fuel composition. Require the driver to explicitly select or enter both composition values, see them before approval and reapprove whenever a relevant value changes. A restored PLANNED/MATCHED record may not resume verification or serve as a recipe.
-- Interrupt preference writes. Missing/invalid records must leave the app locked and avoid partially restored settings. Keep update health checks data-read-only and free of vehicle subscriptions, queued user actions and persistence.
-- On a parked car, exercise launch, short BACK, held BACK, controller release/reopen, native MENU and any available camera button that works in Park. Do not shift or drive for tests. See [the exact-version bridge evidence and gaps](STATIONARY-BRIDGE.md).
+- Interrupt preference writes. Missing/invalid records must fall back to the defaults and avoid partially restored settings. Keep update health checks data-read-only and free of vehicle subscriptions, queued user actions and persistence.
+- With the car stopped, exercise launch, short BACK, held BACK, controller release/reopen, native MENU and any available camera button. Do not drive for tests.
 
 ## Locked navigation update
 
@@ -40,24 +34,11 @@ Automatic tank size, live trends and post-fill verification remain separate task
 - The owner signed locally with a key that stayed on their computer. We validated the signed manifest and module bytes. Physical short BACK is not confirmed yet. The update does not enable fuel controls, read vehicle signals or change Manager itself.
 - Keep the previous owner-signed app package. Manager's update health check tests launch health, not physical controller behavior. Do not interpret app update recovery as a full head-unit recovery guarantee.
 
-The [preference storage adapter](preference-storage.md) is a separately tested source-only candidate. It is not in the signed update, retains no live edit authority, and has not been exercised on the head unit.
+The [preference storage adapter](preference-storage.md) is a separately tested source-only candidate. It is not in the signed update and has not been exercised on the head unit.
 
-## Parked transport check: confirmed on 2026-12-18
+## Manual planner: 0.2.0-beta.1 (sequence 3)
 
-On the same head unit and Manager 0.42.0, the separate owner-signed [Parked Check](../probes/parked/README.md) ran successfully. The owner shared the coarse output, not the raw data:
-
-| Scoped property | Parsed observation | Manager sequence |
-| --- | --- | --- |
-| `driving.gear` | Numeric token, unmapped | Advanced |
-| `driving.speedActual` | Zero token | Advanced |
-
-This is positive evidence for field delivery and accepted value shapes on the tested setup; it is not an authoritative Park or standstill reading. As noted in [the stationary bridge evidence](STATIONARY-BRIDGE.md), Manager can advance the sequence after repeating a cached value. Neither upstream measurement time nor the gear value or mapping was captured. No deliberate gear change or moving-car test was requested. Leave the editor locked. The next engineering work is to establish a documented, fresh stationary-context source, not to repeat this transport check.
-
-Probe source `f9fe25c8c1f6358f8bf5122d1dfa25eabf366665`; module SHA-256 `d4c75a2c007121c366a29852a3d9f6da20dd704ada2b5f7e3523604fbd7cc521`; signed probe SHA-256 `13aeb8e5aa32dc0bd1e3354101d241c6e5198a9687a07db0b031f3938c0c90af`.
-
-## Ungated manual planner: 0.2.0-beta.1 (sequence 3)
-
-The owner chose to remove the Park gate for this build: the manual fuel planner is always editable and reads no vehicle data. This supersedes the editor-context release gate above for this package only. Fuel level, ethanol and pump composition stay manual entries. Package permissions are unchanged from smoke.2 (`show,controller,runner`; optional `status,live-settings`; no car-data).
+The manual fuel planner is always editable and reads no vehicle data. Fuel level, ethanol and pump composition stay manual entries. Package permissions are unchanged from smoke.2 (`show,controller,runner`; optional `status,live-settings`; no car-data).
 
 - Source: branch `feature/manual-editor-ungated`, commit `4a2a19e` (ported from `a48c92d` onto `f380c19`, plus a dashboard footer that no longer claims controls are locked).
 - Built on Windows with SDK `0ea6d572`, toolchain 1.3.0 (Windows x86-64, SDK-pinned SHA-256) and MSYS2 make 4.4.1. The LVGL archive (483 objects) exceeded the Windows command-line limit, so it was created with the same pinned `llvm-ar rcs` and an identical object list via a response file; SDK and toolchain were unmodified.
@@ -79,7 +60,7 @@ Source `56970d7`. Built with the pinned SDK (`0ea6d57`) and toolchain 1.3.0; pac
 
 Passed off the car: `make test` (all portable suites, 10 package-contract tests, new `sensors.fuel` parser cases), `make test-ui` under Cygwin GCC (existing UI regressions, the old manual UI suite, and the new `test-fuel-menu`), `make check-package` (SDK `check_module.py`: valid NBT module ABI 1.1; repository preflight). Not run here: `make check-lifecycle` and the host window preview (they need the SDK's GLES2 host back end).
 
-Needs a parked on-car check:
+Needs an on-car check, with the car stopped:
 
 1. Installs as an update (NBT Manager shows and accepts the `car-data` permission for `sensors.fuel`) and launches.
 2. Tank page shows **Fuel level: Auto (from car)** and a **Fuel in tank** value that matches the fuel gauge within a gallon, and the value stays after a minute with the engine running and the car parked. If it reads about 3.8 times too high or low, `tanklevel` is not liters on this car: report the value.
@@ -97,7 +78,7 @@ Source `4b6a2eb` (branch `feature/save-settings`). Built with the pinned SDK (`0
 
 Passed off the car: `make test`, `make test-ui` under Cygwin GCC (including the restore, write-only-on-change, failed-write retry, accent precedence and live-redraw checks in `test-fuel-menu`), `tests/run_preference_store.sh` (file store with injected write, sync and rename faults, both host and QNX6 branches), and `make check-package` (SDK `check_module.py`: valid NBT module ABI 1.1, no undefined imports; repository preflight). Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
 
-Needs a parked on-car check:
+Needs an on-car check, with the car stopped:
 
 1. Change the target, units, tank size, a pump blend, the color and Ethanol in tank; the Display page says *Settings are kept between launches*.
 2. Leave the app with BACK and open it again: every changed value is back, and Fuel in tank comes from the car again (or reads *Not entered* in Manual).

@@ -7,7 +7,6 @@
 void me_render(const me_state *s, uint64_t now, me_ui *u) {
     static const char *const msg[] = {
         [ME_WAITING] = "Waiting for valid fuel readings",
-        [ME_NOT_PARKED] = "Waiting for verified Park",
         [ME_CONFIRM_ETHANOL] = "Confirm ethanol value is measured",
         [ME_CONFIRM_PUMP] = "Confirm pump fuel composition",
         [ME_CONFIRM_TANK] = "Confirm estimated remaining fuel / tank capacity",
@@ -59,8 +58,6 @@ void me_render(const me_state *s, uint64_t now, me_ui *u) {
                  v.phase == ME_ALREADY_IN_BAND ? "Already in band" : "Within tolerance", requested, planned);
     else if (v.phase == ME_READY && s->prefs.minimum)
         snprintf(u->label[ME_UI_STATUS], n, "Minimum fill - estimated %s", planned);
-    else if (v.phase == ME_NOT_PARKED && s->drive_view && s->visible && s->focused && !s->blocked)
-        snprintf(u->label[ME_UI_STATUS], n, "Drive: live readings only - park to edit");
     else if (v.phase == ME_IMPOSSIBLE)
         snprintf(u->label[ME_UI_STATUS], n, "Reachable range E%.1f - E%.1f", v.result.min_pct, v.result.max_pct);
     else {
