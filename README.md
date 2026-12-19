@@ -13,11 +13,12 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 
 ## Current build
 
-**[MEthanol 0.3.0-beta.4](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.4)**: app `methanol`, sequence 10, for **NBT Manager 0.45.0 or later** (0.46.0 is the latest).
-`MEthanol-0.3.0-beta.4.nbt` SHA-256 `467f6b5aa2d05da7db6c5bba2627712a0580d3607376b957994cf7ae247d3218`.
+**[MEthanol 0.3.0-beta.5](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.5)**: app `methanol`, sequence 11, for **NBT Manager 0.45.0 or later** (0.46.0 is the latest).
+`MEthanol-0.3.0-beta.5.nbt` SHA-256 `1d8d0abd0edf6e8ac38553f095af6f209611cda005541c5416671afd3840d127`.
 
 - **Update NBT Manager first.** Reading MHD's ethanol needs its `mhd-monitor` permission, new in 0.45.0; older managers refuse the package and ask for an update.
 - Send the `.nbt` from the NBT Manager phone app and approve it on iDrive with the car stopped. It installs as an update over earlier MEthanol builds and keeps their settings. Updating from a 0.2.0 build is an update from the older module build to a native program, which the package format allows but hasn't been confirmed on the car yet.
+- New in beta.5: when there is nothing to add, the ADD FUEL panel says why (for example *Tank is full* or *Target out of reach*) and where to fix it, instead of showing dashes.
 - New in beta.4: the dashboard footer warns when a change made there couldn't be saved, and *No plan to hold yet.* clears once a plan is ready.
 - New in beta.3: the dashboard's E85 button is now a fueling button. **Start fill** holds the plan at the pump and **Fill done** updates the tank afterwards, without opening the settings.
 - New in beta.2: **Start fueling: hold plan** keeps the amounts fixed while the tank fills, with **Done fueling** and **Cancel held plan** always available. Ethanol in tank no longer blinks to "--". Saved settings that can't be read are left untouched, and an unsaved change says so. Pressing a value without turning keeps it exactly.
@@ -26,6 +27,7 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 
 | Version | Sequence | What changed |
 | --- | --- | --- |
+| [0.3.0-beta.5](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.5) | 11 | The ADD FUEL panel says why there is nothing to add. |
 | [0.3.0-beta.4](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.4) | 10 | Dashboard footer: save warnings shown, stale no-plan message cleared. |
 | [0.3.0-beta.3](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.3) | 9 | Dashboard fueling button (Start fill / Fill done) in place of E85. |
 | [0.3.0-beta.2](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.2) | 8 | Plan held while fueling; fixes from the beta.1 code review. |
