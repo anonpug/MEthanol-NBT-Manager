@@ -6,16 +6,32 @@
 
 A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **NBT Manager’s App Manager**. It does not use the original Custom-ID6-Apps installer, install other M Apps, or need BMW framework binaries or the legacy QNX 6.5 SDK.
 
-[Status](#status) · [What it does](#what-it-does) · [Preview](#preview) · [Compatibility](#compatibility) · [Build and test](#build-and-test) · [Credits](#credits)
+[Current build](#current-build) · [Status](#status) · [What it does](#what-it-does) · [Preview](#preview) · [Compatibility](#compatibility) · [Build and test](#build-and-test) · [Credits](#credits)
 
 > [!IMPORTANT]
 > **Beta, not road-certified.** Every setting can be changed at any time, so use it while stopped. The fuel level can come from the car (iDrive `sensors.fuel`); ethanol content and pump blends are always entered by hand. Install and on-car behavior of the current build still need an on-car check.
+
+## Current build
+
+**[MEthanol 0.2.0-beta.4](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.2.0-beta.4)**: app `methanol`, sequence 6, for NBT Manager 0.42.0 to 0.44.0.
+`MEthanol-0.2.0-beta.4.nbt` SHA-256 `61311b943189f33382cc6703626df36ef8c767606f6f77daeb19fe4283387864`.
+
+- Send the `.nbt` from the NBT Manager phone app and approve it on iDrive with the car stopped. It installs as an update over earlier MEthanol builds and keeps the settings beta.3 saved.
+- Permissions are the same as beta.2 and beta.3: optional car data, limited to the fuel level (`sensors.fuel`).
+- The release package is signed with the owner's developer key. To install on your own car, build and sign it with your own key (see [Build and test](#build-and-test)).
+
+| Version | Sequence | What changed |
+| --- | --- | --- |
+| [0.2.0-beta.4](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.2.0-beta.4) | 6 | Park and speed lock code removed from the app and the core planner. Works the same as beta.3. |
+| [0.2.0-beta.3](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.2.0-beta.3) | 5 | Settings kept between launches; the dashboard updates by itself when the car's fuel level changes. |
+| [0.2.0-beta.2](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.2.0-beta.2) | 4 | Four-page Fuel Settings menu; fuel level read from the car. |
+| [0.2.0-beta.1](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.2.0-beta.1) | 3 | Manual fuel planner, editable at any time. |
 
 ## Status
 
 | Tested on the car | Tested off the car | Still needed |
 | --- | --- | --- |
-| Dashboard smoke build and tapping BACK to return to App Manager. | Simplified four-page fuel settings on the real rotary dispatch and offscreen renderer; car fuel level with change-only delivery, Manager re-subscription, unreadable and over-capacity values; settings kept between launches, including failed and unconfirmed writes; signed-package format checks. | Install over the previous build, `sensors.fuel` delivery and its units on this car, settings surviving an app restart, and everything listed in the [on-car record](docs/ON-CAR-VALIDATION.md). |
+| Dashboard smoke build and tapping BACK to return to App Manager. | Simplified four-page fuel settings on the real rotary dispatch and offscreen renderer; car fuel level with change-only delivery, Manager re-subscription, unreadable and over-capacity values; settings kept between launches, including failed and unconfirmed writes; reset and focus loss without any Park or speed lock; signed-package format checks. | Install of beta.4 over beta.3, `sensors.fuel` delivery and its units on this car, settings surviving an app restart, and everything listed in the [on-car record](docs/ON-CAR-VALIDATION.md). |
 
 [On-car smoke-test record](docs/ON-CAR-VALIDATION.md)
 
@@ -129,7 +145,7 @@ See [what changed and how it was tested](docs/OPTIMIZATION.md).
 | --- | --- |
 | Linux desktop | Planner tests and SDK-rendered dashboard and settings checks passed. The graphical preview requires X11, EGL and GLES development libraries. |
 | NBT Manager ARM module | Built with the pinned SDK and passed the NBTFoundry ABI 1.1 checker. This verifies the module format, not vehicle behavior. |
-| BMW NBT Evo ID6, `NBTevo_P18362I` | The owner verified the locked dashboard and BACK tap (0.1.0-smoke.2) on NBT Manager 0.42.0. The 0.2.0 betas, with the planner editable, have not been confirmed on the car yet. |
+| BMW NBT Evo ID6, `NBTevo_P18362I` | The owner verified the locked dashboard and BACK tap (0.1.0-smoke.2) on NBT Manager 0.42.0. The 0.2.0 betas (beta.1 to beta.4), with the planner editable, have not been confirmed on the car yet. |
 | NBT Manager 0.42.0 to 0.44.0 | Packages are made with Manager's `tools/package.py`, which is identical in 0.42.0 and 0.44.0, as are the car-data plugin and the app data folder. 0.44.0 needs no app changes; it only adds an optional `NBT_MOTION=off` hint, which this app does not need because it has no animations. |
 
 MEthanol is intended to open in **NBT Manager’s App Manager**, not as an app under **My Vehicle**. Building this source alone does not create a signed package. See the [vehicle smoke-test record](docs/ON-CAR-VALIDATION.md).
@@ -140,7 +156,18 @@ MEthanol follows the official template’s module and Manager lifecycle. See the
 
 ## Build and test
 
-Run `make test` with Make, GCC, G++ and Python 3 to test the planner without an SDK or a vehicle. See the [review fixes](docs/REVIEW-FIXES.md) for what changed and what still blocks installation. The [developer guide](docs/DEVELOPMENT.md) covers the pinned SDK, ARM build, and off-car checks. The [parity and release checklist](docs/PARITY.md) separates the preview from vehicle features that still need validation.
+Run `make test` with Make, GCC, G++ and Python 3 to test the planner without an SDK or a vehicle. The [developer guide](docs/DEVELOPMENT.md) covers the pinned SDK, ARM build, and off-car checks; the [review fixes](docs/REVIEW-FIXES.md) record an earlier code review.
+
+To make an installable package, build the module with the pinned SDK (`0ea6d572`, toolchain 1.3.0), check it, then sign it with NBT Manager's `tools/package.py` and your own developer key. Use a sequence higher than the build already on the car:
+
+```sh
+make module check-package NBT_SDK_DIR=/path/to/sdk
+python3 /path/to/manager/tools/package.py @release/package.args \
+  --version 0.2.0-beta.4 --sequence 6 --compress none \
+  --key /path/to/your/private.pem --output MEthanol-0.2.0-beta.4.nbt build/methanol.so
+```
+
+Building `main` at `e776138` with that SDK gives a module with SHA-256 `068e827c8768f1bf9b55db1366062a1b86ff32bb9480e9c7039bfb0519e90f26`. The [parity and release checklist](docs/PARITY.md) separates the preview from vehicle features that still need validation.
 
 ## Before installing in a car
 
