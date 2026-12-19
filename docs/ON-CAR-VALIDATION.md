@@ -221,3 +221,21 @@ Needs an on-car check, with the car stopped:
 2. With a plan held, the Tank page's Ethanol in tank, Fuel in tank and source rows say *Cancel the held plan to change this.*; *Fill done* still updates the tank after fueling.
 3. The fuel level shown right after opening the app matches the car's, without touching the knob.
 4. Everything still open from 0.3.0-beta.5 above.
+
+## Pump-side fixes: 0.3.0-beta.7 (sequence 13)
+
+Built from `main` at `eccd0e6` (PR #26) as a native QNX program (`make check-native`) in a fresh build folder, with the pinned SDK (`0ea6d572`) and toolchain 1.3.0. Packaged with NBT Manager 0.46.0's `tools/package.py` (`--compress zstd`, `--icon release/icon.png --name MEthanol`) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows `zstd` and `--name` workarounds as 0.3.0-beta.1.
+
+- Program SHA-256 `6323052d98dffae137f0c537ac6902a1338a43a29620b081a56ae90c22ae7ddb` (2,291,912 bytes), identical to the build from the PR branch. `check_package.py --native` passed.
+- Package SHA-256 `5623ff7b9025fab76d931f56f834405cabf2bb55e00ab47913315ce239ab591c` (799,249 bytes).
+- Independent check: NBTMGR2 framing and exact manifest; the executable frame (8 MiB window) decodes to the built program; the asset frame holds only `nbt/icon.png` (identical to `release/icon.png`) and `nbt/name.txt` (`MEthanol`); the RSA-3072/SHA-256 signature verifies with the owner's public key, which also verifies smoke.2 and 0.2.0-beta.1 to 0.3.0-beta.6. Sequence 13 is higher than all of them (2 to 12).
+- Permissions unchanged from 0.3.0-beta.6.
+
+Passed off the car: `make test`; `make test-ui` under Cygwin GCC, including the new `save_line_clears_on_revert`, `hold_focuses_done_fueling`, `conflict_pauses_held_plan` (shown to fail with the old car-feed check) and `wait_for_level_after_fill` tests; `tests/run_preference_store.sh`; `make check-native`. The paused and after-fill dashboards were rendered to check the text fits. Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
+
+Needs an on-car check, with the car stopped:
+
+1. It installs as an update over 0.3.0-beta.6 and keeps the saved settings.
+2. After **Fill done** at the pump, the ADD FUEL panel shows *Waiting for fuel* until iDrive reports the new fuel level, then shows the next plan. Note how long iDrive takes to report it.
+3. **Start fueling** on the Plan page lands on **Done fueling: update tank**.
+4. Everything still open from 0.3.0-beta.6 and 0.3.0-beta.5 above.
