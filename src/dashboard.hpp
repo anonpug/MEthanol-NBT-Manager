@@ -24,11 +24,12 @@ struct Dashboard {
   const char* info;
   const char* flex_label;
   const char* gas_label;
+  const char* footer;  // vehicle footer status; NULL keeps the default text
   Dashboard(const char* e, const char* r, const char* t, const char* c, const char* f,
             const char* g, const char* total_text, int marks, int picked, bool closed)
       : ethanol(e), remaining(r), target(t), capacity(c), flex(f), gas(g), total(total_text),
         ticks(marks), selected(picked), locked(closed), accent(theme::DefaultAccent), focus(-1), planned(NULL),
-        plan_locked(false), info(NULL), flex_label("FLEX FUEL"), gas_label("GASOLINE") {}
+        plan_locked(false), info(NULL), flex_label("FLEX FUEL"), gas_label("GASOLINE"), footer(NULL) {}
 };
 
 namespace dash_art {
@@ -199,8 +200,8 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
   text(740, 457, 504, d.plan_locked ? "OPTION: VERIFY OR RESET" : "OPTION: FUEL SETTINGS",
        where.fonts.line, muted, LV_TEXT_ALIGN_RIGHT);
 #else
-  // Vehicle build: manual inputs only, editing is not gated on gear.
-  text(36, 457, 690, d.plan_locked ? "Manual fuel inputs  |  Plan locked" : "Manual fuel inputs",
+  // Vehicle build: editing is not gated on gear.
+  text(36, 457, 690, d.plan_locked ? "Manual fuel inputs  |  Plan locked" : d.footer ? d.footer : "Manual fuel inputs",
        where.fonts.line, d.plan_locked ? d.accent : muted, LV_TEXT_ALIGN_LEFT);
   text(740, 457, 504, d.plan_locked ? "OPTION: VERIFY OR RESET" : "OPTION: FUEL SETTINGS",
        where.fonts.line, muted, LV_TEXT_ALIGN_RIGHT);

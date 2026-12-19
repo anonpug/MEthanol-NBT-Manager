@@ -370,7 +370,21 @@ static void preferences_round_trip(void){
  p.gas=NAN;p.flex=75;CHECK(!me_encode_prefs(&p,buf));
  p.gas=10;p.fill=0;CHECK(me_encode_prefs(&p,buf));CHECK(me_decode_prefs(buf,sizeof buf,&q)&&q.fill==0);
 }
+/* iDrive's sensors.fuel: {"fuel":{"range":%hu,"reserve":%d,"tanklevel":%hu}}. */
+static void fuel_payloads(void){
+ double l=-1;
+ CHECK(me_parse_fuel_liters("{\"fuel\":{\"range\":402,\"reserve\":0,\"tanklevel\":41}}",&l)&&l==41);
+ l=-1;CHECK(me_parse_fuel_liters("{\"fuel\":{\"range\":12,\"reserve\":-1,\"tanklevel\":5}}",&l)&&l==5);
+ l=-1;CHECK(me_parse_fuel_liters(" { \"fuel\" : { \"tanklevel\" : 60.5 , \"reserve\" : 1 , \"range\" : 0 } } ",&l)&&l==60.5);
+ CHECK(!me_parse_fuel_liters("{\"fuel\":{\"range\":402,\"reserve\":0,\"tanklevel\":-4}}",&l));
+ CHECK(!me_parse_fuel_liters("{\"fuel\":{\"range\":-2,\"reserve\":0,\"tanklevel\":4}}",&l));
+ CHECK(!me_parse_fuel_liters("{\"fuel\":{\"range\":402,\"reserve\":-,\"tanklevel\":4}}",&l));
+ CHECK(!me_parse_fuel_liters("{\"fuel\":{\"range\":402,\"tanklevel\":41}}",&l));
+ CHECK(!me_parse_fuel_liters("{\"fuel\":{\"range\":402,\"reserve\":0,\"tanklevel\":41,\"x\":1}}",&l));
+ CHECK(!me_parse_fuel_liters("{\"error\":1}",&l));
+}
 int main(void){
+ fuel_payloads();
  cadence(1000);cadence(200);sparse_samples_and_gaps();high_rate_excursion();
  verification_starts_a_new_window();changing_same_stamp();selection_and_rounding();
  invalid_sample_cannot_be_replayed();rolling_chart_and_stability();

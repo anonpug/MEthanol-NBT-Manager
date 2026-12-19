@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 # Unsigned description for Manager's tools/package.py (one argument per line).
-# Manual-entry planner. Editing is not gated on gear (owner's choice).
+# Fuel planner. Reads only iDrive's sensors.fuel (fuel level); editing is not gated on gear.
 --app
 methanol
 --compat
@@ -10,12 +10,16 @@ nbt_6.5_armv7
 --bridge-uses
 show,controller,runner
 --bridge-optional
-status,live-settings
+status,live-settings,car-data
+--bridge-cds
+sensors.fuel
 --setting
 accent|Accent color|orange|orange,blue,green,lavender,rose
 --setting
 debug_log|Debug log|off|off,on
 --text
-MEthanol manual ethanol blend planner. All fuel inputs are entered by hand.
+MEthanol ethanol blend planner. Ethanol and pump values are entered by hand.
 --text
-No vehicle data is read. Editing is not gated on gear or speed.
+Reads the fuel level from the car (sensors.fuel) when car data is allowed.
+--text
+Editing is not gated on gear or speed.

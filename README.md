@@ -9,35 +9,54 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 [Status](#status) · [What it does](#what-it-does) · [Preview](#preview) · [Compatibility](#compatibility) · [Build and test](#build-and-test) · [Credits](#credits)
 
 > [!IMPORTANT]
-> **Development only. No unlocked planner package is available.** The private signed dashboard test and short-BACK navigation ran on a BMW 340i xDrive with NBT Manager 0.42.0. Fuel editing remains locked on the car. The intended product is a native iDrive app, not a desktop or phone calculator.
+> **Beta, not road-certified.** The owner's vehicle builds have no gear or Park gate: every setting can be changed at any time, so use it while stopped. The fuel level can come from the car (iDrive `sensors.fuel`); ethanol content and pump blends are always entered by hand. Install and on-car behavior of the current build still need a parked check.
 
 ## Status
 
 | Tested on the car | Tested off the car | Still needed |
 | --- | --- | --- |
-| Locked dashboard, tap BACK to App Manager, read-only gear and speed delivery to a separate probe. | Native-style manual entry, explicit confirmations, preference storage, Park-only edit gating, loss/reconnect and stale controller input. Factory-orange preview and unsigned locked ARM build verified. | A reliable native Park-state and transition/loss interface. Manager's cached gear output is not an authorization source. No speed input is required by the manual editor design. |
+| Dashboard smoke build, tap BACK to App Manager, read-only gear and speed delivery to a separate probe. | Simplified four-page fuel settings on the real rotary dispatch and offscreen renderer; car fuel level with change-only delivery, Manager re-subscription, unreadable and over-capacity values; signed-package format checks. | Install over the previous build, `sensors.fuel` delivery and its units on this car, and everything listed in the [on-car record](docs/ON-CAR-VALIDATION.md). |
 
 [On-car smoke-test record](docs/ON-CAR-VALIDATION.md) · [Park-only rules](docs/PARK-ONLY.md) · [Native Park event bench](docs/PARK-EVENTS.md)
 
 ## What it does
 
-The dashboard keeps the original three-panel layout and six presets. **US gallons** are the default; choose **Liters** under **Vehicle and units**. **BMW Orange** (`#FF5500`) is the default accent, matching the [MTools Factory orange swatch](https://github.com/CalgonDD/Custom-ID6-Apps/blob/v2.0.1/source/native/tools/mtools_accent_pages.py#L22). Preview the five accents and restore the default under **Appearance**. The unsigned development ARM build uses NBT Manager’s named **Accent color** setting for the header underline. The new exact orange has not been shipped to the car. Rotating through the off-car palette does not apply a color. Neither path changes fuel readings or warning colors. The car-side setting still needs head-unit validation. The gauge and signal colors stay distinct from the customizable accent.
+The dashboard keeps the original three-panel layout and six presets. **US gallons** are the default; choose **Liters** on the **Tank** page. **BMW Orange** (`#FF5500`) is the default accent, matching the [MTools Factory orange swatch](https://github.com/CalgonDD/Custom-ID6-Apps/blob/v2.0.1/source/native/tools/mtools_accent_pages.py#L22); pick another under **Display** or with NBT Manager's **Accent color** setting.
 
-| Feature | Where it stands |
+On the car, **OPTION** opens four pages:
+
+| Page | What is on it |
 | --- | --- |
-| **Blend planner** | Full, partial, and minimum fills; target and tolerance; achievable range; review and lock a plan. |
-| **Fuel setup** | Manual ethanol and fuel-level inputs, independent confirmations, three fuel profiles, and three saved targets. |
-| **Verify and review** | The desktop preview exercises post-fill verification, fill history, and the sample trend with synthetic data. |
-| **iDrive controls** | Turn and press to select presets. **OPTION** opens the two-pane settings menu. **BACK** cancels an edit or returns to the previous view. |
+| **Plan** | Target blend, fill type (full tank, partial fill, or the minimum to reach the target), fill amount, tolerance. *Use closest reachable blend* when the target is out of reach; *Done fueling: update tank* afterwards. |
+| **Tank** | Ethanol in tank, Fuel level (**Auto (from car)** or Manual), Fuel in tank, Tank size (preset to the US 340i's 60 L / 15.85 gal), Units. |
+| **Pump fuel** | The ethanol content posted on the gasoline and flex fuel pumps. |
+| **Display** | Accent color and *Restore BMW Orange*. |
+
+Values are used as soon as they are saved; there are no separate confirmation steps. Turn to change a value (quick turns move faster), press to save, BACK to cancel. Settings are not yet saved between launches.
+
+**Automatic fuel level.** With car data allowed in NBT Manager, the app reads iDrive's `sensors.fuel` value (`tanklevel`, liters). iDrive only sends it when the level changes, so the app keeps the last value it received while it runs. If the value is missing, unreadable or larger than Tank size, the Tank page says so; set Fuel level to Manual to type it from the gauge.
 
 ## Preview
 
-<img src="docs/assets/methanol-desktop.png" alt="MEthanol dashboard showing the ethanol gauge, blend target and fuel amounts in US gallons" width="960">
-
-*Actual 1280 × 480 app renders from the NBTFoundry UI toolkit with synthetic desktop inputs. These are not in-car screenshots or fueling instructions.*
+<img src="docs/assets/vehicle/dashboard-ready.png" alt="MEthanol dashboard with E20 in the tank, fuel level from the car, and the amounts of flex fuel and gasoline to add for E40" width="960">
 
 <details>
-<summary>Fuel Settings menu and all nine settings pages</summary>
+<summary>The car's four Fuel Settings pages</summary>
+
+<img src="docs/assets/vehicle/plan-ready.png" alt="Plan page" width="960">
+<img src="docs/assets/vehicle/tank-auto.png" alt="Tank page with the fuel level from the car" width="960">
+<img src="docs/assets/vehicle/tank-manual.png" alt="Tank page with a manual fuel level" width="960">
+<img src="docs/assets/vehicle/pump-fuel.png" alt="Pump fuel page" width="960">
+<img src="docs/assets/vehicle/display.png" alt="Display page" width="960">
+
+</details>
+
+*1280 × 480 offscreen renders of the vehicle settings from `tests/test_fuel_menu.cpp` with invented inputs: not in-car screenshots or fueling instructions. The renders below are the desktop development harness, which keeps the older nine-page menu.*
+
+<img src="docs/assets/methanol-desktop.png" alt="MEthanol desktop harness dashboard" width="960">
+
+<details>
+<summary>Desktop harness: the older nine settings pages</summary>
 
 **Fuel settings**
 
