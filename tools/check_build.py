@@ -138,12 +138,14 @@ def build_dir(args):
             return
         dst.mkdir(parents=True)
     names = set(p.name for p in dst.iterdir())
-    parts = ("main-mod.o mix-mod.o mix-test.o state-test.o ui-test.o main-host.o "
+    # Older Makefiles' products stay listed so their folders can still be cleaned.
+    parts = ("main-mod.o mix-mod.o state-mod.o prefs-mod.o mix-test.o state-test.o ui-test.o main-host.o "
+             "main-qnx.o mix-qnx.o state-qnx.o prefs-qnx.o "
              "test-planner test-workspace test-math-regressions test-state-regressions test-target-context "
-             "test-ui test-manual-ui lifecycle-fixture methanol-host methanol.so").split()
-    cfg = {".test-config", ".host-config", ".module-config"}
+             "test-ui test-fuel-menu test-manual-ui lifecycle-fixture methanol-host methanol.so methanol").split()
+    cfg = {".test-config", ".host-config", ".module-config", ".native-config"}
     known = set(parts) | {n + ".d" for n in parts} | {n[:-2] + ".d" for n in parts if n.endswith(".o")}
-    known |= cfg | {marker.name, "methanol.so.map", "sdk"}
+    known |= cfg | {marker.name, "methanol.so.map", "methanol.map", "sdk"}
     if names - known or any(p.is_dir() and p.name != "sdk" for p in dst.iterdir()):
         raise ValueError("build directory contains unrelated files: " + str(dst))
     if args.action == "clean":

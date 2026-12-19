@@ -343,8 +343,6 @@ class FuelMenu {
       default: return Ethanol::Waiting;
     }
   }
-  // The latest car value as received, for diagnosis on the Tank page.
-  const char* car_value() const { return car_seen_ ? car_text_ : NULL; }
 
  private:
   enum Id { None, Target, FillMode, FillAmount, Tolerance, Closest, Filled,

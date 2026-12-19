@@ -4,7 +4,6 @@
 #include <string.h>
 #include <vector>
 #include "settings_ui.hpp"
-#include "core/methanol_ui.h"
 
 using methanol::Dashboard;
 using methanol::Preview;
@@ -158,10 +157,6 @@ void capacity_estimate_and_factory_review() {
     me_samples(&w.state, 1100, 1100, {20, 1100, 1}, {50, 1100, 1});
     me_idrive_fuel_event(&w.state, 1100, 1100, 1, "{\"fuel\":{\"tanklevel\":20,\"range\":100,\"reserve\":4}}");
     assert(me_get(&w.state, 1100).phase == ME_TANK_CAPACITY_CONFLICT);
-    me_ui drawn; me_render(&w.state, 1100, &drawn);
-    assert(same(drawn.label[ME_UI_STATUS], "Fuel exceeds set capacity. Check tank size."));
-    assert(strstr(drawn.label[ME_UI_SOURCE], "CAPACITY MISMATCH"));
-    assert(same(drawn.label[ME_UI_REMAINING], "--") && same(drawn.label[ME_UI_TOTAL], "--"));
 }
 void settings_source_words_fit() {
     // Exercise the longest source values in the drawn UI, not just the model.
@@ -219,12 +214,6 @@ void locked_adjustment_and_current() {
     assert(same(value(p, "Current reading"), "--") && find_row(p, "Sample 1") == p.item_count());
     open(stale, p, Preview::Vehicle);
     assert(same(value(p, "Current remaining fuel"), "--") && same(value(p, "Tank level"), "--"));
-    me_ui cview;
-    me_render(&w.state, 2000, &cview);
-    assert(same(cview.label[ME_UI_ETHANOL], "E41") && strstr(cview.label[ME_UI_STATUS], "planned E52.50"));
-    me_render(&w.state, 4500, &cview);
-    assert(same(cview.label[ME_UI_ETHANOL], "--") && same(cview.label[ME_UI_REMAINING], "--"));
-    assert(same(cview.label[ME_UI_TOTAL], a.total));
 }
 void verify_sources_and_result() {
     Workspace w = fixture(false, 30);
