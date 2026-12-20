@@ -2,7 +2,7 @@
 
 **Plan your next ethanol blend on your BMW’s screen.** Pick a target like E40 (40% ethanol) and see how much gasoline and flex fuel to add.
 
-[Download the current beta](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.6) · [Install](#install) · [Changelog](CHANGELOG.md)
+[Download the current beta](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.7) · [Install](#install) · [Changelog](CHANGELOG.md)
 
 <img src="docs/assets/vehicle/dashboard-engine.png" alt="MEthanol on iDrive 6 showing the current ethanol percentage, target blend, and amounts of gasoline and flex fuel to add" width="960">
 
@@ -37,7 +37,7 @@
 
 You need **BMW NBT Evo with iDrive 6** and **NBT Manager 0.45.0 or newer**. [NBT Manager 0.46.0](https://github.com/NBTFoundry/manager/releases/tag/v0.46.0) is a compatible version. MEthanol opens in **NBT Manager → App Manager**, not in BMW’s **My Vehicle** menu.
 
-1. Download the `.nbt` package from the [current release](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.6), not the source ZIP. The published package is signed with the maintainer’s key and only installs on cars that already trust that key. For a car that doesn’t, [build and sign your own package](docs/DEVELOPMENT.md#package-for-your-car).
+1. Download the `.nbt` package from the [current release](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.7), not the source ZIP. The published package is signed with the maintainer’s key and only installs on cars that already trust that key. For a car that doesn’t, [build and sign your own package](docs/DEVELOPMENT.md#package-for-your-car).
 2. With the car parked, open **More → Downloads** in the [paired NBT Manager phone app](https://github.com/NBTFoundry/mobile-app), select the `.nbt` file, and approve the install on iDrive.
 3. Open **MEthanol** from **App Manager**. Enable car data and MHD engine diagnostics if you want automatic readings. You can enter either value by hand instead.
 

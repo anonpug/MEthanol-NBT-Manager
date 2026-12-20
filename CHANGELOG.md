@@ -2,9 +2,9 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
-## Unreleased
+## [0.4.0-beta.7](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.7)
 
-Fixes from the 0.4.0-beta.6 worker handoff (B6-01 to B6-18).
+Package sequence: **26**. Package SHA-256 `eeb44f10cb2b4e8adf74f6e1b7d134d0b1593f6b47731d875880ebb94920e0f2`. Fixes from the 0.4.0-beta.6 worker handoff (B6-01 to B6-18).
 
 - A Manual ethanol value from before a fill is only where the editor starts: it isn't used to plan until you enter a new value or answer **Yes, pumped as shown**.
 - A second **Fill done** or **Cancel** keeps the first fill's unresolved Auto blend check, and switching Manual to Auto after **Cancel** still waits for the engine's new blend.
