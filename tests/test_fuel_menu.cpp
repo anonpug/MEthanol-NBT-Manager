@@ -1279,7 +1279,7 @@ void engine_help_matches_the_answer() {
   using methanol::engine::Status;
   const struct { Status s; const char* what; const char* detail; const char* footer; } cases[] = {
     {Status::NoChannel, "Engine data off", "Allow it in NBT Manager", "Engine data not allowed in NBT Manager"},
-    {Status::NotAllowed, "Engine read refused", "Update NBT Manager", "Engine data needs NBT Manager 0.45 or later"},
+    {Status::NotAllowed, "Ethanol refused", "Update NBT Manager", "Engine data needs NBT Manager 0.45 or later"},
     {Status::NoMhd, "No MHD ethanol", "Set Manual on Tank page", "No MHD ethanol: use Manual (Tank page)"},
     {Status::Unreadable, "Ethanol unreadable", "Set Manual on Tank page", "Engine ethanol unreadable: use Manual"},
     {Status::NoAnswer, "Waiting for ethanol", "Turn the ignition on", "Waiting for engine ethanol"},
@@ -3850,10 +3850,12 @@ void b8_08_plateaus_keep_the_fill_open() {
 void b8_09_unconfirmed_save_is_retried() {
   FakeEngine engine; Dial d(&engine); MemoryStore store; d.ui.use_store(&store);
   d.feed.set(1, 20); engine.set(10); now += 1000; d.dashboard();
-  while (d.ui.preset_focus() != 1) d.ui.dashboard_event(kNavNext);
-  store.next = methanol::SettingsStore::Saved::Uncertain;
+  while (d.ui.preset_focus() != 0) d.ui.dashboard_event(kNavNext);   // E30 (E40 is the target now)
+  d.dashboard();
   const int before = store.saves;
-  assert((d.dashboard(), d.ui.dashboard_event(kNavSelect)) && store.saves == before + 1);
+  store.next = methanol::SettingsStore::Saved::Uncertain;
+  d.ui.dashboard_event(kNavSelect);
+  assert(d.ui.model().prefs().target == 30 && store.saves == before + 1);
   store.next = methanol::SettingsStore::Saved::Ok;
   for (int i = 0; i < 240; ++i) { now += 1000; engine.set(10); d.dashboard(); }
   assert(store.saves == before + 2);                                  // once more, then confirmed

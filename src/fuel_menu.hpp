@@ -649,7 +649,7 @@ class FuelMenu {
     // A plan that has since become ready makes "No plan to hold yet." untrue.
     if (dash_notice_ == kNoPlanToHold && v.phase == ME_READY) dash_notice_ = NULL;
     // So does a refused Fill done once the reading is back within Tank size.
-    if (dash_notice_ == kTooMuchFuel && !paused_now) dash_notice_ = NULL;
+    if ((dash_notice_ == kTooMuchFuel || dash_notice_ == kPausedNoLevel) && !paused_now) dash_notice_ = NULL;
     // The footer says what the wait needs now, not what it needed when pressed.
     if (is_awaiting_text(dash_notice_)) dash_notice_ = NULL;
     d.footer = paused_now ? (paused_for_level() ? kPausedNoLevel : "Plan paused: check Tank size") :
@@ -1443,7 +1443,10 @@ class FuelMenu {
     if (changed) {
       replay_since_ = 0;
       car_seen_ = true; car_seq_ = sequence;
-      if (sequence > max_seq_) max_seq_ = sequence;
+      // New content at a lower sequence that has run on kReplayMs is Manager
+      // starting over: its sequences are the ones to compare with from now on,
+      // so its next values count at once (during a conflict, each still waits).
+      if (sequence > max_seq_ || (replay && replay_new_ && !conflict_latched_)) max_seq_ = sequence;
       snprintf(car_text_, sizeof car_text_, "%s", text);
       note_seen(sequence, text_hash(text));
       double liters = 0;
@@ -2547,7 +2550,7 @@ class FuelMenu {
       switch (ethanol()) {
         case Ethanol::Manual: *what = "Enter ethanol"; *detail = "On the Tank page"; return;
         case Ethanol::NoAccess: *what = "Engine data off"; *detail = "Allow it in NBT Manager"; return;
-        case Ethanol::NotAllowed: *what = "Engine read refused"; *detail = "Update NBT Manager"; return;
+        case Ethanol::NotAllowed: *what = "Ethanol refused"; *detail = "Update NBT Manager"; return;
         case Ethanol::NoMhd: *what = "No MHD ethanol"; *detail = "Set Manual on Tank page"; return;
         case Ethanol::Unreadable: *what = "Ethanol unreadable"; *detail = "Set Manual on Tank page"; return;
         default: *what = "Waiting for ethanol"; *detail = "Turn the ignition on"; return;
