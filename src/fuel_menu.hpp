@@ -1181,9 +1181,29 @@ class FuelMenu {
     if (draft_ < lo) draft_ = lo;
     if (draft_ > hi) draft_ = hi;
   }
+  bool same_value(unsigned id, double value) const {
+    const me_prefs& p = model_.prefs();
+    double now;
+    switch (id) {
+      case Target: now = p.target; break;
+      case FillAmount: if (p.minimum || !(p.fill > 0)) return false; now = p.fill; break;
+      case Tolerance: return unsigned(value + .5) == p.tolerance;
+      case Gas: now = p.gas; break;
+      case Flex: now = p.flex; break;
+      case Capacity: now = p.capacity; break;
+      case EthanolValue:
+        if (!model_.state.manual_ethanol_set) return false;
+        now = model_.state.manual_ethanol; break;
+      default: return false;
+    }
+    return !far(value, now, 1e-6);
+  }
   bool set_number(unsigned id, double value) {
     me_prefs p = model_.prefs();
-    if (changes_plan(id) && id != Remaining) last_ok_ = false;  // the last plan no longer applies
+    // The last plan no longer applies once an input it was made with
+    // changes. Entering the value it already has (the same target again,
+    // or a press without turning) changes nothing.
+    if (changes_plan(id) && id != Remaining && !same_value(id, value)) last_ok_ = false;
     switch (id) {
       case Remaining: {
         const bool ok = me_manual(&model_.state, 0, value) != 0;

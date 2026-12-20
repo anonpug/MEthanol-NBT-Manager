@@ -723,6 +723,20 @@ void accidental_start_and_done() {
     d.ui.dashboard_event(kNavSelect);
     assert(!d.ui.plan_held() && same(d.dashboard().reason, "Waiting for ethanol"));
   }
+  {  // the target it already has, from a preset or Custom: the last plan stays
+    FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);
+    const std::string flex = d.dashboard().flex;
+    for (int i = 0; i < 3; ++i) d.ui.dashboard_event(kNavPrev);  // E40, the current target
+    d.ui.dashboard_event(kNavSelect);
+    assert(same(d.dashboard().target, "E40") && last_plan(d.dashboard()) && flex == d.dashboard().flex);
+    d.ui.dashboard_event(kNavPrev); d.ui.dashboard_event(kNavPrev);  // to Custom (wraps)
+    assert(d.ui.preset_focus() == 5 && !d.ui.dashboard_event(kNavSelect));
+    d.draw();
+    d.press("Target blend"); d.key(kNavSelect);                    // press without turning
+    assert(last_plan(d.dashboard()));
+    d.press("Target blend"); d.turn(1); d.key(kNavSelect);         // E41: a real change
+    assert(same(d.dashboard().reason, "Waiting for fuel"));
+  }
   {  // a preset changed after Fill done: the last plan no longer applies
     FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);
     for (int i = 0; i < 2; ++i) d.ui.dashboard_event(kNavPrev);  // E50
