@@ -904,7 +904,7 @@ class FuelMenu {
   bool check_new_ = false;       // a blend check just finished: say so on the dashboard
   static constexpr uint64_t kSettleMs = 120000;      // blend check: 2 min within 1 point
   static constexpr uint64_t kBlendSettleMs = 30000;  // a new blend after a fill: 30 s within 1 point
-  static constexpr uint64_t kLongSettleMs = 300000;  // any steady blend after a fill: 5 min within 1 point
+  static constexpr uint64_t kLongSettleMs = 120000;  // any steady blend after a fill: 2 min within 1 point
   static constexpr uint64_t kSampleGapMs = 5000;     // a longer gap between answers starts a run again
   static constexpr double kGaugeL = 0.5;             // L: how far the car's gauge may be off a fill
   static constexpr double kGaugeMinL = 1.0;          // L: a smaller fill is below what the gauge shows

@@ -1503,7 +1503,7 @@ void engine_ethanol_settings() {
     d.open(FuelMenu::Tank);
     d.press("Ethanol source");
     d.press("Ethanol in tank"); d.turn(5); d.key(kNavSelect);
-    assert(same(d.value("Ethanol in tank"), "E15") && !memcmp(store.bytes.data(), "MEW9", 4));
+    assert(same(d.value("Ethanol in tank"), "E15") && !memcmp(store.bytes.data(), "MEWA", 4));
   }
   {
     // MEW3: Manual was picked, and is kept.
@@ -1956,7 +1956,7 @@ void mew6_round_trip_and_mew5_load() {
     now += 1500; engine.set(37); d.dashboard();
     (d.dashboard(), d.ui.dashboard_event(kNavSelect)); assert(!d.ui.plan_held());        // a Fill done, unresolved
   }
-  assert(store.bytes.size() == methanol::Workspace::PreferenceBytes && !memcmp(store.bytes.data(), "MEW9", 4));
+  assert(store.bytes.size() == methanol::Workspace::PreferenceBytes && !memcmp(store.bytes.data(), "MEWA", 4));
   methanol::Workspace w; assert(w.decode(store.bytes.data(), unsigned(store.bytes.size())));
   const methanol::Workspace::Extras& x = w.extras();
   assert(x.check == 1 && x.check_station == 1 && x.station == 1);
@@ -2092,7 +2092,9 @@ void beta3_p1_3_beta2_check_has_no_station() {
   MemoryStore store; load_record(store, kBeta2CheckStation2);
   FakeEngine engine; Dial d(&engine); d.ui.use_store(&store);
   d.feed.set(1, 60); engine.set(37); now += 1000;
-  drive(d, engine, 37, 160000);
+  // An older build's record with its blend still pending: the engine's blend
+  // counts once steady for the long settle (older blends are not known).
+  drive(d, engine, 37, 300000);
   assert(d.ui.extras().check == 0 && d.ui.extras().suggest_flex < 0);
   assert(same(history_value(d, kE40Fill), "Engine E37"));
   d.open(FuelMenu::Pumps);
@@ -2170,7 +2172,7 @@ void beta3_p1_6_entered_ethanol_and_source_switch_b() {
   d.open(FuelMenu::Tank); d.press("Ethanol source");               // Auto
   now += 1000; d.feed.set(2, 60); engine.set(10); d.dashboard();
   settle(d, &engine);
-  drive(d, engine, 10, 160000);
+  drive(d, engine, 10, 100000);  // under the 2-minute steady wait
   assert(!same(history_value(d, kE40Fill), "Engine E10"));
 }
 
@@ -2315,7 +2317,7 @@ void beta3_p3_4_failed_read_restarts_check() {
 
 // 1. The wait for the engine's new blend always ends while it answers: a
 // steady blend near the plan's counts after 30 s, any steady blend after
-// 5 minutes, and a single odd sample still never does.
+// 2 minutes, and a single odd sample still never does.
 void after_fill_wait_always_ends_a() {
   // planned E36 -> E40, but the pump is weaker: the engine settles at E37
   FakeEngine engine; Dial d(&engine);
@@ -2324,9 +2326,9 @@ void after_fill_wait_always_ends_a() {
   now += 2000; d.feed.set(2, 60); engine.set(36); d.dashboard();
   now += 2000; engine.set(36); press_fuel(d); assert(!d.ui.plan_held());
   settle(d, &engine);
-  drive(d, engine, 37, 60000);
-  assert(same(d.dashboard().reason, "Waiting for ethanol"));     // not after 1 minute
-  drive(d, engine, 37, 270000);
+  drive(d, engine, 37, 100000);
+  assert(same(d.dashboard().reason, "Waiting for ethanol"));     // not before 2 minutes
+  drive(d, engine, 37, 40000);
   const methanol::Dashboard x = d.dashboard();
   assert(!same(x.reason, "Waiting for ethanol") && same(x.ethanol, "E37"));  // the full tank's blend is known
 }
@@ -2419,19 +2421,19 @@ void beta2_check_then_fill_still_saves() {
   MemoryStore store; load_record(store, kBeta2CheckStation2);
   {
     FakeEngine engine; Dial d(&engine); d.ui.use_store(&store);
-    d.feed.set(1, 60); engine.set(37); now += 1000;
-    drive(d, engine, 37, 35000);                           // its blend arrives: the check is underway
-    assert(d.ui.extras().check == 2 && !same(d.dashboard().reason, "Waiting for ethanol"));
-    now += 1000; d.feed.set(2, 40); engine.set(37); d.dashboard();
+    d.feed.set(1, 60); engine.set(40); now += 1000;
+    drive(d, engine, 40, 35000);                           // the plan's blend: it counts after 30 s
+    assert(d.ui.extras().check == 2 && !same(d.dashboard().reason, "Waiting for ethanol"));  // the check is underway
+    now += 1000; d.feed.set(2, 40); engine.set(40); d.dashboard();
     press_fuel(d); assert(d.ui.plan_held());                // another fill before the check ends
-    now += 2000; d.feed.set(3, 60); engine.set(37); d.dashboard();
-    now += 2000; engine.set(37); press_fuel(d); assert(!d.ui.plan_held());
+    now += 2000; d.feed.set(3, 60); engine.set(40); d.dashboard();
+    now += 2000; engine.set(40); press_fuel(d); assert(!d.ui.plan_held());
     assert(d.ui.extras().prev_valid);                      // the old check is set aside
     d.open(FuelMenu::Plan); d.press("Target blend"); d.turn(-1); d.key(kNavSelect);
     assert(same(d.ui.notice(), "Saved."));
   }
   FakeEngine engine; Dial d(&engine); d.ui.use_store(&store);
-  d.feed.set(4, 60); engine.set(37); now += 1000; d.dashboard();
+  d.feed.set(4, 60); engine.set(40); now += 1000; d.dashboard();
   assert(d.ui.model().prefs().target == 39 && !d.ui.plan_held());
 }
 
