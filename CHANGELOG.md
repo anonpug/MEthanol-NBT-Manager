@@ -2,6 +2,19 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## [0.4.0-beta.3](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.3)
+
+Package sequence: **22**.
+
+- **Max blend (tune)** now caps the blend a plan ends at, including one the tolerance setting would move above it.
+- After **Fill done**, a new target or station no longer offers a recipe from an unchanged fuel level. The app waits until the level settles at a new value, or until you press **No fuel** (*No fuel added: plan again* on the Plan page). A fill counts once the level has held for about 20 seconds.
+- Pump suggestions apply only to the station the fill used, impossible estimates are no longer offered, and the blend check needs a continuous run of fresh engine readings.
+- A blend check set aside by a mistaken Start/Done survives a restart. History shows the measured amount for a fill that didn't match the plan.
+- Rejected edits no longer change the plan, and History and Pump fuel update when a check finishes.
+- Settings format `MEW6`. Settings from earlier builds load; a pump suggestion saved by 0.4.0-beta.2 is dropped. Don't change settings on an older build after going back to it.
+
+Release files: `MEthanol-0.4.0-beta.3.nbt` and `SHA256SUMS.txt`. Package SHA-256: `b25a34bfe2ffe7d0ae838f283721b822834ee733f042636d6dbd46033e596e7a`.
+
 ## [0.4.0-beta.2](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.2)
 
 Package sequence: **21**.
