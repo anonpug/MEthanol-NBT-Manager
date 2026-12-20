@@ -4039,6 +4039,69 @@ void b9_14_corrected_amount_needs_fresh_samples() {
   assert(!(p.history_count && p.history[0].status == ME_FILL_VERIFIED));
 }
 
+// B9-05: an old stream's message replayed after a restart isn't the level.
+void b9_05_old_stream_replay_after_restart() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(100, 20); engine.set(10); now += 1000; d.dashboard();
+  now += 1000; d.feed.set(101, 50); engine.set(10); d.dashboard();
+  for (uint64_t s = 1; s <= 12; ++s) { now += 1000; d.feed.set(s, 50); engine.set(10); d.dashboard(); }  // Manager restarted
+  assert(same(d.dashboard().flex, "--"));
+  now += 1000; d.feed.set(100, 20); engine.set(10);                     // the old message, once
+  assert(same(d.dashboard().flex, "--"));
+  press_fuel(d); assert(!d.ui.plan_held());
+}
+// B9-09: a retry that saved clears the dashboard's and Display's warning.
+void b9_09_retry_clears_warning() {
+  FakeEngine engine; Dial d(&engine); MemoryStore store; d.ui.use_store(&store);
+  d.feed.set(1, 20); engine.set(10); now += 1000; d.dashboard();
+  while (d.ui.preset_focus() != 0) d.ui.dashboard_event(kNavNext);
+  d.dashboard();
+  const int before = store.saves;
+  store.next = methanol::SettingsStore::Saved::Uncertain;
+  d.ui.dashboard_event(kNavSelect);
+  store.next = methanol::SettingsStore::Saved::Ok;
+  for (int i = 0; i < 240; ++i) { now += 1000; engine.set(10); d.dashboard(); }
+  assert(store.saves == before + 2);
+  const methanol::Dashboard x = d.dashboard();
+  assert(!x.footer || (!strstr(x.footer, "did not confirm") && !strstr(x.footer, "Not saved")));
+  d.open(FuelMenu::Display);
+  assert(!d.ui.notice() || (!strstr(d.ui.notice(), "did not confirm") && !strstr(d.ui.notice(), "Not saved")));
+}
+// B9-11: after a gauge blip the pump question is redrawn before Yes can act.
+void b9_11_blip_then_yes_needs_the_question() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  manual_ethanol_e10(d);
+  partial(d, 30, 20);
+  now += 1000; d.dashboard();
+  press_fuel(d); assert(d.ui.plan_held());
+  now += 2000; d.feed.set(2, 40); d.dashboard();
+  press_fuel(d); assert(!d.ui.plan_held());
+  settle(d, &engine);
+  while (d.ui.preset_focus() != 4) d.ui.dashboard_event(kNavNext);
+  methanol::Dashboard x = d.dashboard();
+  assert(same(x.reason, "Pumped as shown?"));
+  now += 1000; d.feed.set(3, 42); x = d.dashboard();               // a blip
+  now += 1000; d.feed.set(4, 40); x = d.dashboard();
+  uint64_t k = d.ui.live_key();
+  for (int i = 0; i < 60; ++i) {                                   // main.cpp: redraw on a new key only
+    now += 1000; engine.set(10);
+    if (d.ui.live_key() != k) { k = d.ui.live_key(); x = d.dashboard(); }
+  }
+  assert(same(x.reason, "Pumped as shown?"));                      // the question is on screen again
+}
+// B9-12: a press after OPTION acts only on a dashboard that was painted.
+void b9_12_press_after_settings_needs_a_paint() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  press_fuel(d); assert(d.ui.plan_held());                          // Fill done focused, on screen
+  d.dashboard();
+  d.open(FuelMenu::Display); present_page(d.ui, 0);                 // Settings on screen
+  now += 1500; engine.set(10);
+  d.built_not_shown(); d.ui.dashboard_event(kNavSelect);            // OPTION, then Select, one batch
+  assert(d.ui.plan_held());
+}
+
 int main(int argc, char** argv) {
   if (argc > 1 && !strncmp(argv[1], "--only=", 7)) only = argv[1] + 7;
   else if (argc > 1) out_dir = argv[1];
@@ -4218,10 +4281,14 @@ int main(int argc, char** argv) {
   RUN(b8_13_engine_labels_fit);
   RUN(b9_03_entered_ethanol_survives_next_fill);
   RUN(b9_04_small_plan_rise_then_dip);
+  RUN(b9_05_old_stream_replay_after_restart);
   RUN(b9_06_capacity_conflict_blocks_check);
   RUN(b9_07_no_fuel_keeps_yes_watch);
   RUN(b9_08_rounds_to_nothing);
+  RUN(b9_09_retry_clears_warning);
   RUN(b9_10_short_fill_closed_by_use);
+  RUN(b9_11_blip_then_yes_needs_the_question);
+  RUN(b9_12_press_after_settings_needs_a_paint);
   RUN(b9_14_corrected_amount_needs_fresh_samples);
   RUN(b9_15_second_late_rise_settles);
   if (only) {
