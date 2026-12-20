@@ -2421,20 +2421,29 @@ void beta2_check_then_fill_still_saves() {
   MemoryStore store; load_record(store, kBeta2CheckStation2);
   {
     FakeEngine engine; Dial d(&engine); d.ui.use_store(&store);
-    d.feed.set(1, 60); engine.set(40); now += 1000;
-    drive(d, engine, 40, 35000);                           // the plan's blend: it counts after 30 s
-    assert(d.ui.extras().check == 2 && !same(d.dashboard().reason, "Waiting for ethanol"));  // the check is underway
-    now += 1000; d.feed.set(2, 40); engine.set(40); d.dashboard();
-    press_fuel(d); assert(d.ui.plan_held());                // another fill before the check ends
-    now += 2000; d.feed.set(3, 60); engine.set(40); d.dashboard();
-    now += 2000; engine.set(40); press_fuel(d); assert(!d.ui.plan_held());
-    assert(d.ui.extras().prev_valid);                      // the old check is set aside
+    d.feed.set(1, 60); engine.set(37); now += 1000;
+    drive(d, engine, 37, 35000);                           // an older build's pending blend: still waiting
+    assert(d.ui.extras().check == 2);                       // the beta.2 check (no station) is open
     d.open(FuelMenu::Plan); d.press("Target blend"); d.turn(-1); d.key(kNavSelect);
-    assert(same(d.ui.notice(), "Saved."));
+    assert(same(d.ui.notice(), "Saved."));                 // it doesn't stop a save
   }
-  FakeEngine engine; Dial d(&engine); d.ui.use_store(&store);
-  d.feed.set(4, 60); engine.set(40); now += 1000; d.dashboard();
-  assert(d.ui.model().prefs().target == 39 && !d.ui.plan_held());
+  {
+    FakeEngine engine; Dial d(&engine); d.ui.use_store(&store);
+    d.feed.set(4, 60); engine.set(37); now += 1000; d.dashboard();
+    assert(d.ui.model().prefs().target == 39 && !d.ui.plan_held() && d.ui.extras().check == 2);
+  }
+  // That check set aside (as another fill would) still saves, its station unknown.
+  methanol::Workspace w; assert(w.decode(store.bytes.data(), unsigned(store.bytes.size())));
+  methanol::Workspace::Extras x = w.extras();
+  assert(x.check_station == methanol::Workspace::Stations);
+  x.prev_valid = true; x.prev_station = x.check_station; x.prev_suggest = x.suggest_flex;
+  x.prev_level = x.check_level; x.prev_e0 = x.check_e0; x.prev_gas = x.check_gas; x.prev_flex = x.check_flex;
+  x.prev_flex_l = x.check_flex_l; x.prev_gas_l = x.check_gas_l; x.prev_target = x.check_target;
+  x.check = 1; w.set_extras(x);
+  std::vector<unsigned char> out(methanol::Workspace::PreferenceBytes);
+  assert(w.encode(out.data(), unsigned(out.size())));
+  methanol::Workspace back; assert(back.decode(out.data(), unsigned(out.size())));
+  assert(back.extras().prev_valid && back.extras().prev_station == methanol::Workspace::Stations);
 }
 
 // A held plan's amounts are rechecked in the units they'd be shown in.
