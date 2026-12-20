@@ -766,6 +766,7 @@ class FuelMenu {
   uint64_t e_wait_at_ = 0;    // when the wait for the engine's new blend began (0 = not waiting)
   double last_car_l_ = -1;    // the car's last usable level (L)
   uint64_t last_car_at_ = 0;  // when it was read (0 = never)
+  me_sample last_ok_e_ = {0., 0, 0u};  // the engine's last good answer
   uint64_t missing_since_ = 0;  // when the car's value went missing
   bool mismatch_ = false;     // the measured fill didn't match the plan
   uint64_t held_at_ = 0;      // when the plan was held
@@ -1180,13 +1181,15 @@ class FuelMenu {
     if (t > now_) now_ = t;
     if (now_ <= engine_frame_) return;
     engine_frame_ = now_;
-    // A busy answer brings no reading: the last one stays until it expires
-    // on its own age (never extended), so the dashboard doesn't blank.
-    if (engine_seen_.status == engine::Status::Busy) return;
     // A failed attempt carries its own time (none before the first), never
     // the frame's, so it cannot block a later answer.
     const bool ok = engine_seen_.status == engine::Status::Ok;
     me_sample e = {ok ? double(engine_seen_.percent) : 0., engine_seen_.at, ok ? 1u : 0u};
+    // A busy answer brings no reading: the last one is sent again with its
+    // own time, so it stays until it expires on its own age (never
+    // extended), and the dashboard doesn't blank meanwhile.
+    if (engine_seen_.status == engine::Status::Busy && last_ok_e_.valid) e = last_ok_e_;
+    if (ok) last_ok_e_ = e;
     const me_sample none = {0., now_, 0u};  // no OBD fuel level: the car's own is separate
     me_samples(&model_.state, now_, now_, e, none);
   }
