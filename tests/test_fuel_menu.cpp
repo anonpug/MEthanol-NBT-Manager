@@ -2903,7 +2903,7 @@ void b5_12_outage_keeps_replay_screen() {
   d.feed.set(1, 20); engine.set(10); now += 1000; d.dashboard();
   now += 1000; d.feed.set(2, 65); engine.set(10); d.dashboard();          // more than the tank holds
   d.feed.has = false;
-  for (int i = 0; i < 3; ++i) { now += 700; engine.set(10); d.dashboard(); }
+  for (int i = 0; i < 4; ++i) { now += 700; engine.set(10); d.dashboard(); }   // unreadable 2.1 s
   now += 100; d.feed.set(1, 20); engine.set(10); d.dashboard();           // seq 1 again
   press_fuel(d);
   assert(!d.ui.plan_held());
@@ -2912,7 +2912,7 @@ void b5_12_outage_keeps_replay_screen() {
 // B5-13: the button changing to No fuel asks for a redraw.
 void b5_13_button_change_redraws() {
   FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);
-  d.dashboard();
+  now += 1000; engine.set(30); d.dashboard();                             // Start fill, E30 begins
   bool redraw = false;
   for (int i = 0; i < 35; ++i) { now += 1000; engine.set(30); redraw = d.ui.live_changed() || redraw; }
   assert(redraw);

@@ -1292,6 +1292,12 @@ class FuelMenu {
       record_fill(true);
       notice_ = p.level_manual ? "Tank updated to the planned blend." :
                                  "Too small for the gauge: tank updated to the plan.";
+      // Under 1 L the gauge can't check the split: Fill done is the driver
+      // saying the amounts were pumped as shown, and the blend is an estimate.
+      if (p.ethanol_manual && !p.level_manual) {
+        snprintf(answer_text_, sizeof answer_text_, "Fill done = pumped as shown: estimated E%.0f.", fill_blend_);
+        notice_ = answer_text_;
+      }
     } else {
       // The car's level says how much went in; check it once the planner
       // has a level that moved from the one the fill was planned on.

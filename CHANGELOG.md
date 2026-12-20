@@ -2,6 +2,20 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## Unreleased
+
+Fixes from the 0.4.0-beta.5 worker handoff.
+
+- The fueling button acts only on what was on screen: a press queued in the same batch as one that changed it waits for the next frame, and a change of its label redraws the dashboard.
+- **Pumped as shown?** keeps its own amounts (in the units shown now) through a target change, a restart and a switch to Auto and back; an unanswered or declined question still stands. More fuel settling in after it ends the question, and the blend is unknown.
+- A steady new blend after **Fill done** stops the last plan for good, also after a failed engine read or a restart.
+- Reported fuel is kept after **Cancel** and across a restart, also during a second held plan, and when an old plan from 0.4.0-beta.4 can't be restored. **Cancel** during a failed fuel-level read waits for the level. A **Manual** fuel level entered after it settles the amount.
+- An old fuel-level message being screened pauses the 20-second settle, and an outage no longer forgets the messages already seen.
+- A fuel level read well just now is a value for **Manual**, however long it has been unchanged.
+- **Use closest reachable blend** is offered when the recipe can't be pumped as shown.
+- The pump-check help is shorter, so it fits the screen.
+- Under 1 L with Manual ethanol, **Fill done** counts as pumping the amounts shown, and the message says the blend is an estimate.
+
 ## [0.4.0-beta.5](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.5)
 
 Package sequence: **24**. Package SHA-256 `082314cd6958f69eb8216c3cc3d20cf09da3c158e0e9dbc38a15c19edc31be13`. Fixes from the 0.4.0-beta.4 worker handoff.
