@@ -13,11 +13,12 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 
 ## Current build
 
-**[MEthanol 0.3.0-beta.10](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.10)**: app `methanol`, sequence 16, for **NBT Manager 0.45.0 or later** (0.46.0 is the latest).
-`MEthanol-0.3.0-beta.10.nbt` SHA-256 `6e65301fb99c24b4221e655d31eabd92bd929d494f683774aa79e2351594a39e`.
+**[MEthanol 0.3.0-beta.11](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.11)**: app `methanol`, sequence 17, for **NBT Manager 0.45.0 or later** (0.46.0 is the latest).
+`MEthanol-0.3.0-beta.11.nbt` SHA-256 `0b83a17abd0d8dbb0311c2e120bd81a0567486be9db7dedaf12377c49969d7d6`.
 
 - **Update NBT Manager first.** Reading MHD's ethanol needs its `mhd-monitor` permission, new in 0.45.0; older managers refuse the package and ask for an update.
 - Send the `.nbt` from the NBT Manager phone app and approve it on iDrive with the car stopped. It installs as an update over earlier MEthanol builds and keeps their settings. Updating from a 0.2.0 build is an update from the older module build to a native program, which the package format allows but hasn't been confirmed on the car yet.
+- New in beta.11: pressing the target you already have (the same preset, or Custom without turning) keeps the **Last plan**; only a real change drops it.
 - New in beta.10: a wait restored after a restart that then ends on its own is saved, so a later launch never checks the same fill again.
 - New in beta.9: after **Fill done** the last plan stays on screen until the fuel level changes, and **Start fill** holds it again; a Fill done with no fuel added no longer gets stuck; everything is kept across restarts, including a held plan, the after-fill waits and a hand-entered Fuel in tank (settings record `MEW4`); **Custom** opens Target blend without editing it.
 - New in beta.8: after **Fill done** the next plan waits for a new fuel level and, with Auto ethanol, for the engine's new blend; an interrupted fill isn't recorded as the planned blend; presses never act on a level that just arrived; Manual ethanol keeps your last entry; no button stays outlined for the target.
@@ -32,6 +33,7 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 
 | Version | Sequence | What changed |
 | --- | --- | --- |
+| [0.3.0-beta.11](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.11) | 17 | Same target keeps the Last plan. |
 | [0.3.0-beta.10](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.10) | 16 | Saves a restored wait that ends on its own. |
 | [0.3.0-beta.9](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.9) | 15 | Last plan after Fill done; fueling state kept across restarts; Custom opens without editing. |
 | [0.3.0-beta.8](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.8) | 14 | After a fill, waits for new inputs and checks the amount; press timing; Manual E% keeps your last entry. |
