@@ -527,6 +527,7 @@ class FuelMenu {
   bool car_seen_ = false, car_ok_ = false;
   uint64_t car_seq_ = 0, fed_seq_ = 0, fed_at_ = 0;
   bool car_pending_ = false;  // a new car value not yet given to the planner
+  bool replan_pending_ = false;  // a new plan picked while that value was arriving
   bool after_fill_ = false;   // Fill done; waiting for a new fuel level
   double fill_ref_ = 0;       // the level (L) the fill was planned on
   double fill_added_ = 0;     // the fuel (L) the plan added
@@ -654,6 +655,9 @@ class FuelMenu {
     if (after_fill_ || e_wait_) {
       const uint32_t before = fill_memo().flags;
       settle_fill();
+      // A new plan picked while a car value was arriving: now that it is in
+      // (and settle_fill checked a risen level as the fill), plan from it.
+      if (replan_pending_ && !level_arriving()) { replan_pending_ = false; replan_from_level(); }
       if (fill_memo().flags != before && store_) persist();  // a restart keeps where the fill is
     }
   }
@@ -847,7 +851,14 @@ class FuelMenu {
   void plan_changed(unsigned id) {
     last_ok_ = false;
     const bool new_plan = id == Target || id == FillMode || id == FillAmount || id == Closest;
-    if (!new_plan || !after_fill_ || held_ || model_.prefs().level_manual) return;
+    if (!new_plan) return;
+    // A car value not yet in the planner could be the risen level from the
+    // fill: wait for it, then plan (refresh does that a moment later).
+    if (level_arriving()) { replan_pending_ = after_fill_; return; }
+    replan_from_level();
+  }
+  void replan_from_level() {
+    if (!after_fill_ || held_ || model_.prefs().level_manual) return;
     const me_view r = me_get_readings(&model_.state, now_);
     if (r.has_level) measured_fill(r.remaining);
   }
