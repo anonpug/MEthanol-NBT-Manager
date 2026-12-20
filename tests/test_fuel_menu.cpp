@@ -65,6 +65,11 @@ struct FakeEngine : methanol::EthanolFeed {
     r.status = methanol::engine::Status::Ok; r.percent = percent; r.at = now; ++r.sequence;
   }
   void fail(methanol::engine::Status status) { r.status = status; r.at = now; ++r.sequence; ++r.failures; }
+  // A busy answer, counted as the engine thread counts it.
+  void busy() {
+    r.status = methanol::engine::Status::Busy; r.at = now; ++r.sequence;
+    if (methanol::engine::breaks_run(r.status)) ++r.failures;
+  }
 };
 
 struct MemoryStore : methanol::SettingsStore {
@@ -476,7 +481,7 @@ void engine_answers() {
   assert(parse(refused, 3, &pct) == Status::NoMhd);
   // 4: busy or still pending is not "no MHD"; a cut-off refusal is unreadable.
   const unsigned char busy[] = {0x7F, 0x2C, 0x21}, pending[] = {0x7F, 0x2C, 0x78};
-  assert(parse(busy, 3, &pct) == Status::NoAnswer && parse(pending, 3, &pct) == Status::NoAnswer);
+  assert(parse(busy, 3, &pct) == Status::Busy && parse(pending, 3, &pct) == Status::Busy);
   assert(parse(refused, 2, &pct) == Status::Unreadable);
   assert(kRequest[0] == 0x2C && kRequest[1] == 0x88 && kRequest[2] == 0x01 && kEngine == 0x12);
 }
@@ -2277,6 +2282,104 @@ void beta3_p3_4_failed_read_restarts_check() {
   assert(d.ui.extras().check == 0);
 }
 
+// ---- Review of main after the beta.3 fixes (f94ddd6) ----------------------
+
+// 1. The wait for the engine's new blend always ends while it answers: a
+// steady blend near the plan's counts after 30 s, any steady blend after
+// 5 minutes, and a single odd sample still never does.
+void after_fill_wait_always_ends_a() {
+  // planned E36 -> E40, but the pump is weaker: the engine settles at E37
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 30); engine.set(36); now += 1000;
+  press_fuel(d); assert(d.ui.plan_held());
+  now += 2000; d.feed.set(2, 60); engine.set(36); d.dashboard();
+  now += 2000; engine.set(36); press_fuel(d); assert(!d.ui.plan_held());
+  settle(d, &engine);
+  drive(d, engine, 37, 60000);
+  assert(same(d.dashboard().reason, "Waiting for ethanol"));     // not after 1 minute
+  drive(d, engine, 37, 270000);
+  const methanol::Dashboard x = d.dashboard();
+  assert(!same(x.reason, "Waiting for ethanol") && same(x.ethanol, "E37"));  // the full tank's blend is known
+}
+void after_fill_wait_always_ends_b() {
+  // E40 -> E40 planned to 60 L, stopped at 45 L: the blend stays E40
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 30); engine.set(40); now += 1000;
+  set_tolerance(d, 0);
+  now += 1000; d.feed.set(2, 30); engine.set(40); d.dashboard();
+  press_fuel(d); assert(d.ui.plan_held());
+  now += 2000; d.feed.set(3, 45); engine.set(40); d.dashboard();
+  now += 2000; engine.set(40); press_fuel(d); assert(!d.ui.plan_held());
+  settle(d, &engine);
+  assert(same(d.dashboard().reason, "Waiting for ethanol"));
+  drive(d, engine, 40, 330000);
+  assert(!same(d.dashboard().reason, "Waiting for ethanol"));
+}
+void after_fill_wait_always_ends_c() {
+  // E39 -> E40 as planned; the engine reports whole percents: E39
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 30); engine.set(39); now += 1000;
+  press_fuel(d); assert(d.ui.plan_held());
+  now += 2000; d.feed.set(2, 60); engine.set(39); d.dashboard();
+  now += 2000; engine.set(39); press_fuel(d); assert(!d.ui.plan_held());
+  settle(d, &engine);
+  drive(d, engine, 39, 35000);
+  assert(!same(d.dashboard().reason, "Waiting for ethanol"));    // within 1 of the plan: 30 s is enough
+}
+void after_fill_wait_always_ends_d() {
+  // Cancel after a 3 L top-up into 50 L at E30: the blend barely moves
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 50); engine.set(30); now += 1000;
+  me_prefs p = d.ui.model().prefs(); p.fill = 3; p.target = 32; assert(d.ui.model().update_prefs(p));
+  now += 1000; d.feed.set(2, 50); engine.set(30); d.dashboard();
+  press_fuel(d); assert(d.ui.plan_held());
+  now += 1000; d.feed.set(3, 53); engine.set(30); d.dashboard();
+  now += 1000; engine.set(30); d.dashboard();
+  d.open(FuelMenu::Plan); d.press("Cancel held plan");
+  drive(d, engine, 31, 330000);
+  assert(!same(d.dashboard().reason, "Waiting for ethanol"));
+}
+
+// 2. After Cancel with fuel in, the footer says so, not "didn't match".
+void cancel_footer_names_the_cancel() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  press_fuel(d); assert(d.ui.plan_held());
+  now += 1000; d.feed.set(2, 30); engine.set(10); d.dashboard();
+  now += 1000; engine.set(10); d.dashboard();
+  d.open(FuelMenu::Plan); d.press("Cancel held plan");
+  now += 1000; engine.set(10);
+  assert(same(d.dashboard().footer, "Fuel went in before Cancel: check ethanol"));
+}
+
+// 3. A recipe too small to pump names a fix the fill type has.
+void too_small_hint_by_fill_type() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(36); now += 1000;
+  d.open(FuelMenu::Tank); d.press("Fuel level");                    // Manual
+  assert(me_manual(&d.ui.model().state, 0, 0.5));
+  me_prefs p = d.ui.model().prefs(); p.minimum = 1; p.fill = 0; p.target = 40; p.tolerance = 3;
+  assert(d.ui.model().update_prefs(p));
+  now += 1000; engine.set(36);
+  const methanol::Dashboard x = d.dashboard();
+  assert(same(x.reason, "Too small to pump") && same(x.reason_detail, "Choose another target"));
+}
+
+// 4. A busy answer (MHD's logger asking too) doesn't restart the blend check.
+void busy_answers_keep_the_check() {
+  const uint8_t busy[] = {0x7F, 0x2C, 0x21};
+  unsigned pct = 0;
+  assert(methanol::engine::parse(busy, 3, &pct) == methanol::engine::Status::Busy);
+  FakeEngine engine; Dial d(&engine); real_fill(d, engine);
+  for (int i = 0; i < 130; ++i) {
+    now += 1000;
+    if (i % 3 == 1) engine.busy(); else engine.set(37);
+    d.dashboard();
+  }
+  assert(d.ui.extras().check == 0);
+  assert(same(history_value(d, kE40Fill), "Engine E37"));
+}
+
 // Each test by name; --only=NAME runs one (to show a new test fails on an
 // older build), otherwise an argument is the folder for page captures.
 static const char* only = NULL;
@@ -2364,6 +2467,13 @@ int main(int argc, char** argv) {
   RUN(beta3_p3_2_labels_c);
   RUN(beta3_p3_3_estimate_ends_with_an_edit);
   RUN(beta3_p3_4_failed_read_restarts_check);
+  RUN(after_fill_wait_always_ends_a);
+  RUN(after_fill_wait_always_ends_b);
+  RUN(after_fill_wait_always_ends_c);
+  RUN(after_fill_wait_always_ends_d);
+  RUN(cancel_footer_names_the_cancel);
+  RUN(too_small_hint_by_fill_type);
+  RUN(busy_answers_keep_the_check);
   if (only) return 0;
   puts("Engine ethanol: answers, Auto and Manual, live updates, expiry and kept choice passed");
   puts("Fuel settings: pages, car fuel level, planning, manual level, units, colors and kept settings passed");

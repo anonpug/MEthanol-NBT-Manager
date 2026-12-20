@@ -61,7 +61,7 @@ struct Workspace {
     // EthanolEntered: Ethanol in tank entered by hand after the Fill done, so
     // the fill's planned blend never replaces it.
     enum { AfterFill = 1, EthanolWait = 2, Mismatch = 4, LastPlan = 8, Held = 16, ManualLevel = 32,
-           EthanolEntered = 64, All = 127 };
+           EthanolEntered = 64, Cancelled = 128, All = 255 };
     uint32_t flags = 0;
     double fill_ref = 0, fill_added = 0, fill_blend = 0, e_ref = 0;
     double plan_remaining = 0, plan_final = 0, plan_target = 0, plan_ethanol = 0, plan_flex = 0, plan_gas = 0;
@@ -188,7 +188,8 @@ struct Workspace {
         if (v > uint32_t(kMemoMax * 1000.)) return false;
         *values[i] = v / 1000.;
       }
-      if (memo.flags & ~uint32_t(v7 ? FillMemo::All : FillMemo::All & ~FillMemo::EthanolEntered)) return false;
+      if (memo.flags & ~uint32_t(v7 ? FillMemo::All : FillMemo::All & ~(FillMemo::EthanolEntered | FillMemo::Cancelled)))
+        return false;
       choice = true;
       accent = get32(data + 4); ethanol = get32(data + 8); manager = get32(data + 12);
       if (accent > 0xffffffu || ethanol > 100001 || manager > 0xffffffu ||

@@ -132,7 +132,7 @@ class EngineEthanolFeed : public EthanolFeed {
         else if (st == nbt::app::Diag::kRefused) r.status = engine::Status::NotAllowed;
         else if (st == nbt::app::Diag::kNoChannel) r.status = engine::Status::NoChannel;
         else r.status = engine::Status::NoAnswer;
-        if (r.status != engine::Status::Ok) ++failures;
+        if (engine::breaks_run(r.status)) ++failures;
         r.failures = failures;
         if (r.status != logged) {  // each change once, for on-car diagnosis
           logged = r.status;
