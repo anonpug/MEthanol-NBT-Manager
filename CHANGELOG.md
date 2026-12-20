@@ -2,6 +2,26 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## Unreleased
+
+Fixes from the 0.4.0-beta.6 worker handoff (B6-01 to B6-18).
+
+- A Manual ethanol value from before a fill is only where the editor starts: it isn't used to plan until you enter a new value or answer **Yes, pumped as shown**.
+- A second **Fill done** or **Cancel** keeps the first fill's unresolved Auto blend check, and switching Manual to Auto after **Cancel** still waits for the engine's new blend.
+- **Yes, pumped as shown** waits while the fuel level is arriving, unreadable or higher than measured. More fuel settling in later updates the amount added; if the plan's split can't explain it, the blend is unknown and no pump change is suggested.
+- Fill actions count only a fuel level read just now: a stale or screened reading no longer authorizes **No fuel**, **Cancel** or holding the last plan again. An old repeated message can't clear a Tank size conflict.
+- **No fuel** after reported fuel needs its warning to have been on screen before the second press, on the Plan page as well as the dashboard.
+- A steady new blend seen while the last plan is held again stops **Cancel** bringing it back, also after a failed engine read or a restart.
+- A long pause without reading the fuel level restarts the 20-second settle.
+- A held plan keeps exactly the amounts shown across a restart, and a small plan that could be held stays held. A plan released for another reason no longer says it was over Max blend.
+- Pump amounts shown in other units after a fill are marked **About**.
+- **Start fill** holds only the amounts on screen: if they changed since they were drawn, the first press shows the new amounts.
+- A brief fuel-level outage and **Cancel** no longer end an earlier fill's blend check.
+- The fill check and pump suggestions consider every split the pumps can make, including only one pump, so a fill near a limit isn't rejected and no wrong station change is suggested.
+- An open History page redraws when the amount added is corrected.
+- The pump-check buttons and amounts fit the 1280×480 screen (**Yes**; *Flex 7.32 + gas 3.25 gal*).
+- The desktop preview builds again, and the README describes the **No fuel** route as it works.
+
 ## [0.4.0-beta.6](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.6)
 
 Package sequence: **25**. Package SHA-256 `dbc0be3e5a2607a5972874da62c6cc0f88160950f20d85f6561337a03d86ed6c`. Fixes from the 0.4.0-beta.5 worker handoff.
