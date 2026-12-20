@@ -2,9 +2,9 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
-## Unreleased
+## [0.4.0-beta.5](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.5)
 
-Fixes from the 0.4.0-beta.4 worker handoff.
+Package sequence: **24**. Package SHA-256 `082314cd6958f69eb8216c3cc3d20cf09da3c158e0e9dbc38a15c19edc31be13`. Fixes from the 0.4.0-beta.4 worker handoff.
 
 - **Manual ethanol with the car's fuel level:** after a fill whose amount matched, the app asks **Did you pump these amounts?** and shows the two pump amounts. **Yes, pumped as shown** carries the planned blend forward as an estimate; **No / not sure** leaves the blend unknown until you enter it. The car's gauge sees only the total, not each pump. Auto ethanol is unchanged.
 - Fuel reported while a plan is held is remembered, also across a restart, so a dip back to the old level never brings the old recipe back.

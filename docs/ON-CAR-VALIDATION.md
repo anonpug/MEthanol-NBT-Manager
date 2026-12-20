@@ -412,3 +412,26 @@ Needs an on-car check, with the car stopped:
 6. The live E% reading and its 2 s refresh are unchanged.
 
 Then the 0.4.0-beta.1 checks above.
+
+## Handoff fixes: 0.4.0-beta.5 (sequence 24)
+
+Built from `main` at `688227a` (PR #49) as a native QNX program (`make check-native`, stripped as in 0.4.0-beta.1) in a fresh build folder, with the pinned SDK (`0ea6d572`) and toolchain 1.3.0. Packaged with NBT Manager 0.46.0's `tools/package.py` (`--compress zstd`, `--icon release/icon.png --name MEthanol`) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows `zstd` and `--name` workarounds as 0.3.0-beta.1.
+
+- Program SHA-256 `fa6d1513e8a47a55047f56ff017f25ba9315edb71414c62f1a32acf5c70f675e` (2,034,740 bytes), identical to the build from the PR branch. `check_package.py --native` passed.
+- Package SHA-256 `082314cd6958f69eb8216c3cc3d20cf09da3c158e0e9dbc38a15c19edc31be13` (753,907 bytes).
+- Independent check: NBTMGR2 framing and exact manifest; the executable frame (8 MiB window) decodes to the built program; the asset frame holds only `nbt/icon.png` (identical to `release/icon.png`) and `nbt/name.txt` (`MEthanol`); the RSA-3072/SHA-256 signature verifies with the owner's public key, which also verifies 0.4.0-beta.1 to 0.4.0-beta.4. Sequence 24 is higher than all of them (20 to 23).
+- Permissions unchanged from 0.4.0-beta.4. Settings move to `methanol-settings-v8.bin` (format `MEW8`); beta.4's `methanol-settings.bin`, else the older `methanol-preferences.bin`, is read once when the new file is missing and never written.
+
+What changed: the fixes from the 0.4.0-beta.4 worker handoff (PR #49), listed in the [changelog](../CHANGELOG.md). In short: with Manual ethanol and the car's fuel level, a matching fill asks **Pumped as shown?** before the planned blend carries on; reported fuel is remembered across dips and restarts; restored plans keep their pump blends; the blend after a fill counts only from readings after the fill was measured; the fueling button does only what it showed; and a busy engine keeps its last reading.
+
+Passed off the car: `make test` (16,000 blend cases); `make test-ui` under Cygwin GCC, with 14 new handoff tests, each failing on `22ad791` and passing after; `tests/run_preference_store.sh`, including going back to 0.4.0-beta.4; the engine check's tests; `tests/test_package_contract.py`; `make check-native`. Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
+
+Needs an on-car check, with the car stopped:
+
+1. It installs as an update over 0.4.0-beta.4 and keeps the saved settings (read once from beta.4's file), and a changed setting survives a restart.
+2. With Manual ethanol and the car's fuel level, after a real fill, **Pumped as shown?** appears with the two pump amounts; **Yes, pumped as shown** carries the planned blend forward, and **No / not sure** asks for the blend.
+3. **Start fill** then **Fill done** by mistake, then **No fuel**: works as before, and asks for a second press if the car reported more fuel.
+4. **Cancel** mid-fill after fuel went in: the app waits for the level to settle, then for the new blend.
+5. The live E% reading and its 2 s refresh are unchanged, including while MHD's logger is connected.
+
+Then the 0.4.0-beta.1 checks above.
