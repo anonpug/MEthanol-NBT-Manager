@@ -90,6 +90,10 @@ struct MemoryStore : methanol::SettingsStore {
   }
 };
 
+// A drawn dashboard frame is presented (code before 0.4.0-beta.6 has no such call).
+template <class T> auto present(T& ui, int) -> decltype(ui.frame_presented(), void()) { ui.frame_presented(); }
+template <class T> void present(T&, long) {}
+
 struct Dial {
   FakeFeed feed;
   FuelMenu ui;
@@ -141,6 +145,11 @@ struct Dial {
   }
   void turn(int clicks) { for (int i = 0; i < (clicks < 0 ? -clicks : clicks); ++i) key(clicks < 0 ? kNavPrev : kNavNext); }
   methanol::Dashboard dashboard() {
+    methanol::Dashboard d("--", "--", "--", "--", "--", "--", "--", 0, -1, true);
+    ui.update_dashboard(d); present(ui, 0); return d;
+  }
+  // main.cpp builds the dashboard after each event but paints once per batch.
+  methanol::Dashboard built_not_shown() {
     methanol::Dashboard d("--", "--", "--", "--", "--", "--", "--", 0, -1, true);
     ui.update_dashboard(d); return d;
   }
