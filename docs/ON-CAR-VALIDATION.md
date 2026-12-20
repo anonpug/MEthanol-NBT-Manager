@@ -504,3 +504,26 @@ Needs an on-car check, with the car stopped:
 5. The live E% reading and its 2 s refresh are unchanged.
 
 Then the 0.4.0-beta.1 checks above.
+
+## Review fixes: 0.4.0-beta.9 (sequence 28)
+
+Built from `main` at `d2f1370` (PR #57) as a native QNX program (`make check-native`, stripped as in 0.4.0-beta.1) in a fresh build folder, with the pinned SDK (`0ea6d572`) and toolchain 1.3.0. Packaged with NBT Manager 0.46.0's `tools/package.py` (`--compress zstd`, `--icon release/icon.png --name MEthanol`) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows `zstd` and `--name` workarounds as 0.3.0-beta.1.
+
+- Program SHA-256 `29a9953e4b0ab963f7237741ead33dd4cd6c85b8340e0a73e47c4d4ea84d8809` (2,050,164 bytes), identical to the build from the PR branch. `check_package.py --native` passed.
+- Package SHA-256 `30d43bc7b0dddaa65d224d922bc1f1d93b95b1d2f64709972aa801ce71616ee5` (761,539 bytes).
+- Independent check: NBTMGR2 framing and exact manifest; the executable frame decodes to the built program; the asset frame holds only `nbt/icon.png` (identical to `release/icon.png`) and `nbt/name.txt` (`MEthanol`); the RSA-3072/SHA-256 signature verifies with the owner's public key, which also verifies 0.4.0-beta.1 to 0.4.0-beta.8. Sequence 28 is higher than all of them (20 to 27).
+- Permissions and the settings format (`MEW9`, `methanol-settings-v9.bin`) unchanged from 0.4.0-beta.8.
+
+What changed: the fixes from the 0.4.0-beta.8 follow-up review (PR #57), listed in the [changelog](../CHANGELOG.md).
+
+Passed off the car: `make test` (16,000 blend cases); `make test-ui` under Cygwin GCC, with 12 new review tests covering B8-01 to B8-13, each failing on `4247c48` and passing after, plus a check that `--only` with an unknown test name fails (B8-10); `tests/run_preference_store.sh`; the engine check's tests; `tests/test_package_contract.py`; `make check-native`. Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
+
+Needs an on-car check, with the car stopped:
+
+1. It installs as an update over 0.4.0-beta.7 or 0.4.0-beta.8 and keeps the saved settings.
+2. After a fill, a higher fuel level that is still settling shows *Level still settling* and no recipe until it settles.
+3. The dashboard's refusal label reads **Ethanol refused** in full when NBT Manager refuses engine data (if this can be produced).
+4. After restarting the app during a held plan, the plan is paused only until the car's fuel level arrives.
+5. The live E% reading and its 2 s refresh are unchanged.
+
+Then the 0.4.0-beta.1 checks above.

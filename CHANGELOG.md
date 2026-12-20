@@ -2,9 +2,9 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
-## Unreleased
+## [0.4.0-beta.9](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.9)
 
-Fixes from the 0.4.0-beta.8 follow-up review (B8-01 to B8-13).
+Package sequence: **28**. Package SHA-256 `30d43bc7b0dddaa65d224d922bc1f1d93b95b1d2f64709972aa801ce71616ee5`. Fixes from the 0.4.0-beta.8 follow-up review (B8-01 to B8-13).
 
 - A settings file from 0.4.0-beta.7 or earlier, saved with Auto ethanol, no longer brings back its old Manual value as the tank's blend: Manual asks for a new entry (the old value stays where the editor starts). History and the other settings are kept.
 - History's blend check and pump suggestion wait while the car reports more fuel than the fill measured, until that level settles.
@@ -20,7 +20,7 @@ Fixes from the 0.4.0-beta.8 follow-up review (B8-01 to B8-13).
 - Shorter engine-refusal labels (**Ethanol refused** on the dashboard, *Update NBT Manager* on the Tank page) fit the screen.
 - Test runner: `--only` with a name that matches no test now fails, and `make test-ui` checks that.
 
-## 0.4.0-beta.8
+## [0.4.0-beta.8](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.8)
 
 Package sequence: **27**. Package SHA-256 `aba73258ff00da87090b92c68f0e3264435313c4395b0a7453e4847700d5500d`. Fixes from the merge #53 worker handoff (M53-01 to M53-22).
 
