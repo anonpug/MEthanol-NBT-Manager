@@ -2,6 +2,24 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## Unreleased
+
+Fixes from the 0.4.0-beta.8 follow-up review (B8-01 to B8-13).
+
+- A settings file from 0.4.0-beta.7 or earlier, saved with Auto ethanol, no longer brings back its old Manual value as the tank's blend: Manual asks for a new entry (the old value stays where the editor starts). History and the other settings are kept.
+- History's blend check and pump suggestion wait while the car reports more fuel than the fill measured, until that level settles.
+- No new recipe is shown or held from the first higher reading after a fill (after **Yes**, during the check, or after a short stop) until it settles; the dashboard says *Level still settling*.
+- A small plan (under 1 L) whose fill the gauge saw as clearly larger is measured like any other fill instead of being taken as planned.
+- **Start fill** and the Plan page's fueling rows act only on what was on screen: amounts shown as dashes never count as shown, and a row built but not yet drawn waits for the next frame.
+- **No fuel** after a mistaken Start and Done undoes it whole, including the checked fill's starting level, also after a restart.
+- Several confirmed Manual fills in a row keep every earlier blend in mind: switching to Auto waits while the engine reads any of them, or anything between them.
+- A fill that stops at more than one level on the way up is still the plan's fill once it settles there.
+- A save the head unit didn't confirm is tried again a few times, and the app keeps saying so until one is confirmed.
+- An old fuel-level message the app no longer remembers stands for 10 s before it can replace a newer level; a restarted level feed counts once it has run on.
+- After a restart, a held plan stays paused until the car reports a level within Tank size.
+- Shorter engine-refusal labels (**Ethanol refused** on the dashboard, *Update NBT Manager* on the Tank page) fit the screen.
+- Test runner: `--only` with a name that matches no test now fails, and `make test-ui` checks that.
+
 ## 0.4.0-beta.8
 
 Package sequence: **27**. Package SHA-256 `aba73258ff00da87090b92c68f0e3264435313c4395b0a7453e4847700d5500d`. Fixes from the merge #53 worker handoff (M53-01 to M53-22).
@@ -9,7 +27,7 @@ Package sequence: **27**. Package SHA-256 `aba73258ff00da87090b92c68f0e326443531
 - A Manual ethanol value from before a fill stays only where its editor starts, also after a restart, a **Cancel** with fuel reported, or a trip to Auto and back. It shows as **--**, not as the tank's blend, and the Tank page shows *Enter new (was E10)*.
 - **No fuel** brings back everything an earlier fill was still waiting for, including the blend it should reach, and a second confirmed Manual fill replaces the first fill's expected blend.
 - A second **Fill done** never brings back a plan held again after a new blend contradicted it.
-- **Start fill** and **Fill done** need a fuel level read just now, from the dashboard and from the Plan page, and act only on the amounts on screen there. **Start fill** keeps exactly the split shown, and a recipe shown as ready is one it holds (near Max blend, the rounded amounts are checked first).
+- **Start fill**, and **Fill done** without a held plan, need a fuel level read just now, from the dashboard and from the Plan page, and act only on the amounts on screen there (a held plan can finish while the level is missing; the fill is measured once it's back). **Start fill** keeps exactly the split shown, and a recipe shown as ready is one it holds (near Max blend, the rounded amounts are checked first).
 - More fuel settling in later, during the blend check, after **Yes**, or after a stop on the way, counts as part of the same fill. A fill that reaches the plan's amount after a pause is checked as usual, and a fill whose amount changed is never verified from a pump split that can't explain it.
 - A corrected amount is saved once it settles, a level entered by hand after **Cancel** ends the earlier check, and a restart while History checks a fill keeps that fill's starting level.
 - A **Cancel** never rewrites an earlier, finished History entry.
