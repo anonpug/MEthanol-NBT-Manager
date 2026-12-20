@@ -61,7 +61,7 @@ struct Workspace {
     // EthanolEntered: Ethanol in tank entered by hand after the Fill done, so
     // the fill's planned blend never replaces it.
     enum { AfterFill = 1, EthanolWait = 2, Mismatch = 4, LastPlan = 8, Held = 16, ManualLevel = 32,
-           EthanolEntered = 64, Cancelled = 128, All = 255 };
+           EthanolEntered = 64, Cancelled = 128, Rose = 256, All = 511 };
     uint32_t flags = 0;
     double fill_ref = 0, fill_added = 0, fill_blend = 0, e_ref = 0;
     double plan_remaining = 0, plan_final = 0, plan_target = 0, plan_ethanol = 0, plan_flex = 0, plan_gas = 0;
@@ -188,7 +188,8 @@ struct Workspace {
         if (v > uint32_t(kMemoMax * 1000.)) return false;
         *values[i] = v / 1000.;
       }
-      if (memo.flags & ~uint32_t(v7 ? FillMemo::All : FillMemo::All & ~(FillMemo::EthanolEntered | FillMemo::Cancelled)))
+      if (memo.flags & ~uint32_t(v7 ? FillMemo::All :
+                                      FillMemo::All & ~(FillMemo::EthanolEntered | FillMemo::Cancelled | FillMemo::Rose)))
         return false;
       choice = true;
       accent = get32(data + 4); ethanol = get32(data + 8); manager = get32(data + 12);
@@ -226,7 +227,8 @@ private:
     put32(m, x.buttons[0] | x.buttons[1] << 8 | x.buttons[2] << 16 | uint32_t(x.buttons[3]) << 24);
     put32(m + 4, x.max_blend | x.station << 8 | x.station_mask << 16 | x.check << 24);
     for (unsigned i = 0; i < Stations; ++i) { put32(m + 8 + i * 8, milli(x.station_gas[i])); put32(m + 12 + i * 8, milli(x.station_flex[i])); }
-    if (x.check_station > Stations || x.prev_station >= Stations) return false;
+    // Stations = unknown (a check loaded from MEW5), for either record.
+    if (x.check_station > Stations || x.prev_station > Stations) return false;
     // The checked fill's inputs stay after the check: a suggestion is only
     // offered while its station's pumps still match them.
     const double c[7] = {x.check_level, x.check_e0, x.check_gas, x.check_flex, x.check_flex_l, x.check_gas_l, x.check_target};
@@ -281,7 +283,7 @@ private:
     x.prev_valid = pf & 1;
     if (x.prev_valid) {
       const uint32_t ps = (pf >> 8) & 0xff;
-      if (ps < 1 || ps > Stations) return false;
+      if (ps < 1 || ps > (version >= 7 ? Stations + 1u : unsigned(Stations))) return false;
       x.prev_station = ps - 1;
     } else if (pf) return false;
     double* q[7] = {&x.prev_level, &x.prev_e0, &x.prev_gas, &x.prev_flex, &x.prev_flex_l, &x.prev_gas_l, &x.prev_target};

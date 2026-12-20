@@ -1634,10 +1634,10 @@ void history_and_blend_check() {
   assert(same(r.value("E40 plan:  7.3 flex + 3.3 gas gal"), "Engine E37"));
   // The flex pump that explains E37: E69, not E75.
   r.open(FuelMenu::Pumps);
-  assert(r.has("Use estimate E69 for flex fuel"));
+  assert(r.has("Pumped as planned? Flex E69"));
   r.capture("pump-suggest");
-  r.press("Use estimate E69 for flex fuel");
-  assert(same(r.value("Flex fuel pump"), "E69") && !r.has("Use estimate E69 for flex fuel") && r.ui.extras().suggest_flex < 0);
+  r.press("Pumped as planned? Flex E69");
+  assert(same(r.value("Flex fuel pump"), "E69") && !r.has("Pumped as planned? Flex E69") && r.ui.extras().suggest_flex < 0);
   // A press on the dashboard clears the check message; History keeps it.
   r.ui.dashboard_event(kNavNext);
   assert(!same(r.dashboard().footer, "Engine E37, planned E40: see Pump fuel"));
@@ -1793,8 +1793,8 @@ void suggestion_stays_with_its_station() {
   d.open(FuelMenu::Pumps);
   d.press("Pump station");                                            // station 2
   assert(same(d.value("Pump station"), "Station 2 of 3") && same(d.value("Flex fuel pump"), "E75"));
-  assert(d.has("Station 1 flex: estimate E69"));
-  d.press("Station 1 flex: estimate E69");
+  assert(d.has("As planned? Station 1 flex E69"));
+  d.press("As planned? Station 1 flex E69");
   assert(same(d.value("Flex fuel pump"), "E75"));                     // station 2 unchanged
   assert(same(d.ui.notice(), "Station 1 flex fuel set to E69."));
   d.press("Pump station"); d.press("Pump station");                   // 3, then 1
@@ -1804,9 +1804,9 @@ void suggestion_stays_with_its_station() {
   real_fill(o, e2);
   drive(o, e2, 37, 125000);
   o.open(FuelMenu::Pumps);
-  assert(o.has("Use estimate E69 for flex fuel"));
+  assert(o.has("Pumped as planned? Flex E69"));
   o.press("Flex fuel pump"); o.turn(5); o.key(kNavSelect);           // E80 by hand
-  assert(!o.has("Use estimate E69 for flex fuel") && same(o.value("Flex fuel pump"), "E80"));
+  assert(!o.has("Pumped as planned? Flex E69") && same(o.value("Flex fuel pump"), "E80"));
 }
 
 // 4. An estimate no flex pump can explain offers nothing, and only a
@@ -1818,7 +1818,7 @@ void blend_check_estimates_are_sound() {
     drive(d, engine, 5, 125000);                                      // E5: below both pumps' mix
     assert(d.ui.extras().check == 0 && d.ui.extras().suggest_flex < 0);
     d.open(FuelMenu::Pumps);
-    assert(!d.has("Use estimate E11 for flex fuel") && !d.has("Use E11 for flex fuel"));
+    assert(!d.has("Pumped as planned? Flex E11") && !d.has("Use E11 for flex fuel"));
     d.open(FuelMenu::History);
     assert(same(d.value("E40 plan:  7.3 flex + 3.3 gas gal"), "Engine E5"));
   }
@@ -2067,7 +2067,7 @@ void beta3_p1_3_beta2_check_has_no_station() {
   assert(d.ui.extras().check == 0 && d.ui.extras().suggest_flex < 0);
   assert(same(history_value(d, kE40Fill), "Engine E37"));
   d.open(FuelMenu::Pumps);
-  assert(!d.has("Use estimate E69 for flex fuel") && !d.has("Station 1 flex: estimate E69"));
+  assert(!d.has("Pumped as planned? Flex E69") && !d.has("As planned? Station 1 flex E69"));
 }
 
 // P1-4: a coarse gauge match proves neither the pump split nor the blend.
@@ -2077,7 +2077,7 @@ void beta3_p1_4_underfill_is_not_proof_a() {
   drive(d, engine, 38, 160000);
   assert(d.ui.extras().suggest_flex < 0);
   d.open(FuelMenu::Pumps);
-  assert(!d.has("Use estimate E71 for flex fuel"));
+  assert(!d.has("Pumped as planned? Flex E71"));
 }
 
 void beta3_p1_4_underfill_is_not_proof_b() {
@@ -2264,10 +2264,10 @@ void beta3_p3_3_estimate_ends_with_an_edit() {
   FakeEngine engine; Dial d(&engine); real_fill(d, engine);
   drive(d, engine, 37, 125000);
   d.open(FuelMenu::Pumps);
-  assert(d.has("Use estimate E69 for flex fuel"));
+  assert(d.has("Pumped as planned? Flex E69"));
   d.press("Flex fuel pump"); d.turn(5); d.key(kNavSelect);          // E80
   d.press("Flex fuel pump"); d.turn(-5); d.key(kNavSelect);         // back to E75
-  assert(same(d.value("Flex fuel pump"), "E75") && !d.has("Use estimate E69 for flex fuel"));
+  assert(same(d.value("Flex fuel pump"), "E75") && !d.has("Pumped as planned? Flex E69"));
 }
 
 // P3-4: a failed engine read between two the screen saw restarts the check.
@@ -2380,6 +2380,113 @@ void busy_answers_keep_the_check() {
   assert(same(history_value(d, kE40Fill), "Engine E37"));
 }
 
+// ---- Second review of f94ddd6 (combinations) -----------------------------
+
+// A beta.2 check (station unknown) set aside by another fill still saves.
+void beta2_check_then_fill_still_saves() {
+  MemoryStore store; load_record(store, kBeta2CheckStation2);
+  {
+    FakeEngine engine; Dial d(&engine); d.ui.use_store(&store);
+    d.feed.set(1, 60); engine.set(37); now += 1000;
+    drive(d, engine, 37, 35000);                           // its blend arrives: the check is underway
+    assert(d.ui.extras().check == 2 && !same(d.dashboard().reason, "Waiting for ethanol"));
+    now += 1000; d.feed.set(2, 40); engine.set(37); d.dashboard();
+    press_fuel(d); assert(d.ui.plan_held());                // another fill before the check ends
+    now += 2000; d.feed.set(3, 60); engine.set(37); d.dashboard();
+    now += 2000; engine.set(37); press_fuel(d); assert(!d.ui.plan_held());
+    assert(d.ui.extras().prev_valid);                      // the old check is set aside
+    d.open(FuelMenu::Plan); d.press("Target blend"); d.turn(-1); d.key(kNavSelect);
+    assert(same(d.ui.notice(), "Saved."));
+  }
+  FakeEngine engine; Dial d(&engine); d.ui.use_store(&store);
+  d.feed.set(4, 60); engine.set(37); now += 1000; d.dashboard();
+  assert(d.ui.model().prefs().target == 39 && !d.ui.plan_held());
+}
+
+// A held plan's amounts are rechecked in the units they'd be shown in.
+void held_plan_units_rechecked() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set_l(1, 0.5); engine.set(5); now += 1000;
+  d.open(FuelMenu::Tank); d.press("Units"); assert(same(d.value("Units"), "Liters"));
+  set_tolerance(d, 0); set_max_blend(d, -86);
+  assert(d.ui.extras().max_blend == 14);
+  me_prefs p = d.ui.model().prefs(); p.fill = 0.5; p.target = 14; assert(d.ui.model().update_prefs(p));
+  now += 1000; d.feed.set_l(2, 0.5); engine.set(5); d.dashboard();
+  press_fuel(d); assert(d.ui.plan_held());
+  d.open(FuelMenu::Tank); d.press("Units");                // 0.03 + 0.10 gal would make about E14.9
+  assert(same(d.value("Units"), "Liters") && d.ui.plan_held());
+  assert(same(d.ui.notice(), "Units not changed: the held amounts would round off the plan."));
+}
+
+// Evidence that fuel went in is kept through a dip and through a gap.
+void fill_evidence_survives_a_dip() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  press_fuel(d); assert(d.ui.plan_held());
+  now += 2000; engine.set(10); d.dashboard();
+  press_fuel(d); assert(!d.ui.plan_held());                  // Done before the level moved
+  now += 1000; d.feed.set(2, 55); engine.set(10); d.dashboard();
+  now += 1000; d.feed.set(3, 20); engine.set(10); d.dashboard();
+  now += 1000; engine.set(10);
+  assert(!same(d.dashboard().fuel_button, "Start fill"));   // the old plan isn't held again
+  press_fuel(d); assert(!d.ui.plan_held());
+}
+void fill_evidence_survives_a_gap_and_cancel() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  press_fuel(d); assert(d.ui.plan_held());
+  d.feed.has = false; now += 1000; engine.set(10); d.dashboard();
+  now += 2500; engine.set(10); d.dashboard();               // the car's level is gone
+  d.open(FuelMenu::Plan); d.press("Cancel held plan"); assert(!d.ui.plan_held());
+  now += 1000; d.feed.set(2, 30); engine.set(10); d.dashboard();
+  now += 1000; engine.set(10);
+  assert(same(d.dashboard().flex, "--"));                    // not a new plan from the old E10
+}
+
+// A replayed message must stay in place 10 s without a break.
+void interrupted_replay_restarts_its_hold() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000; d.dashboard();
+  now += 1000; d.feed.set(2, 65); engine.set(10); d.dashboard();
+  now += 1000; d.feed.set(1, 20); engine.set(10); d.dashboard();
+  for (int i = 0; i < 11; ++i) { now += 1000; d.feed.set(2, 65); engine.set(10); d.dashboard(); }
+  now += 500; d.feed.set(1, 20); engine.set(10);
+  assert(same(d.dashboard().flex, "--"));
+}
+
+// An Ethanol in tank entered after Fill done survives a re-hold and restart.
+void entered_ethanol_survives_restart() {
+  MemoryStore store;
+  {
+    FakeEngine engine; Dial d(&engine); d.ui.use_store(&store);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    manual_ethanol_e10(d);
+    press_fuel(d); assert(d.ui.plan_held());
+    now += 2000; d.dashboard();
+    press_fuel(d); assert(!d.ui.plan_held());
+    d.open(FuelMenu::Tank); d.press("Ethanol in tank"); d.key(kNavSelect);   // E10 confirmed
+    now += 1000; d.dashboard();
+    press_fuel(d); assert(d.ui.plan_held());                // the last plan held again
+  }
+  FakeEngine engine; Dial d(&engine); d.ui.use_store(&store);
+  d.feed.set(2, 20); now += 1000; d.dashboard();
+  assert(d.ui.plan_held());
+  d.open(FuelMenu::Plan); d.press("Cancel held plan");
+  now += 1000; d.feed.set(3, 60); d.dashboard();
+  settle(d);
+  d.open(FuelMenu::Tank);
+  assert(same(d.value("Ethanol in tank"), "E10"));
+}
+
+// The car's level measures the total, not the split: a pump estimate is
+// offered only as conditional on the planned amounts.
+void pump_estimate_needs_the_amounts() {
+  FakeEngine engine; Dial d(&engine); real_fill(d, engine);
+  drive(d, engine, 37, 160000);
+  d.open(FuelMenu::Pumps);
+  assert(d.has("Pumped as planned? Flex E69"));
+}
+
 // Each test by name; --only=NAME runs one (to show a new test fails on an
 // older build), otherwise an argument is the folder for page captures.
 static const char* only = NULL;
@@ -2474,6 +2581,13 @@ int main(int argc, char** argv) {
   RUN(cancel_footer_names_the_cancel);
   RUN(too_small_hint_by_fill_type);
   RUN(busy_answers_keep_the_check);
+  RUN(beta2_check_then_fill_still_saves);
+  RUN(held_plan_units_rechecked);
+  RUN(fill_evidence_survives_a_dip);
+  RUN(fill_evidence_survives_a_gap_and_cancel);
+  RUN(interrupted_replay_restarts_its_hold);
+  RUN(entered_ethanol_survives_restart);
+  RUN(pump_estimate_needs_the_amounts);
   if (only) return 0;
   puts("Engine ethanol: answers, Auto and Manual, live updates, expiry and kept choice passed");
   puts("Fuel settings: pages, car fuel level, planning, manual level, units, colors and kept settings passed");

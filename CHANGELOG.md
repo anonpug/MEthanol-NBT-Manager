@@ -19,6 +19,12 @@ Fixes from the review of 0.4.0-beta.3. Not yet built into a package or tried on 
 - After **Cancel** with fuel already in, the footer says *Fuel went in before Cancel: check ethanol* instead of *Fill didn't match the plan*.
 - A recipe too small to pump says *Choose another target* in Full and Minimum, which have no Fill amount.
 - A busy answer from the engine computer (MHD's own logger asking at the same time, say) no longer restarts the 2-minute blend check or the 30-second wait.
+- Settings from 0.4.0-beta.2 with a blend check underway keep saving after another fill. Before, every later save failed silently while still saying *Saved*. A setting that can't be written now always says it wasn't saved.
+- Changing **Units** while a plan is held is refused when the held amounts, rounded in the other unit, would end above **Max blend** or off the plan. A held or last plan restored at launch gets the same check.
+- Once the car has reported more fuel since **Start fill**, the old plan is never held again, even if a later reading dips back or the level goes missing. **Cancel** while the car's level is missing waits for the new blend instead of planning from the old one.
+- An older fuel message seen again has to stay in place for 10 seconds in a row before it can replace a newer level. A newer reading in between restarts that time.
+- An Ethanol in tank value entered after **Fill done** survives holding the last plan again and a restart.
+- The pump estimate after a blend check holds only if the pumps gave the planned amounts, because the car's level measures the total, not the split. The Pump fuel page now says so, and the row reads *Pumped as planned? Flex E69*.
 
 ## [0.4.0-beta.3](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.3)
 
