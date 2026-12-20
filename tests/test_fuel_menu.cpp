@@ -735,13 +735,46 @@ void accidental_start_and_done() {
     d.press("Target blend"); d.key(kNavSelect);                    // press without turning
     assert(last_plan(d.dashboard()));
     d.press("Target blend"); d.turn(1); d.key(kNavSelect);         // E41: a real change
-    assert(same(d.dashboard().reason, "Waiting for fuel"));
+    methanol::Dashboard x = d.dashboard();                         // planned from the tank now
+    assert(!x.reason && !last_plan(x) && !same(x.flex, "--") && flex != x.flex);
   }
-  {  // a preset changed after Fill done: the last plan no longer applies
+  {  // a preset changed after Fill done with no fuel in: a new plan from the
+     // tank as it is, the same as with no Start and Done at all
     FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);
     for (int i = 0; i < 2; ++i) d.ui.dashboard_event(kNavPrev);  // E50
     d.ui.dashboard_event(kNavSelect);
-    assert(same(d.dashboard().target, "E50") && same(d.dashboard().reason, "Waiting for fuel"));
+    methanol::Dashboard x = d.dashboard();
+    assert(same(x.target, "E50") && !x.reason && !last_plan(x) && same(x.ethanol, "E10"));
+    FakeEngine engine2; Dial fresh(&engine2);                      // never started a fill
+    fresh.feed.set(1, 20); engine2.set(10); now += 1000;
+    for (int i = 0; i < 4; ++i) fresh.ui.dashboard_event(kNavNext);  // to where fill_at_20 left it
+    for (int i = 0; i < 2; ++i) fresh.ui.dashboard_event(kNavPrev);
+    fresh.ui.dashboard_event(kNavSelect);
+    const methanol::Dashboard y = fresh.dashboard();
+    assert(same(x.flex, y.flex) && same(x.gas, y.gas) && same(x.total, y.total));
+    for (int i = 0; i < 2; ++i) d.ui.dashboard_event(kNavNext);    // Start fill holds it
+    d.ui.dashboard_event(kNavSelect);
+    assert(d.ui.plan_held() && same(d.dashboard().flex, x.flex));
+  }
+  {  // a target out of reach says so, instead of waiting for fuel
+    FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);
+    d.ui.dashboard_event(kNavNext);                                 // Custom
+    assert(!d.ui.dashboard_event(kNavSelect)); d.draw();
+    d.press("Target blend"); d.turn(50); d.key(kNavSelect);         // E90
+    now += 100; d.feed.set(3, 20); engine.set(10);                 // live readings keep coming
+    assert(same(d.dashboard().reason, "Target out of reach"));
+  }
+  {  // no car level at all keeps the wait: nothing says what went in
+    FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);
+    d.feed.has = false;                                             // the car's file is gone
+    now += 1000; engine.set(10); d.dashboard();
+    now += 2500; engine.set(10);
+    for (int i = 0; i < 2; ++i) d.ui.dashboard_event(kNavPrev);
+    d.ui.dashboard_event(kNavSelect);
+    assert(same(d.dashboard().reason, "Waiting for fuel"));
+    d.feed.has = true;
+    now += 1000; d.feed.set(3, 45); engine.set(10);                 // then it comes in, risen
+    assert(same(d.dashboard().reason, "Waiting for ethanol"));      // checked as the fill
   }
   {  // no fuel went in, then a drive: the level drops, nothing waits
     FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);

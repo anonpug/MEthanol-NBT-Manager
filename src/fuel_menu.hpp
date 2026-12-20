@@ -276,7 +276,7 @@ class FuelMenu {
       return;
     }
     if (held_ && changes_plan(id)) { notice_ = "Cancel the held plan to change this."; return; }
-    if (id == FillMode || id == Closest || id == EthanolSource || id == LevelSource) last_ok_ = false;
+    if (id == FillMode || id == Closest || id == EthanolSource || id == LevelSource) plan_changed(id);
     switch (id) {
       case Target: case FillAmount: case Tolerance: case Capacity: case Gas: case Flex:
         start_edit(id); return;
@@ -838,6 +838,19 @@ class FuelMenu {
     if (level - fill_ref_ < kLevelMoved) { e_wait_ = false; mismatch_ = false; return; }
     record_fill(amount_matches(level));
   }
+  // An input of the plan changed: the last plan no longer applies. When the
+  // owner picks a new plan (target, fill type, fill amount, closest blend)
+  // while Fill done still waits for the car's level to move, take the level
+  // the car reports now as the result of that fill (unchanged: no fuel went
+  // in) and plan from it, instead of waiting. Other changes (sources, pumps,
+  // tank) keep the wait, and so does a level that never arrived.
+  void plan_changed(unsigned id) {
+    last_ok_ = false;
+    const bool new_plan = id == Target || id == FillMode || id == FillAmount || id == Closest;
+    if (!new_plan || !after_fill_ || held_ || model_.prefs().level_manual) return;
+    const me_view r = me_get_readings(&model_.state, now_);
+    if (r.has_level) measured_fill(r.remaining);
+  }
   bool amount_matches(double level) const {
     const double added = level - fill_ref_;
     const double slack = fill_added_ * 0.1 > 2 ? fill_added_ * 0.1 : 2;  // L
@@ -1203,7 +1216,7 @@ class FuelMenu {
     // The last plan no longer applies once an input it was made with
     // changes. Entering the value it already has (the same target again,
     // or a press without turning) changes nothing.
-    if (changes_plan(id) && id != Remaining && !same_value(id, value)) last_ok_ = false;
+    if (changes_plan(id) && id != Remaining && !same_value(id, value)) plan_changed(id);
     switch (id) {
       case Remaining: {
         const bool ok = me_manual(&model_.state, 0, value) != 0;
