@@ -102,12 +102,15 @@ class FuelMenu {
           model_.set_accent_rgb(fresh.accent_rgb());
         else outdated = true;  // record it, so a later change back is not mistaken for no change
         double ethanol = 0;
+        typedef Workspace::FillMemo F;
+        // A hand-entered blend from before a fill is only the editor's start.
+        manual_stale_ = (fresh.fill_memo().flags2 & F::ManualStale) != 0;
         if (fresh.saved_ethanol(&ethanol)) {
-          if (model_.prefs().ethanol_manual) me_manual(&model_.state, 1, ethanol);
+          if (model_.prefs().ethanol_manual && !manual_stale_) me_manual(&model_.state, 1, ethanol);
           else keep_fallback(ethanol);
         }
-        restore_fill(fresh.fill_memo());
         x_ = fresh.extras();
+        restore_fill(fresh.fill_memo());
         // Before MEW5 there were no stations: station 1 is the pumps in use.
         if (!(x_.station_mask & (1u << x_.station))) {
           x_.station_mask |= 1u << x_.station;
@@ -121,6 +124,12 @@ class FuelMenu {
         // it is over; an earlier check set aside for it carries on.
         if (x_.check == 1 && !after_fill_ && !held_after_ && !level_unsure_) resume_prev_check();
         if (x_.check == 2 && !(model_.prefs().history_count && model_.prefs().history[0].status == ME_FILL_MATCHED)) x_.check = 0;
+        // A check saved without the fill's own reference (before MEW9): the
+        // checked fill's level and blend before it are the same thing.
+        if (x_.check == 2 && !(fill_ref_ > 0)) {
+          fill_ref_ = x_.check_level; fill_added_ = x_.check_flex_l + x_.check_gas_l;
+          fill_blend_ = x_.check_target; e_ref_ = x_.check_e0;
+        }
       }
     }
     // What the store holds, or defaults, including the restored fueling
@@ -205,10 +214,18 @@ class FuelMenu {
   // The dashboard frame built last is on screen now: its fueling button is
   // what a press means. Events handled in the same batch before the paint
   // build frames that were never seen, so they don't count until then.
-  void frame_presented() { painted_press_ = drawn_press_; painted_amounts_ = drawn_amounts_; settings_presented(); }
-  // A settings page was put on screen: a No fuel warning armed before it
-  // has now been seen, so the next press may confirm it.
-  void settings_presented() { if (nofuel_armed_) nofuel_shown_ = true; }
+  // A No fuel warning counts as seen only when the frame put on screen
+  // showed it (the dashboard's footer, or a settings page's notice).
+  void frame_presented() {
+    painted_press_ = drawn_press_; painted_amounts_ = drawn_amounts_;
+    if (nofuel_armed_ && dash_drew_warning_) nofuel_shown_ = true;
+  }
+  // A settings page was put on screen: the Plan page's amounts are what its
+  // Start and Done rows now mean, and a warning it showed has been seen.
+  void settings_presented() {
+    painted_plan_ = drawn_plan_; painted_plan_amounts_ = drawn_plan_amounts_;
+    if (nofuel_armed_ && page_drew_warning_) nofuel_shown_ = true;
+  }
   unsigned preset_focus() const { return preset_focus_; }
 
   void open(Screen screen = Menu) {
@@ -276,6 +293,9 @@ class FuelMenu {
     }
     shown_screen_ = drawn;
     if (focus_ >= used_) focus_ = used_ ? used_ - 1 : 0;
+    drawn_plan_ = drawn == Plan || drawn == Menu;
+    drawn_plan_amounts_ = amounts_hash();
+    page_drew_warning_ = notice_ == kNoFuelAgain;
     drawn_key_ = key_now();
     drawn_results_ = results_key();
     drawn_sources_ = sources_name();
@@ -349,6 +369,7 @@ class FuelMenu {
         return;
       }
       case StartFill:
+        if (!plan_amounts_seen()) return;
         hold_plan();
         // Land on Done fueling, the next step, not the read-only target row.
         if (held_) focus_after_ = Filled;
@@ -374,7 +395,7 @@ class FuelMenu {
           // baseline (the blend before it); its check waits aside until the
           // amount is known: more fuel retires it, none brings it back.
           keep_auto_baseline();
-          if (!keeps_baseline_) e_ref_ = held_view_.ethanol;
+          if (!keeps_baseline_) { e_ref_ = held_view_.ethanol; e_alt_ = -1; }
           fill_blend_ = held_view_.ethanol; fill_ref_ = held_view_.remaining;
           e_wait_ = true; mismatch_ = true; cancelled_ = true; level_unsure_ = true;
           suspend_check(); anchor_engine();
@@ -406,7 +427,7 @@ class FuelMenu {
         if (!p.ethanol_manual && stale_wait_) { e_wait_ = false; mismatch_ = false; stale_wait_ = false; }
         plan_changed(EthanolSource);
         source_changed();
-        if (p.ethanol_manual && has_fallback_) me_manual(&model_.state, 1, fallback_);
+        if (p.ethanol_manual && has_fallback_ && !manual_stale_) me_manual(&model_.state, 1, fallback_);
         if (p.ethanol_manual && manual_stale_ && !e_wait_) { e_wait_ = true; mismatch_ = true; stale_wait_ = true; }
         engine_frame_ = 0;  // use the engine's value right away
         refresh();
@@ -466,7 +487,11 @@ class FuelMenu {
         notice_ = "Target set to the closest reachable blend.";
         return;
       }
-      case Filled: filled(); return;
+      case Filled:
+        // Unheld, Done records the plan on screen: the one presented.
+        if (!held_ && !plan_amounts_seen()) return;
+        filled();
+        return;
       case LevelSource:
         p.level_manual = !p.level_manual;
         if (model_.update_prefs(p)) { notice_ = NULL; plan_changed(LevelSource); }
@@ -515,11 +540,11 @@ class FuelMenu {
       const FuelPress press = fuel_press();
       const int shown = painted_press_;
       painted_press_ = -1;
-      if (shown != int(press)) { dash_notice_ = "The fueling button changed. Check it and press again."; return true; }
+      if (shown != int(press)) { dash_notice_ = "Button changed: check and press again."; return true; }
       // Start fill holds the amounts on screen: if they changed since that
       // frame, the new ones are shown first.
       if (press == FuelPress::Hold && amounts_hash() != painted_amounts_) {
-        dash_notice_ = "The amounts changed. Check them and press again.";
+        dash_notice_ = kAmountsChanged;
         return true;
       }
       switch (press) {
@@ -553,6 +578,25 @@ class FuelMenu {
     char f[32], g[32], t[32];
     me_format_fuel_volumes(v.result.flex, v.result.gas, model_.prefs().units, f, g, t, sizeof t);
     return text_hash(f) * 31u + text_hash(g);
+  }
+  // "7.32 + 3.25 gal": a plan's flex and gas amounts as the dashboard shows them.
+  const char* amounts_text(const me_view& v) {
+    char f[32], g[32], t[32];
+    me_format_fuel_volumes(v.result.flex, v.result.gas, model_.prefs().units, f, g, t, sizeof t);
+    char* unit = strchr(g, ' ');
+    char* fu = strchr(f, ' ');
+    if (fu) *fu = 0;
+    if (unit) *unit++ = 0;
+    snprintf(amounts_, sizeof amounts_, "%s + %s %s", f, g, unit ? unit : "");
+    return amounts_;
+  }
+  // The Plan page's Start and Done act on the amounts last put on screen
+  // there; if they changed since (or a press already acted on that frame),
+  // the new ones are shown first.
+  bool plan_amounts_seen() {
+    if (painted_plan_ && amounts_hash() == painted_plan_amounts_) return true;
+    notice_ = kAmountsChanged;
+    return false;
   }
   void update_dashboard(Dashboard& d) {
     refresh();
@@ -594,6 +638,7 @@ class FuelMenu {
     d.footer = paused_now ? "Plan paused: check Tank size" :
                dash_notice_ ? dash_notice_ : last ? kLastPlan : awaiting ? awaiting_text() :
                check_new_ ? check_line() : hint_line(v);
+    dash_drew_warning_ = d.footer == kNoFuelAgain;
     for (unsigned i = 0; i < Workspace::Buttons; ++i) {
       snprintf(dash_buttons_[i], sizeof dash_buttons_[i], "E%u", x_.buttons[i]);
       d.buttons[i] = dash_buttons_[i];
@@ -670,6 +715,27 @@ class FuelMenu {
   // the blend for Manual since): that value is only where the editor starts,
   // never a reading. stale_wait_: the wait for an entry this set up.
   bool manual_stale_ = false, stale_wait_ = false;
+  // An earlier fill's blend that Auto still owes, set aside by a Done or
+  // Cancel whose fuel isn't known yet: none went in brings it back; fuel
+  // that did makes its blend the one before the new fill.
+  struct Owed { bool valid = false, mismatch = false; double ref = 0, added = 0, blend = 0, eref = 0, ealt = -1; } owed_;
+  double e_alt_ = -1;  // a second blend that is not the new one (the older baseline); -1 = none
+  bool fill_open_ = false;  // History's newest fill is the one being measured or checked
+  // Yes to the split: until the car's level settles again after it, a rise
+  // is more of that fill (yes_at_: when answered).
+  bool yes_watch_ = false;
+  uint64_t yes_at_ = 0;
+  bool rise_seen_ = false;  // the car reported more than the fill measured, not settled yet
+  bool short_fill_ = false;  // the fill was measured short of the plan (its blend unknown so far)
+  // The Plan page's Start and Done rows act on the amounts last put on screen.
+  bool drawn_plan_ = false, painted_plan_ = false;
+  uint32_t drawn_plan_amounts_ = 0, painted_plan_amounts_ = 0;
+  bool dash_drew_warning_ = false, page_drew_warning_ = false;  // the No fuel warning was drawn
+  // A failed save is tried again a few times, kRetryMs apart.
+  uint64_t retry_at_ = 0;
+  unsigned retries_ = 0;
+  static constexpr uint64_t kRetryMs = 15000;
+  static constexpr unsigned kRetries = 4;
   bool keeps_baseline_ = false;  // the last Done/Cancel kept an earlier fill's baseline
   double fallback_ = 0;
   // Settings kept between launches: the store and the record it last took.
@@ -689,11 +755,14 @@ class FuelMenu {
   bool failed_valid_ = false;
   static constexpr const char* kNoPlanToHold = "No plan to hold yet.";
   static constexpr const char* kNotSaved = "Changed, but not saved on the head unit.";
-  static constexpr const char* kTooMuchFuel = "Fuel in tank is more than Tank size. Check Tank page.";
+  static constexpr const char* kTooMuchFuel = "More fuel than Tank size: check Tank page.";
   static constexpr const char* kAwaitingLevel = "Waiting for new fuel level, or set Manual";
   static constexpr const char* kEnterLevel = "Enter Fuel in tank after the fill";
   static constexpr const char* kEnterEthanol = "Enter Ethanol in tank after the fill";
-  static constexpr const char* kAskSplit = "Did you pump these amounts? Yes, or No / not sure (Plan)";
+  static constexpr const char* kAskSplit = "Pumped as shown? Yes, or No on Plan page";
+  static constexpr const char* kAmountsChanged = "Amounts changed: check and press again.";
+  static constexpr const char* kNoFuelAgain = "Fuel reported: press again if none went in.";
+  static constexpr const char* kWaitCarLevel = "Waiting for the car's fuel level.";
   static constexpr const char* kAwaitingBlend = "Waiting for the new blend from the engine";
   static constexpr const char* kMismatch = "Fill didn't match the plan: check ethanol";
   static constexpr const char* kCancelledFuel = "Fuel went in before Cancel: check ethanol";
@@ -701,7 +770,7 @@ class FuelMenu {
   static constexpr const char* kLastPlan = "Last plan: waiting for new fuel level";
   static constexpr const char* kLevelArriving = "Fuel level just changed. Press again.";
   static constexpr const char* kHeldJustNow = "Plan held. Press Fill done after fueling.";
-  static constexpr const char* kOverMaxDropped = "Saved plan can't be checked against Max blend: released.";
+  static constexpr const char* kOverMaxDropped = "Saved plan is above Max blend: released.";
   static constexpr double kLevelMoved = 0.5;  // L: a real change in the car's level
   static constexpr double kSettleBand = 0.2;  // L: the most a settled level may wander
   static constexpr uint64_t kConfirmMs = 10000;  // a second press confirms within this
@@ -744,7 +813,10 @@ class FuelMenu {
   Seen seen_[8] = {};
   unsigned seen_n_ = 0;
   uint64_t max_seq_ = 0;  // the highest sequence of the car's level ever taken
-  uint64_t replay_since_ = 0, replay_seq_ = 0;
+  uint64_t replay_since_ = 0, replay_seq_ = 0, replay_last_ = 0;
+  bool replay_new_ = false;     // the message screened is new content (a possible new generation)
+  bool conflict_latched_ = false;  // the car's level said more than Tank size; no level since cleared it
+  static constexpr uint64_t kReplayGapMs = 5000;  // a longer gap between looks restarts the screening
   uint32_t replay_hash_ = 0;
   // Steady runs of the engine's answers.
   struct Run {
@@ -834,6 +906,7 @@ class FuelMenu {
   nbt::ui::Custom view_;
   char scratch_[32] = {}, value_[32] = {}, ethanol_text_[32] = {}, status_[96] = {}, range_[96] = {}, dash_[7][32] = {};
   char dash_info_[96] = {}, dash_level_[72] = {}, dash_flex_[48] = {}, dash_gas_[48] = {}, planned_[48] = {};
+  char amounts_[80] = {};
 
   // Write the settings only when they differ from what was last written.
   // A change that isn't saved says so where it was made: the warning is
@@ -858,13 +931,19 @@ class FuelMenu {
       memcpy(saved_, record, sizeof saved_); saved_valid_ = true;  // say so once per change
       return notice_;
     }
-    // A write that failed is tried again once the settings change, not on
-    // every knob click in between.
-    if (failed_valid_ && !memcmp(record, failed_, sizeof record)) return kNotSaved;
+    // A write that failed is tried again once the settings change, and the
+    // same settings a few more times kRetryMs apart (refresh() calls this
+    // every second), never on every knob click in between.
+    const bool same_failed = failed_valid_ && !memcmp(record, failed_, sizeof record);
+    if (same_failed && (retries_ >= kRetries || now_ < retry_at_)) return kNotSaved;
     const SettingsStore::Saved result = store_->save(model_);
     save_failed_ = result == SettingsStore::Saved::Failed;
     failed_valid_ = save_failed_;
-    if (save_failed_) memcpy(failed_, record, sizeof failed_);
+    if (save_failed_) {
+      retries_ = same_failed ? retries_ + 1 : 0;
+      retry_at_ = now_ + kRetryMs;
+      memcpy(failed_, record, sizeof failed_);
+    }
     save_uncertain_ = result == SettingsStore::Saved::Uncertain;
     if (save_failed_) notice_ = kNotSaved;
     else if (save_uncertain_) notice_ = "Changed. The head unit did not confirm the save.";
@@ -886,9 +965,15 @@ class FuelMenu {
     }
     if (awaiting_level() && v.phase != ME_TANK_CAPACITY_CONFLICT) { notice_ = awaiting_text(); return; }
     if (v.phase != ME_READY) { notice_ = kNoPlanToHold; return; }
+    // A fresh plan from the car's level needs a read that worked just now:
+    // not a level kept through a failed read, or one with an old message
+    // being screened against it.
+    if (!model_.prefs().level_manual && !level_read_now()) { notice_ = kWaitCarLevel; return; }
+    // What is held is exactly what was shown (live_view() shows it as kept).
     const me_view kept = as_saved(v);
-    if (!measurable(v) || !actionable(kept)) { notice_ = kNoPlanToHold; return; }
+    if (!actionable(kept)) { notice_ = kNoPlanToHold; return; }
     held_ = true; held_view_ = kept; held_at_ = now_; check_new_ = false; rose_ = false;
+    painted_plan_ = false;  // a queued second press waits for a frame
     notice_ = "Plan held until Done fueling or Cancel.";
   }
 
@@ -896,10 +981,19 @@ class FuelMenu {
   me_view plan_view() const { return held_ ? held_view_ : live_view(); }
   // The planner's view with Max blend applied to the blend a plan ends at,
   // including one moved by Tolerance: never a plan that ends above it.
+  // A ready recipe is shown, checked and held as it is saved (to the
+  // milliliter): Start fill never changes the amounts on screen, and a
+  // recipe that can't be pumped as kept is never shown as ready.
   me_view live_view() const {
     me_view v = capped_view();
-    if (v.phase == ME_READY && !measurable(v)) {
-      v.phase = ME_IMPOSSIBLE; v.result.min_pct = v.result.max_pct = -1;  // too_small(v)
+    if (v.phase == ME_READY) {
+      const me_view kept = as_saved(v);
+      v.result.flex = kept.result.flex; v.result.gas = kept.result.gas;
+      // The same test Start fill applies to what it keeps (actionable()):
+      // Max blend exactly, the display's rounding with the kept drift.
+      if (!measurable_saved(kept)) {
+        v.phase = ME_IMPOSSIBLE; v.result.min_pct = v.result.max_pct = -1;  // too_small(v)
+      }
     }
     return v;
   }
@@ -987,9 +1081,12 @@ class FuelMenu {
   }
   // Nor once the car has reported more fuel since the plan was held: a dip
   // or a gap after that is no proof that none went in.
+  // With the engine's blend, it must also read the plan's blend now: a
+  // missing reading can't show the tank is unchanged.
   bool resumable() const {
     if (!last_shown() || rose() || blend_moved_from(last_view_.ethanol)) return false;
     const me_view r = me_get_readings(&model_.state, now_);
+    if (!model_.prefs().ethanol_manual && !(r.has_ethanol && !far(r.ethanol, last_view_.ethanol, 1))) return false;
     return level_usable(r) && level_read_now() && !far(r.remaining, fill_ref_, kLevelMoved);
   }
   // The level the planner has is backed by a read that worked just now: not
@@ -1034,9 +1131,11 @@ class FuelMenu {
         // Its recipe can't be trusted, but the fuel reported while it was
         // held stays: as after a Cancel with fuel in, the amount and the
         // blend wait to be known.
-        e_ref_ = held_view_.ethanol; fill_blend_ = held_view_.ethanol; fill_ref_ = held_view_.remaining;
+        keep_auto_baseline();
+        if (!keeps_baseline_) { e_ref_ = held_view_.ethanol; e_alt_ = -1; }
+        fill_blend_ = held_view_.ethanol; fill_ref_ = held_view_.remaining;
         e_wait_ = true; mismatch_ = true; cancelled_ = true; level_unsure_ = true;
-        anchor_engine();
+        suspend_check(); anchor_engine();
       }
       if (held_after_) {
         held_after_ = false;
@@ -1064,7 +1163,7 @@ class FuelMenu {
     } else if (level_unsure_) {
       *what = "Waiting for fuel"; *detail = "Or press No fuel"; *footer = kAwaitingLevel;
     } else if (asking_split()) {
-      *what = "Pumped as shown?"; *detail = split_text(); *footer = kAskSplit;
+      *what = split_about() ? "Pumped about this?" : "Pumped as shown?"; *detail = split_text(); *footer = kAskSplit;
     } else {
       *what = p.ethanol_manual ? "Enter ethanol" : "Waiting for ethanol";
       *detail = p.ethanol_manual ? "After the fill: Tank page" : "New blend after a drive";
@@ -1093,7 +1192,6 @@ class FuelMenu {
   void refresh() {
     const uint64_t t = clock_();
     if (t > now_) now_ = t;
-    const uint32_t before = fill_memo().flags;
     poll_car();
     poll_engine();
     settle();
@@ -1101,9 +1199,13 @@ class FuelMenu {
     track_engine();
     if (!e_wait_) e_wait_at_ = 0;
     else if (!e_wait_at_) e_wait_at_ = now_ ? now_ : 1;
-    if (after_fill_ || e_wait_ || level_unsure_ || (held_ && held_after_)) settle_fill();
-    if (fill_memo().flags != before && store_) persist();  // a restart keeps where the fill is
+    // A fill History is still checking keeps being measured: more fuel
+    // settling after the blend wait ended is still that fill.
+    if (after_fill_ || e_wait_ || level_unsure_ || (held_ && held_after_) || fill_open() || rise_seen_) settle_fill();
     check_tick();
+    // A restart keeps where the fill is, including an amount corrected since:
+    // persist() writes only what differs from the record on the head unit.
+    if (store_) persist();
   }
 
   // The fueling state as saved, and restored at launch: the held plan or
@@ -1119,10 +1221,19 @@ class FuelMenu {
               (cancelled_ && mm && !aside ? F::Cancelled : 0) | ((held_ || af || level_unsure_) && rose() ? F::Rose : 0) |
               (level_unsure_ ? F::LevelUnsure : 0) | (auto_pending_ ? F::AutoPending : 0) |
               (ask_split_ ? F::AskSplit : 0);
+    m.flags2 = (manual_stale_ ? F::ManualStale : 0) | (stale_wait_ ? F::StaleWait : 0) | (fill_open_ ? F::FillOpen : 0) |
+               (owed_.valid ? F::Owed : 0) | (owed_.valid && owed_.mismatch ? F::OwedMismatch : 0) |
+               (yes_watch_ ? F::YesWatch : 0) | (rise_seen_ ? F::RiseSeen : 0) | (short_fill_ ? F::ShortFill : 0);
     if (model_.state.manual_remaining_set) { m.flags |= F::ManualLevel; m.manual_level = model_.state.manual_remaining; }
-    if (af || ew || level_unsure_ || auto_pending_ || ask_split_) {
+    // The fill's reference stays while History still checks it, too.
+    if (af || ew || level_unsure_ || auto_pending_ || ask_split_ || fill_open_ || x_.check == 2) {
       m.fill_ref = fill_ref_; m.fill_added = fill_added_; m.fill_blend = fill_blend_; m.e_ref = e_ref_;
     }
+    if (owed_.valid) {
+      m.owed_ref = owed_.ref; m.owed_added = owed_.added; m.owed_blend = owed_.blend; m.owed_eref = owed_.eref;
+      m.owed_ealt = owed_.ealt;
+    }
+    m.e_alt = e_alt_;
     if (held_ || last_ok_) {
       const me_view& v = held_ ? held_view_ : last_view_;
       m.plan_remaining = v.remaining; m.plan_final = v.input.final_volume; m.plan_target = v.input.target_pct;
@@ -1152,6 +1263,22 @@ class FuelMenu {
   void restore_fill(const Workspace::FillMemo& m) {
     typedef Workspace::FillMemo F;
     if (m.flags & F::ManualLevel) me_manual(&model_.state, 0, m.manual_level);
+    // MEW9's state; an older record had no such flags: History's newest fill
+    // with a measured amount was treated as the one still open.
+    stale_wait_ = (m.flags2 & F::StaleWait) != 0;
+    fill_open_ = m.v9 ? (m.flags2 & F::FillOpen) != 0 : x_.observed[0] >= 0;
+    yes_watch_ = (m.flags2 & F::YesWatch) != 0; yes_at_ = now_;
+    rise_seen_ = (m.flags2 & F::RiseSeen) != 0;
+    short_fill_ = (m.flags2 & F::ShortFill) != 0;
+    owed_.valid = (m.flags2 & F::Owed) != 0;
+    if (owed_.valid) {
+      owed_.mismatch = (m.flags2 & F::OwedMismatch) != 0;
+      owed_.ref = m.owed_ref; owed_.added = m.owed_added; owed_.blend = m.owed_blend; owed_.eref = m.owed_eref;
+      owed_.ealt = m.owed_ealt;
+    }
+    e_alt_ = m.e_alt;
+    // The fill's reference, whatever else is restored (zero when not saved).
+    fill_ref_ = m.fill_ref; fill_added_ = m.fill_added; fill_blend_ = m.fill_blend; e_ref_ = m.e_ref;
     me_view v = {};
     v.phase = ME_READY; v.has_ethanol = 1; v.has_level = 1;
     v.remaining = m.plan_remaining; v.ethanol = m.plan_ethanol;
@@ -1197,6 +1324,16 @@ class FuelMenu {
     if (!feed_ || model_.prefs().level_manual || !feed_->granted()) return;
     char text[CarText];
     uint64_t sequence = 0;
+    // While the car's level says more than Tank size, that stays in mind
+    // until a level the planner took clears it: an outage doesn't.
+    {
+      const me_view r = me_get_readings(&model_.state, now_);
+      if (r.capacity_conflict) conflict_latched_ = true;
+      else if (car_seen_ && car_ok_ && !car_pending_ && r.has_level && r.from_idrive) conflict_latched_ = false;
+    }
+    // Screening an old or ambiguous message needs it seen without a break:
+    // two looks far apart are not ten seconds of it standing.
+    if (replay_since_ && now_ - replay_last_ > kReplayGapMs) replay_since_ = 0;
     if (!feed_->read(text, sizeof text, &sequence)) {
       // No value at all (the car's fuel file is gone): after 2 s without one,
       // drop the old level instead of letting it count for up to 15 s. A
@@ -1226,9 +1363,10 @@ class FuelMenu {
       const uint32_t h = text_hash(text);
       if (was_seen(sequence, h)) {
         replay = true;
-        if (!replay_since_ || replay_seq_ != sequence || replay_hash_ != h) {
-          replay_since_ = now_ ? now_ : 1; replay_seq_ = sequence; replay_hash_ = h;
+        if (!replay_since_ || replay_new_ || replay_seq_ != sequence || replay_hash_ != h) {
+          replay_since_ = now_ ? now_ : 1; replay_seq_ = sequence; replay_hash_ = h; replay_new_ = false;
         }
+        replay_last_ = now_;
         if (now_ - replay_since_ < kReplayMs) changed = false;
       }
     }
@@ -1236,13 +1374,19 @@ class FuelMenu {
     // whose generation is ambiguous (a lower sequence not remembered, or one
     // no higher than any seen before Manager started over) must stay in
     // place kReplayMs before it can clear that: it may be an old one.
-    if (changed && !replay && car_seen_ && (sequence < car_seq_ || sequence <= max_seq_) &&
-        me_get_readings(&model_.state, now_).capacity_conflict) {
+    // A new generation (Manager starting over) sends new content with
+    // advancing sequences: those count once they have run on for kReplayMs,
+    // without each having to stand still that long.
+    if (changed && !replay && (car_seen_ || seen_n_) && (sequence < car_seq_ || sequence <= max_seq_) &&
+        conflict_latched_) {
       const uint32_t h = text_hash(text);
       replay = true;
-      if (!replay_since_ || replay_seq_ != sequence || replay_hash_ != h) {
-        replay_since_ = now_ ? now_ : 1; replay_seq_ = sequence; replay_hash_ = h;
+      const bool advancing = replay_since_ && replay_new_ && sequence > replay_seq_;
+      if (!replay_since_ || !(advancing || (replay_new_ && replay_seq_ == sequence && replay_hash_ == h))) {
+        replay_since_ = now_ ? now_ : 1;
       }
+      replay_seq_ = sequence; replay_hash_ = h; replay_new_ = true;
+      replay_last_ = now_;
       if (now_ - replay_since_ < kReplayMs) changed = false;
     }
     if (!replay) replay_since_ = 0;
@@ -1289,9 +1433,17 @@ class FuelMenu {
     seen_[0].seq = seq; seen_[0].hash = h;
   }
 
+  // Manual's value while Auto is in use (or, stale, only the editor's start).
   void keep_fallback(double pct) {
     has_fallback_ = true; fallback_ = pct;
-    model_.set_fallback_ethanol(manual_stale_ ? -1 : pct);  // a stale value isn't kept as a reading
+    model_.set_fallback_ethanol(pct);  // saved with ManualStale when it is from before a fill
+  }
+  // A fill (or fuel that went in) since Manual's value was entered: the
+  // value is from before it, so it is only where the editor starts.
+  void make_manual_stale() {
+    if (model_.prefs().ethanol_manual && model_.state.manual_ethanol_set) keep_fallback(model_.state.manual_ethanol);
+    manual_stale_ = true;
+    if (model_.prefs().ethanol_manual) model_.state.manual_ethanol_set = 0;
   }
 
   // Auto ethanol: hand the engine's latest reading to the planner once per
@@ -1350,6 +1502,13 @@ class FuelMenu {
       return;
     }
     const me_prefs& p = model_.prefs();
+    // Unheld, Done is the plan on screen now: it needs a car level read just
+    // now, as Start fill does. A held plan may finish while the car's level is
+    // missing (it often is while fueling): the fill is measured once it's back.
+    if (!held_ && !p.level_manual && !level_read_now()) { notice_ = kWaitCarLevel; return; }
+    // A last plan held again that a steady new blend has contradicted is
+    // never made actionable again by this Done.
+    const bool contradicted = held_ && held_after_ && held_moved_;
     // The plan this fill followed, from the inputs it was made with (at
     // Start fill when held). An earlier fill whose blend the engine hasn't
     // shown yet keeps its baseline: if no fuel went in, that wait goes on.
@@ -1357,7 +1516,7 @@ class FuelMenu {
     fill_blend_ = v.input.target_pct;
     fill_ref_ = v.remaining;
     fill_added_ = v.input.final_volume - v.remaining;
-    if (!keeps_baseline_) e_ref_ = v.ethanol;
+    if (!keeps_baseline_) { e_ref_ = v.ethanol; e_alt_ = -1; }
     if (p.level_manual && me_manual(&model_.state, 0, v.input.final_volume) == 0) {
       notice_ = "Tank not updated.";
       return;
@@ -1377,7 +1536,9 @@ class FuelMenu {
     x_.check_flex_l = v.result.flex; x_.check_gas_l = v.result.gas;
     held_ = false;
     mismatch_ = false; e_entered_ = false; cancelled_ = false;
-    last_view_ = as_saved(v); last_ok_ = true;
+    yes_watch_ = false; rise_seen_ = false;  // an earlier fill's watch ends with this one
+    painted_plan_ = false;
+    last_view_ = as_saved(v); last_ok_ = !contradicted;
     // Auto ethanol: the engine reports the old blend until the new fuel
     // reaches its sensor, so plan again only once its reading moves.
     e_wait_ = !p.ethanol_manual && far(fill_blend_, e_ref_, 1);
@@ -1387,7 +1548,9 @@ class FuelMenu {
       // the plan.
       fill_observed_ = -1;
       anchor_engine();  // Fill done is the fill's evidence here
+      const bool owed_unknown = corroborate();
       record_fill(true);
+      if (owed_unknown) blend_unknown();
       notice_ = p.level_manual ? "Tank updated to the planned blend." :
                                  "Too small for the gauge: tank updated to the plan.";
       // Under 1 L the gauge can't check the split: Fill done is the driver
@@ -1420,15 +1583,18 @@ class FuelMenu {
     char* fu = strchr(f, ' ');
     if (fu) *fu = 0;
     if (unit) *unit++ = 0;
-    // In units other than the fill's, the rounded amounts may not make the
-    // plan's blend: they are marked as approximate, not the agreed amounts.
+    snprintf(split_text_, sizeof split_text_, "Flex %s + gas %s %s", f, g, unit ? unit : "");
+    return split_text_;
+  }
+  // In units other than the fill's, the rounded amounts may not make the
+  // plan's blend: the question then asks about them as approximate.
+  bool split_about() const {
+    if (!split_known()) return false;
     me_view c = {};
     c.remaining = x_.check_level; c.ethanol = x_.check_e0;
     c.input.flex_pct = x_.check_flex; c.input.gas_pct = x_.check_gas;
     c.result.flex = x_.check_flex_l; c.result.gas = x_.check_gas_l;
-    const bool about = !measurable_saved(c);
-    snprintf(split_text_, sizeof split_text_, "%sFlex %s + gas %s %s", about ? "About: " : "", f, g, unit ? unit : "");
-    return split_text_;
+    return !measurable_saved(c);
   }
   // Yes: the planned blend is the tank's estimate. No / not sure: the fill is
   // logged, its blend unknown until entered.
@@ -1443,7 +1609,18 @@ class FuelMenu {
       if (!model_.prefs().level_manual) {
         if (level_arriving()) { notice_ = kLevelArriving; return; }
         if (r.capacity_conflict) { notice_ = kTooMuchFuel; return; }
-        if (!r.has_level || !level_read_now()) { notice_ = "Waiting for the car's fuel level."; return; }
+        if (!r.has_level || !level_read_now()) { notice_ = kWaitCarLevel; return; }
+      } else if (!r.has_level) {
+        // A switch to Manual is no level: the amount must be entered.
+        notice_ = "Enter Fuel in tank first (Tank page).";
+        return;
+      }
+      // The car reported more than was measured: that is part of the fill
+      // until it settles (or an entered level says otherwise).
+      if (rise_seen_) {
+        notice_ = model_.prefs().level_manual ? "The car reported more fuel: enter Fuel in tank."
+                                              : "The car reports more fuel: wait for it to settle.";
+        return;
       }
       if (r.has_level && more_than_measured(r.remaining)) {
         if (model_.prefs().level_manual) { more_fuel(r.remaining); return; }
@@ -1454,7 +1631,9 @@ class FuelMenu {
     ask_split_ = false;
     if (pumped) {
       me_manual(&model_.state, 1, fill_blend_);
-      e_wait_ = false; mismatch_ = false; manual_stale_ = false;
+      e_wait_ = false; mismatch_ = false; manual_stale_ = false; stale_wait_ = false;
+      // Until the car's level settles again, a rise is more of this fill.
+      yes_watch_ = !model_.prefs().level_manual; yes_at_ = now_;
       snprintf(answer_text_, sizeof answer_text_, "Estimated E%.0f in the tank, as pumped.", fill_blend_);
       notice_ = answer_text_;
     } else {
@@ -1469,7 +1648,8 @@ class FuelMenu {
     add_to_history(matches);
     // Manual's value is from before this fill, unless it was entered after
     // the Fill done (or is set to the plan's blend below).
-    manual_stale_ = !(model_.prefs().ethanol_manual && e_entered_);
+    if (model_.prefs().ethanol_manual && e_entered_) manual_stale_ = false;
+    else make_manual_stale();
     // With Manual ethanol, the engine hasn't confirmed this blend: switching
     // to Auto waits for it to move off the old one.
     auto_pending_ = model_.prefs().ethanol_manual;
@@ -1488,7 +1668,48 @@ class FuelMenu {
       const bool entered = model_.prefs().ethanol_manual && e_entered_;
       mismatch_ = !entered; cancelled_ = false;
       e_wait_ = !entered;
+      short_fill_ = !entered;  // more fuel settling at the plan's amount reopens it
     }
+  }
+  // The new fill is known to have added fuel: an earlier fill's blend set
+  // aside for it is the blend before this one (the old baseline stays one
+  // the engine may still read). True when that earlier blend is unknown.
+  bool corroborate() {
+    if (!owed_.valid) return false;
+    owed_.valid = false;
+    if (owed_.mismatch) return true;
+    e_alt_ = owed_.eref; e_ref_ = owed_.blend;
+    if (x_.check == 1) x_.check_e0 = owed_.blend;  // the tank before the checked fill
+    return false;
+  }
+  // The blend before this fill is unknown, so its own is too.
+  void blend_unknown() {
+    mismatch_ = true; e_wait_ = true; ask_split_ = false; short_fill_ = false;
+    retire_check();
+    make_manual_stale();
+  }
+  // No fuel went in after all: the earlier fill's blend set aside comes back.
+  void restore_owed() {
+    if (!owed_.valid) return;
+    owed_.valid = false;
+    fill_ref_ = owed_.ref; fill_added_ = owed_.added; fill_blend_ = owed_.blend; e_ref_ = owed_.eref; e_alt_ = owed_.ealt;
+    mismatch_ = owed_.mismatch;
+  }
+  // Fuel that went in without a Fill done (before a Cancel), now measured:
+  // no earlier fill's check or amount applies, and Manual's value is old.
+  void fuel_went_in() {
+    retire_check(); fill_open_ = false; yes_watch_ = false; rise_seen_ = false; short_fill_ = false;
+    make_manual_stale();
+    corroborate();
+    anchor_engine();
+  }
+  // An entered Fuel in tank after a Cancel left the level in doubt: higher
+  // is fuel that went in, the same or lower is none (as No fuel).
+  void resolve_unsure(double level) {
+    level_unsure_ = false;
+    if (level - fill_ref_ >= kLevelMoved) { fuel_went_in(); return; }
+    e_wait_ = false; mismatch_ = false; cancelled_ = false; rose_ = false;
+    resume_prev_check(); restore_owed(); owed_blend_wait();
   }
   // The car (or an entry) measured the level after the fill: a level that
   // didn't rise means no fuel went in, so the tank and its blend are as
@@ -1497,9 +1718,10 @@ class FuelMenu {
   // entered by hand counts as entered, a lower or unchanged one as no fuel.)
   // A measured fill whose blend isn't settled yet: the question about the
   // pumps, or the wait for (and check of) the engine's new blend.
+  // Only History's newest fill, while it is still the one being measured.
   bool fill_open() const {
-    return x_.observed[0] >= 0 && !after_fill_ && !held_ && !level_unsure_ &&
-           (ask_split_ || e_wait_ || x_.check == 2);
+    return fill_open_ && x_.observed[0] >= 0 && !after_fill_ && !held_ && !level_unsure_ &&
+           (ask_split_ || e_wait_ || x_.check == 2 || yes_watch_);
   }
   bool more_than_measured(double level) const {
     return x_.observed[0] >= 0 && level - (fill_ref_ + x_.observed[0]) >= kLevelMoved;
@@ -1511,10 +1733,16 @@ class FuelMenu {
   void more_fuel(double level) {
     const double observed = level - fill_ref_;
     x_.observed[0] = observed; fill_observed_ = observed;
-    const bool was_asking = ask_split_;
-    ask_split_ = false;
-    if (!was_asking && amount_matches(level)) return;  // still the plan's fill
+    rise_seen_ = false;
+    if (amount_matches(level)) {
+      // Still the plan's fill. One measured short (the gauge stopped on the
+      // way up) is checked as usual now, never taken as a confirmed blend.
+      if (short_fill_) reopen_fill();
+      return;
+    }
+    ask_split_ = false; yes_watch_ = false; short_fill_ = false;
     e_wait_ = true; mismatch_ = true; auto_pending_ = false;
+    make_manual_stale();
     retire_check();
     me_prefs q = model_.prefs();
     if (q.history_count && q.history[0].status == ME_FILL_MATCHED) {
@@ -1524,12 +1752,38 @@ class FuelMenu {
     notice_ = dash_notice_ = model_.prefs().ethanol_manual ? "More fuel than the plan: enter Ethanol in tank."
                                                            : "More fuel than the plan: waiting for ethanol.";
   }
+  // A fill first measured short whose level then settled at the plan's
+  // amount: the question about the pumps, or the wait for the engine's new
+  // blend and History's check, as for a fill measured that way at once.
+  void reopen_fill() {
+    short_fill_ = false; mismatch_ = false;
+    anchor_engine();
+    const me_prefs& p = model_.prefs();
+    if (p.ethanol_manual) {
+      if (!e_entered_ && !p.level_manual) ask_split();
+      else if (!e_entered_) { me_manual(&model_.state, 1, fill_blend_); manual_stale_ = false; e_wait_ = false; }
+      return;
+    }
+    e_wait_ = far(fill_blend_, e_ref_, 1);
+    me_prefs q = p;
+    if (q.history_count && q.history[0].status == ME_FILL_UNVERIFIED) {
+      q.history[0].status = ME_FILL_MATCHED; q.history[0].measured_mp = 0;
+      if (model_.update_prefs(q)) x_.check = 2;
+    }
+    c_run_.reset();
+    notice_ = dash_notice_ = NULL;
+  }
   void measured_fill(double level) {
     after_fill_ = false; last_ok_ = false;
-    if (level - fill_ref_ < kLevelMoved) { e_wait_ = false; mismatch_ = false; resume_prev_check(); owed_blend_wait(); return; }
+    if (level - fill_ref_ < kLevelMoved) {
+      e_wait_ = false; mismatch_ = false; resume_prev_check(); restore_owed(); owed_blend_wait();
+      return;
+    }
     anchor_engine();  // the fill is measured now: only later engine answers are its blend
     fill_observed_ = level - fill_ref_;
+    const bool owed_unknown = corroborate();
     record_fill(amount_matches(level));
+    if (owed_unknown) blend_unknown();
   }
   // The driver says no fuel went in after Fill done (the car still reports
   // the level the fill was planned on): end the waits and plan from the tank
@@ -1550,12 +1804,14 @@ class FuelMenu {
     // was says nothing on its own, so the driver presses again to confirm.
     if (rose_ && !(nofuel_armed_ && nofuel_shown_ && now_ - nofuel_armed_ <= kConfirmMs)) {
       nofuel_armed_ = now_ ? now_ : 1; nofuel_shown_ = false;
-      notice_ = "Fuel was reported. Press again if none went in.";
+      notice_ = kNoFuelAgain;
       return;
     }
     nofuel_armed_ = 0; nofuel_shown_ = false;
     after_fill_ = false; e_wait_ = false; mismatch_ = false; last_ok_ = false; level_unsure_ = false; rose_ = false;
+    cancelled_ = false;
     resume_prev_check();
+    restore_owed();  // an earlier fill's blend still owed, with its baseline
     owed_blend_wait();
     notice_ = "No fuel added: planning from the tank as it is.";
   }
@@ -1630,12 +1886,18 @@ class FuelMenu {
     }
     if (level_unsure_ && level_usable(r) && level_settled() && r.remaining - fill_ref_ >= kLevelMoved) {
       level_unsure_ = false;  // the fuel that went in, measured: the blend counts from here
-      retire_check();         // and an earlier fill's check set aside no longer applies
-      anchor_engine();
+      fuel_went_in();         // and an earlier fill's check set aside no longer applies
     }
     // More fuel settled in after the fill was measured (Auto or Manual):
     // the fill is the new total, checked again against the plan.
     if (fill_open() && level_usable(r) && level_settled() && more_than_measured(r.remaining)) more_fuel(r.remaining);
+    // A higher reading that didn't last: once the level settles at the
+    // measured amount again, it no longer holds anything up.
+    if (rise_seen_ && level_usable(r) && level_settled() && !more_than_measured(r.remaining)) rise_seen_ = false;
+    // After Yes, the level has settled again without more fuel.
+    if (yes_watch_ && level_usable(r) && level_since_ && now_ - (level_since_ > yes_at_ ? level_since_ : yes_at_) >= kLevelSettleMs &&
+        !more_than_measured(r.remaining))
+      yes_watch_ = false;
     // After Fill done, a steady blend that isn't the last plan's says the
     // tank changed: that plan is never held again, also after a failed read
     // or a restart (it's no longer saved).
@@ -1653,12 +1915,15 @@ class FuelMenu {
       double by = half < 0 ? -half : half;
       if (mismatch_ || by < 1) by = 1;
       if (by > 5) by = 5;
-      const bool moved = far(e_run_.lo, e_ref_, by) && far(e_run_.hi, e_ref_, by);
+      // Away from the blend before the fill, and from an older one the engine
+      // may still read (an earlier fill's, not yet at the sensor).
+      const bool moved = far(e_run_.lo, e_ref_, by) && far(e_run_.hi, e_ref_, by) &&
+                         (e_alt_ < 0 || (far(e_run_.lo, e_alt_, by) && far(e_run_.hi, e_alt_, by)));
       const bool as_planned = !mismatch_ && fabs(e_run_.lo - fill_blend_) <= 1 && fabs(e_run_.hi - fill_blend_) <= 1;
       const uint64_t from = e_run_.at > e_wait_at_ ? e_run_.at : e_wait_at_;
       const bool long_steady = e_wait_at_ && e_run_.last >= from + kLongSettleMs;
       if (e_run_.fresh(now_) && e_run_.span() >= kBlendSettleMs && (moved || as_planned || long_steady)) {
-        e_wait_ = false; mismatch_ = false; auto_pending_ = false; ask_split_ = false;
+        e_wait_ = false; mismatch_ = false; auto_pending_ = false; ask_split_ = false; e_alt_ = -1;
         c_run_ = e_run_;  // the same steady answers (all after the fill's evidence) start the blend check
       }
     }
@@ -1714,6 +1979,8 @@ class FuelMenu {
       const double ref = held_ ? held_view_.remaining : fill_ref_;
       if (r.remaining - ref >= kLevelMoved) rose_ = true;
     }
+    // Any read above what the open fill measured, even one that doesn't settle.
+    if (fill_open() && more_than_measured(r.remaining)) rise_seen_ = true;
     // Settled = stayed within kSettleBand: gauge noise of a few hundredths
     // doesn't restart it, a climb or a drop does.
     if (level_since_) {
@@ -1772,15 +2039,16 @@ class FuelMenu {
     // Also when the recipe can't be pumped as shown: another blend may be.
     if ((v.phase == ME_IMPOSSIBLE || too_small(v)) && !awaiting_level() && !last_shown())
       row("Use closest reachable blend", Closest);
+    // Start and Done show the amounts they act on (bound to the frame shown).
     if (v.phase == ME_READY && !awaiting_level()) {
-      row("Start fueling: hold plan", StartFill);
-      row("Done fueling: update tank", Filled);
+      row("Start fueling: hold plan", StartFill, amounts_text(v));
+      row("Done fueling: update tank", Filled, amounts_text(v));
     } else if (resumable()) {
-      row("Start fueling: hold plan", StartFill);
+      row("Start fueling: hold plan", StartFill, amounts_text(last_view_));
     }
     if (can_say_no_fuel()) row("No fuel added: plan again", NoFuel);
     if (asking_split()) {
-      if (split_known()) row("Yes, pumped as shown", SplitYes, split_text());
+      if (split_known()) row(split_about() ? "Yes, pumped about this" : "Yes, pumped as shown", SplitYes, split_text());
       row("No / not sure", SplitNo);
     }
   }
@@ -1792,7 +2060,12 @@ class FuelMenu {
     line(level_help());
     if (p.ethanol_manual) {
       if (model_.state.manual_ethanol_set || adjust_ == EthanolValue)
-        number_row("Ethanol in tank", EthanolValue, model_.state.manual_ethanol);
+        number_row("Ethanol in tank", EthanolValue, adjust_ == EthanolValue ? draft_ : model_.state.manual_ethanol);
+      else if (manual_stale_ && has_fallback_) {
+        // An entry from before a fill: shown as the previous one, not the tank's.
+        snprintf(ethanol_text_, sizeof ethanol_text_, "Enter new (was E%.0f)", fallback_);
+        row("Ethanol in tank", EthanolValue, ethanol_text_);
+      }
       else row("Ethanol in tank", EthanolValue, "Not entered");
     } else {
       row("Ethanol in tank", EthanolValue, r.has_ethanol ? percent(r.ethanol, ethanol_text_) : ethanol_short(), true);
@@ -1910,6 +2183,7 @@ class FuelMenu {
     r.status = check ? ME_FILL_MATCHED : ME_FILL_UNVERIFIED;
     p.history[0] = r; p.history_count = n + 1;
     x_.check = model_.update_prefs(p) && check ? 2 : 0;
+    fill_open_ = true;  // this fill is the one still being measured
     c_run_.reset();
   }
   // No fuel went in: an earlier fill's check that was underway carries on.
@@ -1933,7 +2207,15 @@ class FuelMenu {
   }
   void keep_auto_baseline() {
     keeps_baseline_ = !after_fill_ && (auto_pending_ || e_wait_);
-    if (keeps_baseline_) auto_pending_ = true;
+    if (!keeps_baseline_) { owed_.valid = false; return; }
+    auto_pending_ = true;
+    // What that earlier fill owes, as a unit: if no fuel goes in now, it
+    // comes back whole (restore_owed); if fuel does, it is the new fill's
+    // starting blend (corroborate). The oldest one set aside stays.
+    if (!owed_.valid) {
+      owed_.valid = true; owed_.mismatch = mismatch_;
+      owed_.ref = fill_ref_; owed_.added = fill_added_; owed_.blend = fill_blend_; owed_.eref = e_ref_; owed_.ealt = e_alt_;
+    }
   }
   void resume_prev_check() {
     const me_prefs& p = model_.prefs();
@@ -2263,7 +2545,9 @@ class FuelMenu {
       // Start from what is known: the last entry, else a sensible guess.
       case EthanolValue:
         if (model_.state.manual_ethanol_set) draft_ = model_.state.manual_ethanol;
-        else if (has_fallback_) draft_ = fallback_;
+        // An entry from before a fill is where the editor starts, not a
+        // value: it has to be turned to (and back) before it counts.
+        else if (has_fallback_) { draft_ = fallback_; guess_ = manual_stale_; }
         else draft_ = p.gas;  // the gasoline pump's blend: a real choice, press to take it
         break;
       case Remaining:
@@ -2343,10 +2627,17 @@ class FuelMenu {
     switch (id) {
       case Remaining: {
         const bool ok = me_manual(&model_.state, 0, value) != 0;
-        if (ok && after_fill_) measured_fill(value);  // a level entered after the fill measures it
-        else if (ok && fill_open() && more_than_measured(value)) more_fuel(value);  // more than was measured
-        if (ok && level_unsure_) { level_unsure_ = false; anchor_engine(); }  // the amount, entered; the blend still waits
-        return ok;
+        if (!ok) return false;
+        rise_seen_ = false;  // the entered level is the amount now
+        if (after_fill_) {
+          measured_fill(value);  // a level entered after the fill measures it
+          if (level_unsure_) { level_unsure_ = false; anchor_engine(); }  // that fill's amount covers it
+        } else if (level_unsure_) {
+          resolve_unsure(value);  // after a Cancel: fuel went in, or none did
+        } else if (fill_open() && more_than_measured(value)) {
+          more_fuel(value);  // more than was measured
+        }
+        return true;
       }
       case EthanolValue: {
         const bool ok = me_manual(&model_.state, 1, value) != 0;

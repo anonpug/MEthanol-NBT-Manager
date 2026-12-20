@@ -301,7 +301,7 @@ void plan_with_car_level() {
   assert(last_plan(d.dashboard()));  // counted once the level has held 20 s
   settle(d); d.draw();
   // The gauge saw the total; the driver confirms the two pumps' amounts.
-  assert(same(d.dashboard().ethanol, "E20") && same(d.dashboard().reason, "Pumped as shown?"));
+  assert(same(d.dashboard().ethanol, "--") && same(d.dashboard().reason, "Pumped as shown?"));
   d.open(FuelMenu::Plan); d.press("Yes, pumped as shown");
   assert(same(d.dashboard().ethanol, "E40") && same(d.dashboard().reason, "Tank is full"));
   // Fill type: Full -> Partial -> Minimum -> Full.
@@ -701,7 +701,7 @@ void conflict_pauses_held_plan() {
   now += 1000; d.feed.set(3, 59); engine.set(10); d.draw();
   x = d.dashboard();
   assert(!x.reason && !same(x.flex, "--"));
-  assert(!same(x.footer, "Fuel in tank is more than Tank size. Check Tank page.") &&
+  assert(!same(x.footer, "More fuel than Tank size: check Tank page.") &&
          !same(x.footer, "Plan paused: check Tank size"));
   (d.dashboard(), d.ui.dashboard_event(kNavSelect));
   assert(!d.ui.plan_held());
@@ -1094,7 +1094,7 @@ void post_fill_needs_new_inputs() {
     d.press("Done fueling: update tank");
     settle(d);                                               // 25 L has held 20 s
     methanol::Dashboard x = d.dashboard();
-    assert(same(x.ethanol, "E10") && same(x.reason, "Enter ethanol") && same(x.flex, "--"));
+    assert(same(x.ethanol, "--") && same(x.reason, "Enter ethanol") && same(x.flex, "--"));
     assert(same(x.footer, "Fill didn't match the plan: check ethanol"));
     d.capture_dashboard("dashboard-fill-mismatch");
     d.open(FuelMenu::Tank); d.press("Ethanol in tank"); d.turn(8); d.key(kNavSelect);  // E18, entered
@@ -1209,7 +1209,7 @@ void fill_done_checks_the_tank() {
     assert(d.ui.plan_held());
     now += 1000; d.feed.set(2, 65); engine.set(10);  // more than the 60 L Tank size
     (d.dashboard(), d.ui.dashboard_event(kNavSelect));
-    assert(d.ui.plan_held() && same(d.ui.notice(), "Fuel in tank is more than Tank size. Check Tank page."));
+    assert(d.ui.plan_held() && same(d.ui.notice(), "More fuel than Tank size: check Tank page."));
     assert(same(d.dashboard().footer, "Plan paused: check Tank size"));
     now += 1000; d.feed.set(3, 59); engine.set(10);
     (d.dashboard(), d.ui.dashboard_event(kNavSelect));
@@ -1499,7 +1499,7 @@ void engine_ethanol_settings() {
     d.open(FuelMenu::Tank);
     d.press("Ethanol source");
     d.press("Ethanol in tank"); d.turn(5); d.key(kNavSelect);
-    assert(same(d.value("Ethanol in tank"), "E15") && !memcmp(store.bytes.data(), "MEW8", 4));
+    assert(same(d.value("Ethanol in tank"), "E15") && !memcmp(store.bytes.data(), "MEW9", 4));
   }
   {
     // MEW3: Manual was picked, and is kept.
@@ -1952,7 +1952,7 @@ void mew6_round_trip_and_mew5_load() {
     now += 1500; engine.set(37); d.dashboard();
     (d.dashboard(), d.ui.dashboard_event(kNavSelect)); assert(!d.ui.plan_held());        // a Fill done, unresolved
   }
-  assert(store.bytes.size() == methanol::Workspace::PreferenceBytes && !memcmp(store.bytes.data(), "MEW8", 4));
+  assert(store.bytes.size() == methanol::Workspace::PreferenceBytes && !memcmp(store.bytes.data(), "MEW9", 4));
   methanol::Workspace w; assert(w.decode(store.bytes.data(), unsigned(store.bytes.size())));
   const methanol::Workspace::Extras& x = w.extras();
   assert(x.check == 1 && x.check_station == 1 && x.station == 1);
@@ -1961,7 +1961,8 @@ void mew6_round_trip_and_mew5_load() {
   std::vector<unsigned char> again(methanol::Workspace::PreferenceBytes);
   assert(w.encode(again.data(), unsigned(again.size())) && again == store.bytes);
   {  // the same record tagged MEW6 (0.4.0-beta.3) loads the same
-    std::vector<unsigned char> m6 = store.bytes;
+    // MEW6 is MEW9 without its last eight words.
+    std::vector<unsigned char> m6(store.bytes.begin(), store.bytes.begin() + methanol::Workspace::Mew8Bytes);
     // MEW6 had no plan pump blends: that word was always 0.
     memset(m6.data() + methanol::Workspace::Mew4Bytes - 4 + 132, 0, 4);
     reseal(m6, "MEW6");
@@ -2639,9 +2640,10 @@ void b4_p1_08_manual_fill_asks_about_the_split() {
   now += 2000; d.feed.set(2, 60); engine.set(10); d.dashboard();
   press_fuel(d); assert(!d.ui.plan_held());
   settle(d, &engine);
-  assert(same(d.dashboard().reason, "Pumped as shown?") && same(d.dashboard().ethanol, "E10"));
+  // The E10 entered before the fill is no longer the tank's: shown as unknown.
+  assert(same(d.dashboard().reason, "Pumped as shown?") && same(d.dashboard().ethanol, "--"));
   d.open(FuelMenu::Plan); d.press("No / not sure");
-  assert(same(d.dashboard().reason, "Enter ethanol") && same(d.dashboard().ethanol, "E10"));
+  assert(same(d.dashboard().reason, "Enter ethanol") && same(d.dashboard().ethanol, "--"));
 }
 
 // P1-09: a failed read restarts the 20 s the level must hold.
@@ -3153,7 +3155,7 @@ void b6_12_converted_split_is_about() {
   settle(d, &engine);
   d.open(FuelMenu::Tank); d.press("Units"); assert(same(d.value("Units"), "US gallons"));
   const methanol::Dashboard x = d.dashboard();
-  assert(same(x.reason, "Pumped as shown?") && x.reason_detail && !strncmp(x.reason_detail, "About", 5));
+  assert(same(x.reason, "Pumped about this?") && x.reason_detail && !strncmp(x.reason_detail, "Flex ", 5));
 }
 // B6-15: boundary blends the pumps can make are not missed.
 void b6_15a_no_station_change_for_a_reachable_blend() {

@@ -19,13 +19,15 @@ namespace preference_store {
 namespace {
 
 // The settings this build writes. Builds up to 0.4.0-beta.3 read and write
-// only kLegacyName, and 0.4.0-beta.4 only kPreviousName (MEW7); each rejects
-// a newer record and replaces a record it can't read with its own on its
-// first save. Writing kName instead keeps a rollback from erasing newer
-// settings: an older build edits its own file, this one keeps its own.
-// When kName doesn't exist yet, kPreviousName (then kLegacyName) is read
-// once; neither is ever written.
-const char kName[] = "methanol-settings-v8.bin";
+// only kLegacyName, 0.4.0-beta.4 only kPreviousName (MEW7), and 0.4.0-beta.5
+// to beta.7 only kV8Name (MEW8); each rejects a newer record and replaces a
+// record it can't read with its own on its first save. Writing kName
+// instead keeps a rollback from erasing newer settings: an older build edits
+// its own file, this one keeps its own. When kName doesn't exist yet,
+// kV8Name, then kPreviousName, then kLegacyName is read once; none of them
+// is ever written.
+const char kName[] = "methanol-settings-v9.bin";
+const char kV8Name[] = "methanol-settings-v8.bin";
 const char kPreviousName[] = "methanol-settings.bin";
 const char kLegacyName[] = "methanol-preferences.bin";
 const char kStage[] = ".methanol-prefs-";
@@ -158,7 +160,7 @@ class Directory {
 };
 
 bool supported_size(off_t n) {
-  return n == Workspace::PreferenceBytes || n == Workspace::Mew5Bytes || n == Workspace::Mew4Bytes ||
+  return n == Workspace::PreferenceBytes || n == Workspace::Mew8Bytes || n == Workspace::Mew5Bytes || n == Workspace::Mew4Bytes ||
          n == Workspace::Mew3Bytes ||
          n == Workspace::LegacyPreferenceBytes ||
          n == ME_PREF_BYTES || n == ME_PREF_V1_BYTES;
@@ -268,6 +270,7 @@ Result load(Launch launch, Workspace& startup) {
   if (!folder.attach()) return result(Status::InvalidDirectory);
   const char* name = kName;
   Result entry = gated_result(folder);
+  if (entry.status == Status::Missing) { name = kV8Name; entry = gated_result(folder, name); }
   if (entry.status == Status::Missing) { name = kPreviousName; entry = gated_result(folder, name); }
   if (entry.status == Status::Missing) { name = kLegacyName; entry = gated_result(folder, name); }
   if (entry.status != Status::Ok) return entry;

@@ -29,10 +29,14 @@ struct Workspace {
   // It is written to its own file (preference_store.cpp), so an older build
   // never reads or replaces it. MEW8 is MEW7's layout with more fueling
   // flags and, in MEW7's reserved last word, the pump blends the held or
-  // last plan was made with; it too has its own file.
-  enum { FillMemoWords = 12, Mew5ExtraWords = 16, ExtraWords = 34, Mew3Bytes = ME_PREF_BYTES + 20,
+  // last plan was made with; it too has its own file. MEW9 is MEW8 plus
+  // eight words before the checksum (Mew9Words): more fueling state (a
+  // hand-entered blend from before a fill, the fill History is still
+  // checking, an earlier fill's blend Auto still owes), in its own file.
+  enum { FillMemoWords = 12, Mew5ExtraWords = 16, ExtraWords = 34, Mew9Words = 8, Mew3Bytes = ME_PREF_BYTES + 20,
          Mew4Bytes = Mew3Bytes + FillMemoWords * 4, Mew5Bytes = Mew4Bytes + Mew5ExtraWords * 4,
-         PreferenceBytes = Mew4Bytes + ExtraWords * 4, LegacyPreferenceBytes = ME_PREF_BYTES + 12 };
+         Mew8Bytes = Mew4Bytes + ExtraWords * 4, PreferenceBytes = Mew8Bytes + Mew9Words * 4,
+         LegacyPreferenceBytes = ME_PREF_BYTES + 12 };
   enum { Stations = 3, Buttons = 4 };
   struct Extras {
     unsigned buttons[Buttons] = {30, 40, 50, 60};  // the dashboard's target buttons (E%)
@@ -76,6 +80,21 @@ struct Workspace {
     double plan_remaining = 0, plan_final = 0, plan_target = 0, plan_ethanol = 0, plan_flex = 0, plan_gas = 0;
     double manual_level = 0;  // Fuel in tank as entered by hand (ManualLevel)
     double plan_gas_pct = -1, plan_flex_pct = -1;  // the plan's pump blends; -1 = unknown (before MEW8)
+    // MEW9. ManualStale: the hand-entered blend (the record's ethanol word)
+    // is from before a fill: only where the editor starts. StaleWait: the
+    // wait for an entry that set up. FillOpen: History's newest fill is the
+    // one still being measured or checked. Owed: an earlier fill's blend Auto
+    // still owes, set aside by a Done or Cancel not yet known to have added
+    // fuel (OwedMismatch: that blend is unknown). YesWatch: the split was just
+    // confirmed; a rise before the level settles again is part of that fill.
+    // RiseSeen: the car reported more than the fill measured, not settled yet.
+    // ShortFill: the fill was measured short of its plan (more may still settle).
+    enum { ManualStale = 1, StaleWait = 2, FillOpen = 4, Owed = 8, OwedMismatch = 16, YesWatch = 32,
+           RiseSeen = 64, ShortFill = 128, All2 = 255 };
+    uint32_t flags2 = 0;
+    bool v9 = false;  // decoded from MEW9 (flags2 and the words below are known)
+    double owed_ref = 0, owed_added = 0, owed_blend = 0, owed_eref = 0;
+    double owed_ealt = -1, e_alt = -1;  // a second blend that is not the new one; -1 = none
   };
   const FillMemo& fill_memo() const { return memo_; }
   void set_fill_memo(const FillMemo& m) { memo_ = m; }
@@ -153,7 +172,7 @@ struct Workspace {
   // before any vehicle or view context has been applied.
   bool encode(unsigned char* out, unsigned size) const {
     if (!out || size != PreferenceBytes || !me_encode_prefs(&prefs(), out + 16)) return false;
-    memcpy(out, "MEW8", 4);
+    memcpy(out, "MEW9", 4);
     if (!encode_extras(out + Mew4Bytes - 4)) return false;
     put32(out + Mew4Bytes - 4 + 132, pump_word(memo_.plan_gas_pct, memo_.plan_flex_pct));
     {
@@ -166,12 +185,23 @@ struct Workspace {
         put32(m + 4 + i * 4, values[i] >= 0 && values[i] <= kMemoMax ? uint32_t(values[i] * 1000. + .5) : 0);
       if (memo_.flags & ~uint32_t(FillMemo::All)) return false;
     }
+    {
+      if (memo_.flags2 & ~uint32_t(FillMemo::All2)) return false;
+      unsigned char* n = out + Mew8Bytes - 4;
+      const double owed[4] = {memo_.owed_ref, memo_.owed_added, memo_.owed_blend, memo_.owed_eref};
+      put32(n, memo_.flags2);
+      for (unsigned i = 0; i < 4; ++i) put32(n + 4 + i * 4, milli(owed[i]));
+      put32(n + 20, plus_one(memo_.owed_ealt));
+      put32(n + 24, plus_one(memo_.e_alt));
+      put32(n + 28, 0);
+    }
     put32(out + 4, accent_);
     put32(out + 12, manager_accent_);
     const bool ethanol = state.prefs.ethanol_manual && state.manual_ethanol_set &&
                          state.manual_ethanol >= 0 && state.manual_ethanol <= 100;
+    // A blend from before a fill is kept as the editor's start (ManualStale).
     put32(out + 8, ethanol ? uint32_t(state.manual_ethanol * 1000. + .5) + 1 :
-                   state.prefs.ethanol_manual ? 0 : fallback_ethanol_);
+                   state.prefs.ethanol_manual && !(memo_.flags2 & FillMemo::ManualStale) ? 0 : fallback_ethanol_);
     put32(out + size - 4, checksum(out, size - 4));
     return true;
   }
@@ -183,13 +213,27 @@ struct Workspace {
     bool choice = false;
     FillMemo memo;
     Extras extras;
-    if (size == PreferenceBytes || size == Mew5Bytes || size == Mew4Bytes) {
-      const bool v8 = size == PreferenceBytes && !memcmp(data, "MEW8", 4);
-      const bool v7 = v8 || (size == PreferenceBytes && !memcmp(data, "MEW7", 4));
-      const char* tag = size == PreferenceBytes ? (v8 ? "MEW8" : v7 ? "MEW7" : "MEW6") : size == Mew5Bytes ? "MEW5" : "MEW4";
+    if (size == PreferenceBytes || size == Mew8Bytes || size == Mew5Bytes || size == Mew4Bytes) {
+      const bool v9 = size == PreferenceBytes;
+      const bool v8 = v9 || (size == Mew8Bytes && !memcmp(data, "MEW8", 4));
+      const bool v7 = v8 || (size == Mew8Bytes && !memcmp(data, "MEW7", 4));
+      const char* tag = v9 ? "MEW9" : size == Mew8Bytes ? (v8 ? "MEW8" : v7 ? "MEW7" : "MEW6") : size == Mew5Bytes ? "MEW5" : "MEW4";
       if (memcmp(data, tag, 4) || get32(data + size - 4) != checksum(data, size - 4)) return false;
       if (size != Mew4Bytes &&
-          !decode_extras(data + Mew4Bytes - 4, size == PreferenceBytes ? (v8 ? 8 : v7 ? 7 : 6) : 5, &extras)) return false;
+          !decode_extras(data + Mew4Bytes - 4, size == Mew5Bytes ? 5 : v8 ? 8 : v7 ? 7 : 6, &extras)) return false;
+      if (v9) {
+        const unsigned char* n = data + Mew8Bytes - 4;
+        memo.v9 = true;
+        memo.flags2 = get32(n);
+        if (memo.flags2 & ~uint32_t(FillMemo::All2) || get32(n + 28)) return false;
+        double* owed[4] = {&memo.owed_ref, &memo.owed_added, &memo.owed_blend, &memo.owed_eref};
+        for (unsigned i = 0; i < 4; ++i) {
+          const uint32_t v = get32(n + 4 + i * 4);
+          if (v > uint32_t(kMemoMax * 1000.)) return false;
+          *owed[i] = v / 1000.;
+        }
+        if (!un_plus_one(get32(n + 20), &memo.owed_ealt) || !un_plus_one(get32(n + 24), &memo.e_alt)) return false;
+      }
       if (v8 && !unpump_word(get32(data + Mew4Bytes - 4 + 132), &memo.plan_gas_pct, &memo.plan_flex_pct)) return false;
       const unsigned char* m = data + Mew3Bytes - 4;
       memo.flags = get32(m);
@@ -233,6 +277,13 @@ private:
   Extras extras_;
   static constexpr double kMemoMax = 1000.;  // liters or percent
   static uint32_t milli(double v) { return v >= 0 && v <= kMemoMax ? uint32_t(v * 1000. + .5) : 0; }
+  // A blend that may be absent: milli-percent + 1, 0 = none.
+  static uint32_t plus_one(double e) { return e >= 0 && e <= 100 ? uint32_t(e * 1000. + .5) + 1 : 0; }
+  static bool un_plus_one(uint32_t w, double* e) {
+    if (w > 100001) return false;
+    *e = w ? (w - 1) / 1000. : -1;
+    return true;
+  }
   bool encode_extras(unsigned char* m) const {
     const Extras& x = extras_;
     for (unsigned i = 0; i < Buttons; ++i) if (x.buttons[i] > 100) return false;
