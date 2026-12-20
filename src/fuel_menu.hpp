@@ -107,7 +107,10 @@ class FuelMenu {
         restore_fill(fresh.fill_memo());
       }
     }
-    saved_valid_ = model_.encode(saved_, sizeof saved_) && !outdated;  // what the store holds, or defaults
+    // What the store holds, or defaults, including the restored fueling
+    // state: a wait that later ends on its own is then seen as a change.
+    model_.set_fill_memo(fill_memo());
+    saved_valid_ = model_.encode(saved_, sizeof saved_) && !outdated;
     if (outdated) persist();
     refresh();
   }
