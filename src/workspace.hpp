@@ -67,7 +67,10 @@ struct Workspace {
            // MEW8: a fill completed with Manual ethanol whose blend the engine
            // hasn't confirmed (Auto waits for it), and a fuel level left in
            // doubt by a Cancel (more fuel reported, then less or none).
-           AutoPending = 512, LevelUnsure = 1024, All = 2047 };
+           // And with Manual ethanol and the car's level: a fill whose amount
+           // matched, waiting for the driver to say the two pumps' amounts were
+           // pumped as shown (the gauge sees only the total).
+           AutoPending = 512, LevelUnsure = 1024, AskSplit = 2048, All = 4095 };
     uint32_t flags = 0;
     double fill_ref = 0, fill_added = 0, fill_blend = 0, e_ref = 0;
     double plan_remaining = 0, plan_final = 0, plan_target = 0, plan_ethanol = 0, plan_flex = 0, plan_gas = 0;

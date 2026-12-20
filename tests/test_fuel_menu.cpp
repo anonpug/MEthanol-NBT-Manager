@@ -289,6 +289,9 @@ void plan_with_car_level() {
   d.feed.set(8, 60); now += 1000; d.draw();  // 30 L in, as planned
   assert(last_plan(d.dashboard()));  // counted once the level has held 20 s
   settle(d); d.draw();
+  // The gauge saw the total; the driver confirms the two pumps' amounts.
+  assert(same(d.dashboard().ethanol, "E20") && same(d.dashboard().reason, "Pumped as shown?"));
+  d.open(FuelMenu::Plan); d.press("Yes, pumped as shown");
   assert(same(d.dashboard().ethanol, "E40") && same(d.dashboard().reason, "Tank is full"));
   // Fill type: Full -> Partial -> Minimum -> Full.
   d.press("Fill"); assert(same(d.value("Fill"), "Partial fill") && same(d.value("Fill amount"), "5.00 gal"));
@@ -935,7 +938,14 @@ void restart_keeps_fueling_state() {
     FakeEngine e2; Dial r(&e2); r.ui.use_store(&store);
     now += 1000; r.feed.set(1, 60); r.draw();                      // the full tank arrives
     settle(r); r.draw();
-    assert(same(r.dashboard().ethanol, "E40"));
+    assert(same(r.dashboard().reason, "Pumped as shown?"));
+    {  // the question survives a restart, with its amounts
+      FakeEngine e4; Dial q(&e4); q.ui.use_store(&store);
+      now += 1000; q.feed.set(1, 60); q.draw();
+      assert(same(q.dashboard().reason, "Pumped as shown?") && same(q.dashboard().reason_detail, r.dashboard().reason_detail));
+      q.open(FuelMenu::Plan); q.press("Yes, pumped as shown");
+      assert(same(q.dashboard().ethanol, "E40"));
+    }
     FakeEngine e3; Dial again(&e3); again.ui.use_store(&store);
     now += 600000; again.feed.set(1, 45); again.draw();            // after a drive
     const methanol::Dashboard x = again.dashboard();
