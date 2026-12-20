@@ -149,7 +149,8 @@ class Directory {
 };
 
 bool supported_size(off_t n) {
-  return n == Workspace::PreferenceBytes || n == Workspace::Mew4Bytes || n == Workspace::Mew3Bytes ||
+  return n == Workspace::PreferenceBytes || n == Workspace::Mew5Bytes || n == Workspace::Mew4Bytes ||
+         n == Workspace::Mew3Bytes ||
          n == Workspace::LegacyPreferenceBytes ||
          n == ME_PREF_BYTES || n == ME_PREF_V1_BYTES;
 }
@@ -169,9 +170,11 @@ void archive_pending(Workspace& copy) {
   if (n > ME_HISTORY_COUNT) return;
   for (unsigned i = 0; i < n; ++i) {
     me_fill_record& record = copy.state.prefs.history[i];
-    // The car's newest fill stays MATCHED while MEW5 says it is still being
-    // checked against the engine's reading after a drive.
-    if (i == 0 && record.status == ME_FILL_MATCHED && copy.extras().check == 2) continue;
+    // The car's newest fill stays MATCHED while the record says it is still
+    // being checked against the engine's reading after a drive, or that
+    // check is set aside until a newer Fill done is known.
+    const Workspace::Extras& x = copy.extras();
+    if (i == 0 && record.status == ME_FILL_MATCHED && (x.check == 2 || (x.check == 1 && x.prev_valid))) continue;
     if (record.status == ME_FILL_PLANNED || record.status == ME_FILL_MATCHED) {
       record.status = ME_FILL_UNVERIFIED;
       record.measured_mp = 0;

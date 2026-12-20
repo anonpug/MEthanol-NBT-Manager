@@ -21,7 +21,7 @@ at the pump) comes back where it was. The car's fuel level and the engine's
 reading are not kept; they are read again. Also kept: the dashboard's four
 target buttons, Max blend, the three pump stations, the fill history, and a
 fill still being checked against the engine's reading after a drive. Record
-`MEW5` (`ME_PREF_BYTES + 132` bytes): magic, accent, tank ethanol
+`MEW6` (`ME_PREF_BYTES + 204` bytes): magic, accent, tank ethanol
 (milli-percent + 1, 0 = none), Manager accent (0 = unknown), preferences
 (including the 8-fill history), the fueling state (flags, then eleven
 milli-liter or milli-percent values: fill reference level, amount added, blend
@@ -29,17 +29,29 @@ and pre-fill ethanol; the plan's level, total, target, ethanol, flex and gas;
 the hand-entered Fuel in tank), the extras (one byte per target button; Max
 blend, station in use, stations saved and the check stage; each station's
 gasoline and flex blends; the checked fill's pre-fill level and ethanol, pump
-blends, flex and gas added and target; the suggested flex blend + 1, 0 = none),
-FNV-1a checksum. The app saves it when a press changes it, and when a wait or a
-blend check ends on its own. A fill recorded as matched stays so across a
-restart only while the record says it is being checked; otherwise it loads as
-not checked. `MEW4` (`ME_PREF_BYTES + 68`) loads with the default buttons, no
-Max blend and its pump blends as station 1. `MEW3` (`ME_PREF_BYTES + 20`),
+blends, flex and gas added and target; the suggested flex blend + 1 (0 = none)
+with the station that fill used in its top byte; an earlier check set aside
+by a *Fill done* whose fill isn't known yet, with its station and the same
+values; the liters the car measured going in for each history entry + 1,
+0 = not measured; a reserved zero word), FNV-1a checksum. The app saves it when
+a press changes it, and when a wait or a blend check ends on its own. A fill
+recorded as matched stays so across a restart only while the record says it is
+being checked, or set aside for a newer *Fill done*; otherwise it loads as not
+checked. `MEW5` (`ME_PREF_BYTES + 132`) loads without a pump suggestion (it
+kept no station for one), with a check underway taken as the station in use.
+`MEW4` (`ME_PREF_BYTES + 68`) loads with the default buttons, no Max blend and
+its pump blends as station 1. `MEW3` (`ME_PREF_BYTES + 20`),
 `MEW2`, `MEW1` and bare preference records still load, with no fueling state. In `MEW2` and older records, Manual ethanol was
 the only choice, not a choice the user made, so the native build (0.3.0 and
 later) opens them with the ethanol source on Auto and keeps the entered value
 for Manual. When NBT Manager's accent setting differs from the one saved,
 Manager's wins and the record is updated once.
+
+**Rolling back.** An older build can't read a newer record and starts from its
+defaults: the first setting changed there writes its own, older record, and
+what it doesn't know (for example target buttons, stations, History and a check
+underway, from a build before `MEW6`) is lost. After rolling back, don't
+change settings on the older build if you plan to return.
 
 ## Contract
 

@@ -175,7 +175,7 @@ int main() {
   assert(preferences.encode(encoded, sizeof(encoded)));
   output(file, encoded, sizeof(encoded));
   assert(disk_state().prefs().history[0].status == ME_FILL_UNVERIFIED);
-  // ...except the newest fill while MEW5 says the car is still checking it
+  // ...except the newest fill while the record says the car is still checking it
   // against the engine's reading after a drive.
   {
     Workspace checking = preferences;
@@ -188,6 +188,26 @@ int main() {
     const Workspace back = disk_state();
     assert(back.prefs().history[0].status == ME_FILL_MATCHED && back.extras().check == 2);
     assert(back.prefs().history[1].status == ME_FILL_VERIFIED);
+    // ...and while that check is set aside for a newer Fill done not yet known.
+    x.check = 1; x.prev_valid = true; x.prev_target = 40;
+    checking.set_extras(x);
+    assert(checking.encode(kept, sizeof(kept)));
+    output(file, kept, sizeof(kept));
+    const Workspace aside = disk_state();
+    assert(aside.prefs().history[0].status == ME_FILL_MATCHED && aside.extras().prev_valid);
+    // A MEW5 file (no set-aside check) still loads.
+    unsigned char m5[Workspace::Mew5Bytes];
+    x.check = 2; x.prev_valid = false; checking.set_extras(x);
+    assert(checking.encode(kept, sizeof(kept)));
+    memcpy(m5, kept, sizeof(m5) - 4);
+    memcpy(m5, "MEW5", 4);
+    memset(m5 + Workspace::Mew4Bytes - 4 + 60, 0, 4);  // MEW5 kept no station with the suggestion
+    uint32_t h = 2166136261u;
+    for (unsigned i = 0; i < sizeof(m5) - 4; ++i) { h ^= m5[i]; h *= 16777619u; }
+    for (unsigned i = 0; i < 4; ++i) m5[sizeof(m5) - 4 + i] = (unsigned char)(h >> (i * 8));
+    output(file, m5, sizeof(m5));
+    const Workspace five = disk_state();
+    assert(five.prefs().history[0].status == ME_FILL_MATCHED && five.extras().check == 2);
   }
   unsigned char old_bare[ME_PREF_BYTES];
   assert(me_encode_prefs(&preferences.prefs(), old_bare));
