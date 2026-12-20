@@ -24,7 +24,8 @@ unsigned writes = 0, syncs = 0, renames = 0;
 int staged_fd = -1;
 // The file this build writes, and the one 0.4.0-beta.3 and older wrote (read
 // once, when the new one doesn't exist yet; never written).
-const char kFile[] = "methanol-settings.bin";
+const char kFile[] = "methanol-settings-v8.bin";
+const char kPreviousFile[] = "methanol-settings.bin";  // 0.4.0-beta.4
 const char kLegacyFile[] = "methanol-preferences.bin";
 
 void record(Fault inject) {
@@ -123,9 +124,10 @@ extern "C" int __wrap_renameat(int oldfd, const char* from, int newfd, const cha
 int main() {
   char dir[] = "/tmp/MEthanol-pref-test.XXXXXX";
   assert(mkdtemp(dir));
-  char file[128], legacy[128], reserved[128], bad_dir[128];
+  char file[128], legacy[128], previous[128], reserved[128], bad_dir[128];
   assert(snprintf(file, sizeof(file), "%s/%s", dir, kFile) > 0);
   assert(snprintf(legacy, sizeof(legacy), "%s/%s", dir, kLegacyFile) > 0);
+  assert(snprintf(previous, sizeof(previous), "%s/%s", dir, kPreviousFile) > 0);
   assert(snprintf(reserved, sizeof(reserved), "%s/settings", dir) > 0);
   assert(snprintf(bad_dir, sizeof(bad_dir), "%s/.", dir) > 0);
   const unsigned char manager_settings[] = "NBTVALUES1\n";
@@ -286,6 +288,31 @@ int main() {
     const Workspace after = disk_state();
     assert(after.prefs().capacity == 72 && after.prefs().history_count == 2);
   }
-  assert(!unlink(file) && !unlink(legacy) && !unlink(reserved) && !rmdir(dir));
+  // Settings from 0.4.0-beta.4 (its own file) load once, ahead of the
+  // oldest file; saves go to this build's file, and beta.4's later edits to
+  // its file never overwrite them.
+  assert(!unlink(file));
+  {
+    Workspace beta4 = preferences;
+    beta4.state.prefs.capacity = 66;
+    unsigned char rec[Workspace::PreferenceBytes];
+    assert(beta4.encode(rec, sizeof(rec)));
+    output(previous, rec, sizeof(rec));
+    assert(load(Launch::UserApp, startup).status == Status::Ok && startup.prefs().capacity == 66);
+    preferences.state.prefs.capacity = 68;
+    assert(save(Launch::UserApp, preferences).status == Status::Ok);
+    assert(disk_state().prefs().capacity == 68);
+    {  // beta.4's file is unchanged by that save
+      unsigned char back[Workspace::PreferenceBytes];
+      const int fd = open(previous, O_RDONLY);
+      assert(fd >= 0 && read(fd, back, sizeof(back)) == static_cast<ssize_t>(sizeof(back)) && !close(fd));
+      assert(!memcmp(back, rec, sizeof(rec)));
+    }
+    beta4.state.prefs.capacity = 50;
+    assert(beta4.encode(rec, sizeof(rec)));
+    output(previous, rec, sizeof(rec));
+    assert(disk_state().prefs().capacity == 68);
+  }
+  assert(!unlink(file) && !unlink(legacy) && !unlink(previous) && !unlink(reserved) && !rmdir(dir));
   puts("MEthanol preference storage tests passed");
 }

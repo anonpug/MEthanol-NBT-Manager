@@ -21,7 +21,9 @@ at the pump) comes back where it was. The car's fuel level and the engine's
 reading are not kept; they are read again. Also kept: the dashboard's four
 target buttons, Max blend, the three pump stations, the fill history, and a
 fill still being checked against the engine's reading after a drive. Record
-`MEW7` (`ME_PREF_BYTES + 204` bytes, the same layout as `MEW6`): magic, accent, tank ethanol
+`MEW8` (`ME_PREF_BYTES + 204` bytes, the same layout as `MEW6` and `MEW7`;
+MEW8 adds fueling flags and stores the held or last plan's pump blends in
+the word MEW7 reserved as zero): magic, accent, tank ethanol
 (milli-percent + 1, 0 = none), Manager accent (0 = unknown), preferences
 (including the 8-fill history), the fueling state (flags, including whether
 Ethanol in tank was entered by hand after the *Fill done*, then eleven
@@ -52,10 +54,11 @@ later) opens them with the ethanol source on Auto and keeps the entered value
 for Manual. When NBT Manager's accent setting differs from the one saved,
 Manager's wins and the record is updated once.
 
-**Files and rolling back.** Since 0.4.0-beta.4 the record is saved as
-`methanol-settings.bin`. When that file doesn't exist yet, the record in
-`methanol-preferences.bin` (written by 0.4.0-beta.3 and older) is loaded once;
-it is never written again. An older build rolled back to keeps using its own
+**Files and rolling back.** Since 0.4.0-beta.5 the record is saved as
+`methanol-settings-v8.bin`. When that file doesn't exist yet, the record in
+`methanol-settings.bin` (written by 0.4.0-beta.4), else in
+`methanol-preferences.bin` (0.4.0-beta.3 and older), is loaded once; neither is
+ever written again. An older build rolled back to keeps using its own
 file, so changes made there don't overwrite what the newer build saved, and
 returning picks up the newer settings. Changes made on the older build stay
 in its own file and don't carry over.
@@ -66,8 +69,9 @@ in its own file and don't carry over.
   [Manager v0.42.0's bridge contract](https://github.com/NBTFoundry/manager/blob/v0.42.0/docs/app-bridge.md#3-settings-for-larger-applications-live-settings)
   provides it even during health checks. Its app-owned data survives updates and
   rollback. `settings` is reserved to the manager. This adapter writes only
-  `methanol-settings.bin` and exclusively created same-directory stage files,
-  and reads `methanol-preferences.bin` only when that file is missing.
+  `methanol-settings-v8.bin` and exclusively created same-directory stage files,
+  and reads `methanol-settings.bin`, then `methanol-preferences.bin`, only when
+  that file is missing.
   It never creates the data directory or falls back to another folder.
 - Pass `Launch::UserApp` only when the SDK lifecycle independently identifies a
   foreground user launch (user mode, not check mode or service). The adapter

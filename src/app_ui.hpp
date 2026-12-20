@@ -131,6 +131,7 @@ class EngineEthanolFeed : public EthanolFeed {
         if (st == nbt::app::Diag::kOk) r.status = engine::parse(answer, size <= sizeof answer ? size : 0, &r.percent);
         else if (st == nbt::app::Diag::kRefused) r.status = engine::Status::NotAllowed;
         else if (st == nbt::app::Diag::kNoChannel) r.status = engine::Status::NoChannel;
+        else if (st == nbt::app::Diag::kBusy) r.status = engine::Status::Busy;  // another tester (MHD's logger) has the gateway
         else r.status = engine::Status::NoAnswer;
         if (engine::breaks_run(r.status)) ++failures;
         r.failures = failures;

@@ -28,8 +28,9 @@ enum class Status {
   NoMhd,       // the engine computer refused it (7F 2C nn): no MHD+ tune
   NoAnswer,    // no answer in time, no route or busy (ignition off, for example)
   Unreadable,  // an answer of another shape, or a value above 100
-  Busy,        // the engine computer is busy (7F 2C 21) or still working (7F 2C 78):
-               // it is on and answering, so this is no gap in its readings
+  Busy,        // the engine computer is busy (7F 2C 21) or still working (7F 2C 78),
+               // or another tester holds the gateway (Manager's busy): no new
+               // reading, but no gap in the engine's readings either
 };
 
 struct Reading {
