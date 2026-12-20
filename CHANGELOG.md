@@ -2,9 +2,9 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
-## Unreleased
+## [0.4.0-beta.4](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.4)
 
-Fixes from the review of 0.4.0-beta.3. Not yet built into a package or tried on the car.
+Package sequence: **23**. Fixes from three reviews of 0.4.0-beta.3 and of the fixes that followed.
 
 - After **Fill done**, the last plan is shown read only once the fuel level has moved, is missing, or is more than Tank size. **Start fill** never holds it again then, and **No fuel** is refused until the level is usable and hasn't risen.
 - A plan saved by 0.4.0-beta.2 that ends above **Max blend** is released when the app starts. Any wait for that fill is kept.
@@ -25,6 +25,8 @@ Fixes from the review of 0.4.0-beta.3. Not yet built into a package or tried on 
 - An older fuel message seen again has to stay in place for 10 seconds in a row before it can replace a newer level. A newer reading in between restarts that time.
 - An Ethanol in tank value entered after **Fill done** survives holding the last plan again and a restart.
 - The pump estimate after a blend check holds only if the pumps gave the planned amounts, because the car's level measures the total, not the split. The Pump fuel page now says so, and the row reads *Pumped as planned? Flex E69*.
+
+Release files: `MEthanol-0.4.0-beta.4.nbt` and `SHA256SUMS.txt`. Package SHA-256: `dc6c7b903e8bb7476e40cf6eb8f94a2e72532959eb702b590da3854882ec2f24`.
 
 ## [0.4.0-beta.3](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.3)
 

@@ -388,3 +388,27 @@ Needs an on-car check, with the car stopped:
 4. Tank: with Max blend set, no plan ends above it (a full tank of high blend shows *Above Max blend*).
 
 Then the 0.4.0-beta.1 checks above.
+
+## Review fixes: 0.4.0-beta.4 (sequence 23)
+
+Built from `main` at `960be08` (PRs #46 and #47) as a native QNX program (`make check-native`, stripped as in 0.4.0-beta.1) in a fresh build folder, with the pinned SDK (`0ea6d572`) and toolchain 1.3.0. Packaged with NBT Manager 0.46.0's `tools/package.py` (`--compress zstd`, `--icon release/icon.png --name MEthanol`) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows `zstd` and `--name` workarounds as 0.3.0-beta.1.
+
+- Program SHA-256 `657337fddb0014fb606010e8ba3bc8ca169f30bc711e50544565188626e01503` (2,029,812 bytes), identical to the build from the PR branch. `check_package.py --native` passed.
+- Package SHA-256 `dc6c7b903e8bb7476e40cf6eb8f94a2e72532959eb702b590da3854882ec2f24` (751,395 bytes).
+- Independent check: NBTMGR2 framing and exact manifest; the executable frame (8 MiB window) decodes to the built program; the asset frame holds only `nbt/icon.png` (identical to `release/icon.png`) and `nbt/name.txt` (`MEthanol`); the RSA-3072/SHA-256 signature verifies with the owner's public key, which also verifies 0.2.0-beta.1 to 0.4.0-beta.3. Sequence 23 is higher than all of them (3 to 22).
+- Permissions unchanged from 0.4.0-beta.3. Settings move to `methanol-settings.bin` (format `MEW7`); the old `methanol-preferences.bin` is read once when the new file is missing and never written.
+
+What changed: the fixes from the 0.4.0-beta.3 review (PR #46) and two later reviews (PR #47), listed in the [changelog](../CHANGELOG.md). In short: after a fill the app waits for a settled fuel level and a steady engine blend, and that wait always ends while the engine answers; it keeps evidence that fuel went in through dips, gaps and **Cancel**; held recipes stay within Max blend in either unit; pump estimates are shown as holding only for the planned amounts; and settings from 0.4.0-beta.2 keep saving.
+
+Passed off the car: `make test` (16,000 blend cases); `make test-ui` under Cygwin GCC, with 37 new review tests, each failing on the code before its fix and passing after; `tests/run_preference_store.sh`, including going back to an older build; the engine check's tests; `tests/test_package_contract.py`; `make check-native`. Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
+
+Needs an on-car check, with the car stopped:
+
+1. It installs as an update over 0.4.0-beta.3 and keeps the saved settings (read once from the old file), and a changed setting survives a restart.
+2. After a real fill, the fill counts about 20 s after iDrive's fuel level stops changing, and Auto waits for MHD's new blend to hold 30 s, ending even if it settles a point or two from the plan.
+3. **Start fill** then **Fill done** by mistake, then **No fuel**: the last plan isn't held again once the level has moved.
+4. **Cancel** mid-fill after fuel went in: the footer reads *Fuel went in before Cancel: check ethanol*, and the app waits for the new blend.
+5. With MHD logging through its adapter, the blend check still completes.
+6. The live E% reading and its 2 s refresh are unchanged.
+
+Then the 0.4.0-beta.1 checks above.
