@@ -2668,6 +2668,8 @@ void b4_p1_10_cancel_retires_the_earlier_check() {
   press_fuel(d); assert(d.ui.plan_held());
   now += 1000; d.feed.set(6, 50); engine.set(40); d.dashboard();         // fuel goes in
   d.open(FuelMenu::Plan); d.press("Cancel held plan");
+  assert(d.ui.extras().check != 2);                                       // not running: set aside (B6-14)
+  settle(d, &engine);                                                     // the fuel that went in is measured
   assert(d.ui.extras().check == 0 && d.ui.model().prefs().history[0].status != ME_FILL_MATCHED);
 }
 

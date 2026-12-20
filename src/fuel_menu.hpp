@@ -1539,16 +1539,28 @@ class FuelMenu {
     const double d = fabs(planned - got) + kGaugeL;  // how far each pump's amount may be off
     const double t0 = got - kGaugeL > 0 ? got - kGaugeL : 0, t1 = got + kGaugeL;
     const double f0 = F - d > 0 ? F - d : 0, f1 = F + d;
+    // Exact: for a total t the blend is linear in the flex amount f, so it
+    // is extreme at f's bounds; along t, those bounds are linear between the
+    // points where the binding limit changes, and a ratio of linear terms is
+    // monotone between them. So the extremes are at the ends of t's range
+    // and at those points.
     bool any = false;
     *lo = 100; *hi = 0;
-    for (int j = 0; j <= 8; ++j) {
-      const double t = t0 + (t1 - t0) * j / 8;
-      for (int i = 0; i <= 40; ++i) {
-        const double f = f0 + (f1 - f0) * i / 40, g = t - f;
-        if (f > t + 1e-9 || g < G - d - 1e-9 || g > G + d + 1e-9) continue;
-        const double vol = x.check_level + t;
-        if (!(vol > 0)) continue;
-        const double b = (x.check_level * x.check_e0 + f * x.check_flex + (g > 0 ? g : 0) * x.check_gas) / vol;
+    const double ts[5] = {t0, t1, f0 + G + d, f1, f1 + G - d};
+    for (double t : ts) {
+      if (t < t0 - 1e-12 || t > t1 + 1e-12) continue;
+      const double vol = x.check_level + t;
+      if (!(vol > 0)) continue;
+      double flo = t - (G + d), fhi = t - (G - d);  // gas within G +- d
+      if (flo < f0) flo = f0;
+      if (fhi > f1) fhi = f1;
+      if (fhi > t) fhi = t;                         // gas never below 0
+      if (flo < 0) flo = 0;
+      if (flo > fhi + 1e-12) continue;
+      const double fs[2] = {flo, fhi};
+      for (double f : fs) {
+        const double g = t - f > 0 ? t - f : 0;
+        const double b = (x.check_level * x.check_e0 + f * x.check_flex + g * x.check_gas) / vol;
         if (b < *lo) *lo = b;
         if (b > *hi) *hi = b;
         any = true;
