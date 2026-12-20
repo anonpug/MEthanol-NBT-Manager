@@ -772,6 +772,29 @@ void restart_keeps_fueling_state() {
     assert(same(x.reason, "Waiting for ethanol") && same(x.flex, "--") && same(x.ethanol, "E10"));
     now += 1000; engine2.set(39);
     assert(!same(r.dashboard().reason, "Waiting for ethanol") && same(r.dashboard().ethanol, "E39"));
+    // The wait ended on its own after the restart: that is saved too.
+    methanol::Workspace saved;
+    assert(saved.decode(store.bytes.data(), unsigned(store.bytes.size())) && saved.fill_memo().flags == 0);
+  }
+  {  // Manual ethanol: a restart after the level wait ended on its own, then a
+     // drive and another restart, never checks the fill again
+    MemoryStore store;
+    FakeEngine engine; Dial d(&engine); d.ui.use_store(&store);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    d.open(FuelMenu::Tank); d.press("Ethanol source");
+    d.press("Ethanol in tank"); d.key(kNavSelect);                 // E10, by hand
+    d.open(FuelMenu::Plan); d.press("Start fueling: hold plan");
+    now += 2000; d.feed.set(2, 20); d.draw();
+    d.press("Done fueling: update tank");                         // the level hasn't moved yet
+    assert(last_plan(d.dashboard()));
+    FakeEngine e2; Dial r(&e2); r.ui.use_store(&store);
+    now += 1000; r.feed.set(1, 60); r.draw();                      // the full tank arrives
+    assert(same(r.dashboard().ethanol, "E40"));
+    FakeEngine e3; Dial again(&e3); again.ui.use_store(&store);
+    now += 600000; again.feed.set(1, 45); again.draw();            // after a drive
+    const methanol::Dashboard x = again.dashboard();
+    assert(same(x.ethanol, "E40") && !same(x.reason, "Enter ethanol"));
+    assert(!same(x.footer, "Fill didn't match the plan: check ethanol"));
   }
   {  // restart with the last plan on screen: it stays, and Start fill holds it
     MemoryStore store;
