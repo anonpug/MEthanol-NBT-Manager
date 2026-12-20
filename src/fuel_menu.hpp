@@ -1574,7 +1574,10 @@ class FuelMenu {
   bool split_known() const { return x_.check_flex_l >= 0 && x_.check_gas_l >= 0 && x_.check_flex_l + x_.check_gas_l > 0; }
   bool asking_split() const { return ask_split_ && model_.prefs().ethanol_manual; }
   // The amounts asked about, in the units shown now (the same fuel either way).
-  const char* split_text() const {
+  // named: "Flex 7.32 + gas 3.25 gal" (the dashboard); otherwise the Plan
+  // page's narrower slot, the way its Start and Done rows show amounts:
+  // "7.32 + 3.25 gal", flex first.
+  const char* split_text(bool named = true) const {
     if (!split_known()) return "--";
     char f[24], g[24], total[24];
     me_format_fuel_volumes(x_.check_flex_l, x_.check_gas_l, model_.prefs().units, f, g, total, sizeof f);
@@ -1583,7 +1586,7 @@ class FuelMenu {
     char* fu = strchr(f, ' ');
     if (fu) *fu = 0;
     if (unit) *unit++ = 0;
-    snprintf(split_text_, sizeof split_text_, "Flex %s + gas %s %s", f, g, unit ? unit : "");
+    snprintf(split_text_, sizeof split_text_, named ? "Flex %s + gas %s %s" : "%s + %s %s", f, g, unit ? unit : "");
     return split_text_;
   }
   // In units other than the fill's, the rounded amounts may not make the
@@ -2048,7 +2051,7 @@ class FuelMenu {
     }
     if (can_say_no_fuel()) row("No fuel added: plan again", NoFuel);
     if (asking_split()) {
-      if (split_known()) row(split_about() ? "Yes, pumped about this" : "Yes, pumped as shown", SplitYes, split_text());
+      if (split_known()) row(split_about() ? "Yes, pumped about this" : "Yes, pumped as shown", SplitYes, split_text(false));
       row("No / not sure", SplitNo);
     }
   }
