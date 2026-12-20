@@ -41,19 +41,19 @@ You need **BMW NBT Evo with iDrive 6** and **NBT Manager 0.45.0 or newer**. [NBT
 2. With the car parked, open **More → Downloads** in the [paired NBT Manager phone app](https://github.com/NBTFoundry/mobile-app), select the `.nbt` file, and approve the install on iDrive.
 3. Open **MEthanol** from **App Manager**. Enable car data and MHD engine diagnostics if you want automatic readings. You can enter either value by hand instead.
 
-**Beta: use while parked.** Check your tank size, pump labels, and planned blend before adding fuel. [Vehicle testing for this release](docs/ON-CAR-VALIDATION.md#station-switch-and-blend-check-fixes-040-beta2-sequence-21) is still open.
+**Beta: use while parked.** Check your tank size, pump labels, and planned blend before adding fuel. If you go back to an older build, don't change settings there: an older build can't read newer settings and replaces them on its first change ([details](docs/preference-storage.md)). [Vehicle testing for this release](docs/ON-CAR-VALIDATION.md#station-switch-and-blend-check-fixes-040-beta2-sequence-21) is still open.
 
 ## Plan a fill
 
 1. Press **OPTION**. In **Tank**, confirm the tank size and check the current fuel level and ethanol reading. The default is **60 L (15.85 US gal)** for a U.S. 2017 BMW 340i xDrive sedan, not an automatic capacity reading.
 2. In **Pump fuel**, enter the ethanol percentage shown on each pump. On the dashboard, pick a target button or choose **Custom**. In **Plan**, choose **Full tank**, **Partial**, or **Minimum**.
-3. Select **Start fill** to keep the recipe on screen while fueling. Select **Fill done** when finished. Check that the fuel level and E% reflect the fill before using another recipe.
+3. Select **Start fill** to keep the recipe on screen while fueling. Select **Fill done** when finished. The next recipe waits until the fuel level has settled at its new value (about 20 seconds) and, with MHD, until the E% reflects the fill. If no fuel went in after all, select **No fuel** (the same button while the app waits) to plan from the tank as it is.
 
 ## Features at a glance
 
 - **Live readings or manual entry.** The car supplies fuel level. A supported MHD flex-fuel tune supplies its active E%, which is not an independent fuel test. Manual entry works without MHD.
 - **Saved setup.** Keep up to three pump profiles and four custom target buttons. US gallons and BMW Orange are the defaults; switch to liters or choose a different accent.
-- **Fill progress and recent history.** See progress when iDrive reports the level rising. History keeps up to eight fills and can compare a planned blend with the engine’s reading. Pump suggestions are estimates; verify the station and pump value before applying one.
-- **Target limit.** `Max blend (tune)` caps the target you can select. Check the **planned** blend too: the tolerance setting can put it above that target.
+- **Fill progress and recent history.** See progress when iDrive reports the level rising. History keeps up to eight fills and can compare a planned blend with the engine’s reading. Pump suggestions are estimates; each applies only to the station that fill used, and only while its pump values are unchanged. Verify the pump value before applying one.
+- **Target limit.** `Max blend (tune)` caps the target you can select and the blend a plan ends at, including one the tolerance setting would move above it.
 
 [Changelog](CHANGELOG.md) · [Build and test](docs/DEVELOPMENT.md) · [Vehicle validation](docs/ON-CAR-VALIDATION.md) · [Credits](CREDITS.md) · [License](LICENSE) · [Disclaimer](DISCLAIMER.md)

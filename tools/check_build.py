@@ -145,7 +145,7 @@ def build_dir(args):
              "test-ui test-fuel-menu test-manual-ui lifecycle-fixture methanol-host methanol.so methanol methanol.full").split()
     cfg = {".test-config", ".host-config", ".module-config", ".native-config"}
     known = set(parts) | {n + ".d" for n in parts} | {n[:-2] + ".d" for n in parts if n.endswith(".o")}
-    known |= cfg | {marker.name, "methanol.so.map", "methanol.map", "sdk"}
+    known |= cfg | {marker.name, "methanol.so.map", "methanol.map", "methanol.full.map", "sdk"}
     if names - known or any(p.is_dir() and p.name != "sdk" for p in dst.iterdir()):
         raise ValueError("build directory contains unrelated files: " + str(dst))
     if args.action == "clean":

@@ -281,7 +281,7 @@ int main(int argc, char** argv) {
     if (now - live_checked >= 1000) {
       live_checked = now;
       // live_changed() also polls the car and engine, so it always runs.
-      if (preview.live_changed() && (!settings_visible || preview.page_shows_live())) {
+      if (preview.live_changed() && (!settings_visible || preview.page_needs_live_redraw())) {
         if (settings_visible) draw_settings();
         else { preview.update_dashboard(dashboard); needs_frame = true; }
       }

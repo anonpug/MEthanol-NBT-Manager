@@ -21,10 +21,12 @@ struct Workspace {
   // and the waits after a fill.
   // MEW5 adds the Extras: the dashboard's target buttons, the tune's max
   // blend, three pump stations, and the fill being checked against the
-  // engine's reading after a drive.
-  enum { FillMemoWords = 12, ExtraWords = 16, Mew3Bytes = ME_PREF_BYTES + 20,
-         Mew4Bytes = Mew3Bytes + FillMemoWords * 4, PreferenceBytes = Mew4Bytes + ExtraWords * 4,
-         LegacyPreferenceBytes = ME_PREF_BYTES + 12 };
+  // engine's reading after a drive. MEW6 adds the station a check belongs
+  // to, an earlier check set aside while a Fill done is unresolved, and the
+  // amount the car measured for each fill in the history.
+  enum { FillMemoWords = 12, Mew5ExtraWords = 16, ExtraWords = 34, Mew3Bytes = ME_PREF_BYTES + 20,
+         Mew4Bytes = Mew3Bytes + FillMemoWords * 4, Mew5Bytes = Mew4Bytes + Mew5ExtraWords * 4,
+         PreferenceBytes = Mew4Bytes + ExtraWords * 4, LegacyPreferenceBytes = ME_PREF_BYTES + 12 };
   enum { Stations = 3, Buttons = 4 };
   struct Extras {
     unsigned buttons[Buttons] = {30, 40, 50, 60};  // the dashboard's target buttons (E%)
@@ -37,7 +39,15 @@ struct Workspace {
     unsigned check = 0;
     double check_level = 0, check_e0 = 0, check_gas = 0, check_flex = 0;  // before the fill, and the pumps
     double check_flex_l = 0, check_gas_l = 0, check_target = 0;           // what the plan added and made
+    unsigned check_station = 0;  // the pump station the checked fill used
     double suggest_flex = -1;  // the flex pump blend the last check points to; -1 = none
+    // A check underway set aside at Fill done, until the fill is known.
+    bool prev_valid = false;
+    unsigned prev_station = 0;
+    double prev_level = 0, prev_e0 = 0, prev_gas = 0, prev_flex = 0, prev_flex_l = 0, prev_gas_l = 0, prev_target = 0;
+    double prev_suggest = -1;
+    // What the car measured going in, per history entry (liters); -1 = not measured.
+    double observed[ME_HISTORY_COUNT] = {-1, -1, -1, -1, -1, -1, -1, -1};
   };
   const Extras& extras() const { return extras_; }
   void set_extras(const Extras& x) { extras_ = x; }
@@ -126,7 +136,7 @@ struct Workspace {
   // before any vehicle or view context has been applied.
   bool encode(unsigned char* out, unsigned size) const {
     if (!out || size != PreferenceBytes || !me_encode_prefs(&prefs(), out + 16)) return false;
-    memcpy(out, "MEW5", 4);
+    memcpy(out, "MEW6", 4);
     if (!encode_extras(out + Mew4Bytes - 4)) return false;
     {
       const double values[FillMemoWords - 1] = {memo_.fill_ref, memo_.fill_added, memo_.fill_blend, memo_.e_ref,
@@ -155,10 +165,10 @@ struct Workspace {
     bool choice = false;
     FillMemo memo;
     Extras extras;
-    if (size == PreferenceBytes || size == Mew4Bytes) {
-      const bool v5 = size == PreferenceBytes;
-      if (memcmp(data, v5 ? "MEW5" : "MEW4", 4) || get32(data + size - 4) != checksum(data, size - 4)) return false;
-      if (v5 && !decode_extras(data + Mew4Bytes - 4, &extras)) return false;
+    if (size == PreferenceBytes || size == Mew5Bytes || size == Mew4Bytes) {
+      const char* tag = size == PreferenceBytes ? "MEW6" : size == Mew5Bytes ? "MEW5" : "MEW4";
+      if (memcmp(data, tag, 4) || get32(data + size - 4) != checksum(data, size - 4)) return false;
+      if (size != Mew4Bytes && !decode_extras(data + Mew4Bytes - 4, size == PreferenceBytes, &extras)) return false;
       const unsigned char* m = data + Mew3Bytes - 4;
       memo.flags = get32(m);
       double* values[FillMemoWords - 1] = {&memo.fill_ref, &memo.fill_added, &memo.fill_blend, &memo.e_ref,
@@ -206,12 +216,23 @@ private:
     put32(m, x.buttons[0] | x.buttons[1] << 8 | x.buttons[2] << 16 | uint32_t(x.buttons[3]) << 24);
     put32(m + 4, x.max_blend | x.station << 8 | x.station_mask << 16 | x.check << 24);
     for (unsigned i = 0; i < Stations; ++i) { put32(m + 8 + i * 8, milli(x.station_gas[i])); put32(m + 12 + i * 8, milli(x.station_flex[i])); }
+    if (x.check_station >= Stations || x.prev_station >= Stations) return false;
+    // The checked fill's inputs stay after the check: a suggestion is only
+    // offered while its station's pumps still match them.
     const double c[7] = {x.check_level, x.check_e0, x.check_gas, x.check_flex, x.check_flex_l, x.check_gas_l, x.check_target};
-    for (unsigned i = 0; i < 7; ++i) put32(m + 32 + i * 4, x.check ? milli(c[i]) : 0);
-    put32(m + 60, x.suggest_flex >= 0 && x.suggest_flex <= 100 ? milli(x.suggest_flex) + 1 : 0);
+    for (unsigned i = 0; i < 7; ++i) put32(m + 32 + i * 4, milli(c[i]));
+    put32(m + 60, suggest_word(x.suggest_flex) | uint32_t(x.check_station + 1) << 24);
+    put32(m + 64, x.prev_valid ? 1u | uint32_t(x.prev_station + 1) << 8 : 0);
+    const double q[7] = {x.prev_level, x.prev_e0, x.prev_gas, x.prev_flex, x.prev_flex_l, x.prev_gas_l, x.prev_target};
+    for (unsigned i = 0; i < 7; ++i) put32(m + 68 + i * 4, x.prev_valid ? milli(q[i]) : 0);
+    put32(m + 96, x.prev_valid ? suggest_word(x.prev_suggest) : 0);
+    for (unsigned i = 0; i < ME_HISTORY_COUNT; ++i)
+      put32(m + 100 + i * 4, x.observed[i] >= 0 && x.observed[i] <= 200 ? uint32_t(x.observed[i] * 1000. + .5) + 1 : 0);
+    put32(m + 132, 0);
     return true;
   }
-  static bool decode_extras(const unsigned char* m, Extras* out) {
+  static uint32_t suggest_word(double e) { return e >= 0 && e <= 100 ? uint32_t(e * 1000. + .5) + 1 : 0; }
+  static bool decode_extras(const unsigned char* m, bool v6, Extras* out) {
     Extras x;
     const uint32_t b = get32(m), f = get32(m + 4);
     for (unsigned i = 0; i < Buttons; ++i) x.buttons[i] = (b >> (i * 8)) & 0xff;
@@ -231,8 +252,42 @@ private:
       *c[i] = v / 1000.;
     }
     const uint32_t s = get32(m + 60);
-    if (s > 100001) return false;
-    x.suggest_flex = s ? (s - 1) / 1000. : -1;
+    if (!v6) {
+      // MEW5 kept no station for a check: a pending check is taken as the
+      // station in use, and a suggestion (not tied to a station) is dropped.
+      if (s > 100001) return false;
+      x.check_station = x.station;
+      x.suggest_flex = -1;
+      *out = x;
+      return true;
+    }
+    const uint32_t low = s & 0xffffff, st = s >> 24;
+    if (low > 100001 || st < 1 || st > Stations) return false;
+    x.check_station = st - 1;
+    x.suggest_flex = low ? (low - 1) / 1000. : -1;
+    const uint32_t pf = get32(m + 64);
+    if (pf & ~0xff01u) return false;
+    x.prev_valid = pf & 1;
+    if (x.prev_valid) {
+      const uint32_t ps = (pf >> 8) & 0xff;
+      if (ps < 1 || ps > Stations) return false;
+      x.prev_station = ps - 1;
+    } else if (pf) return false;
+    double* q[7] = {&x.prev_level, &x.prev_e0, &x.prev_gas, &x.prev_flex, &x.prev_flex_l, &x.prev_gas_l, &x.prev_target};
+    for (unsigned i = 0; i < 7; ++i) {
+      const uint32_t v = get32(m + 68 + i * 4);
+      if (v > uint32_t(kMemoMax * 1000.)) return false;
+      *q[i] = v / 1000.;
+    }
+    const uint32_t ps = get32(m + 96);
+    if (ps > 100001) return false;
+    x.prev_suggest = ps ? (ps - 1) / 1000. : -1;
+    for (unsigned i = 0; i < ME_HISTORY_COUNT; ++i) {
+      const uint32_t v = get32(m + 100 + i * 4);
+      if (v > 200001) return false;
+      x.observed[i] = v ? (v - 1) / 1000. : -1;
+    }
+    if (get32(m + 132)) return false;
     *out = x;
     return true;
   }
