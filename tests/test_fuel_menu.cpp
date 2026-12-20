@@ -764,6 +764,25 @@ void accidental_start_and_done() {
     now += 100; d.feed.set(3, 20); engine.set(10);                 // live readings keep coming
     assert(same(d.dashboard().reason, "Target out of reach"));
   }
+  {  // a risen level arriving in the same instant as the press: checked as the fill
+    FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);
+    for (int i = 0; i < 2; ++i) d.ui.dashboard_event(kNavPrev);
+    now += 3000; d.feed.set(3, 20); engine.set(10); d.dashboard();
+    d.feed.set(4, 59); d.dashboard();                               // arrives, same ms
+    d.ui.dashboard_event(kNavSelect);                               // E50
+    now += 30; engine.set(10);
+    assert(same(d.dashboard().target, "E50") && same(d.dashboard().reason, "Waiting for ethanol"));
+  }
+  {  // an unchanged level arriving in the same instant: plans from it a moment later
+    FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);
+    for (int i = 0; i < 2; ++i) d.ui.dashboard_event(kNavPrev);
+    now += 3000; d.feed.set(3, 20); engine.set(10); d.dashboard();
+    d.feed.set(4, 20); d.dashboard();
+    d.ui.dashboard_event(kNavSelect);
+    now += 30; engine.set(10);
+    const methanol::Dashboard x = d.dashboard();
+    assert(same(x.target, "E50") && !x.reason && !last_plan(x) && !same(x.flex, "--"));
+  }
   {  // no car level at all keeps the wait: nothing says what went in
     FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);
     d.feed.has = false;                                             // the car's file is gone
