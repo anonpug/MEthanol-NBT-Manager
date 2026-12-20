@@ -104,6 +104,9 @@ $(offscreen_libs) $(offscreen_objs): me-ui-libs ;
 
 test-ui: $(BUILD_DIR)/test-ui $(BUILD_DIR)/test-fuel-menu
 	@set -e; for suite in $^; do "$$suite"; done
+	@# --only with a name that matches no test must fail, never pass by running nothing.
+	@if "$(BUILD_DIR)/test-fuel-menu" --only=no_such_test_name 2>/dev/null; then \
+	  echo "test-fuel-menu --only accepted an unknown test name" >&2; exit 1; fi
 $(BUILD_DIR)/test-ui: tests/test_ui_regressions.cpp $(test_objs) $(offscreen_objs) $(offscreen_libs) $(host_stamp)
 	$(CXX) $(host_cxx) -UNDEBUG $(dep) $< $(test_objs) \
 		$(offscreen_objs) $(offscreen_libs) $(test_link) -o $@

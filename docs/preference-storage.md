@@ -92,11 +92,16 @@ in its own file and don't carry over.
   every heartbeat. Use a single serial writer, and do not claim a successful
   commit unless the result is `Ok`. `CommitUncertain` means the replacement
   became visible, but persistence could not be confirmed; do not roll back,
-  silently overwrite it on restart, or report success.
+  silently overwrite it on restart, or report success. The app writes the same
+  record again a few times, 15 s apart, and says the save wasn't confirmed
+  until one returns `Ok`.
 - The existing versioned checksummed codec is unchanged. Invalid/missing data
   leaves the caller untouched. Existing supported wrapped and bare encodings
   remain readable. Nonfinal history becomes `ME_FILL_UNVERIFIED` on save and
-  load. This preserves what was planned as history without resuming verification,
+  load, except the newest entry while the record says its blend check is
+  underway (`check` 2) or set aside for a newer Fill done (`check` 1 with the
+  earlier check kept): that entry stays `ME_FILL_MATCHED` and its check
+  resumes. Otherwise this preserves what was planned as history without resuming verification,
   reconstructing a fuel plan, or approving a remaining-fuel or ethanol reading.
   UI preferences, configured tank capacity, profiles and final history persist.
   Live samples, confirmations, context and snapshots do not.
