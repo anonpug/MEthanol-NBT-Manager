@@ -13,11 +13,12 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 
 ## Current build
 
-**[MEthanol 0.4.0-beta.1](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.1)**: app `methanol`, sequence 20, for **NBT Manager 0.45.0 or later** (0.46.0 is the latest).
-`MEthanol-0.4.0-beta.1.nbt` SHA-256 `6bd21149a17bd306ff3e3f86b7deff26602ae660920da99ed0ad46cef46c2f91`.
+**[MEthanol 0.4.0-beta.2](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.2)**: app `methanol`, sequence 21, for **NBT Manager 0.45.0 or later** (0.46.0 is the latest).
+`MEthanol-0.4.0-beta.2.nbt` SHA-256 `db1d4771c442ad5f84c5e817e42721cd22cc2d46aa558da77dab95340d8dbba8`.
 
 - **Update NBT Manager first.** Reading MHD's ethanol needs its `mhd-monitor` permission, new in 0.45.0; older managers refuse the package and ask for an update.
 - Send the `.nbt` from the NBT Manager phone app and approve it on iDrive with the car stopped. It installs as an update over earlier MEthanol builds and keeps their settings. Updating from a 0.2.0 build is an update from the older module build to a native program, which the package format allows but hasn't been confirmed on the car yet.
+- New in 0.4.0-beta.2: switching pump station after **Fill done** replaces the dashboard's amounts with a recipe for the new pumps, and a Start and Done pressed by mistake no longer drops a blend check that's underway.
 - New in 0.4.0-beta.1: your own target buttons (Display), Max blend for your tune (Tank), three pump stations (Pump fuel), a History page of the last 8 fills, a blend check after the drive that compares MHD's settled reading with the plan and can suggest the flex pump's real blend, fill progress in the header while fueling, and a smaller package. Settings from 0.3.0 carry over.
 - New in 0.3.0-beta.13: a target picked in the same instant the car's new fuel level arrives waits for that level, so a real fill is still checked.
 - New in beta.12: after a Start fill and Fill done with no fuel added, picking another preset or % plans again from the tank as it is, and shows why if the new target can't be reached, instead of *Waiting for fuel*.
@@ -36,6 +37,7 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 
 | Version | Sequence | What changed |
 | --- | --- | --- |
+| [0.4.0-beta.2](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.2) | 21 | Station switch replans; a blend check survives a mistaken Start and Done. |
 | [0.4.0-beta.1](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.1) | 20 | Own target buttons, Max blend, pump stations, History, blend check, fill progress, smaller package. |
 | [0.3.0-beta.13](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.13) | 19 | Replanning waits for an arriving fuel level. |
 | [0.3.0-beta.12](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.12) | 18 | A new target after an accidental Start and Done plans again. |
