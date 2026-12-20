@@ -24,7 +24,8 @@ unsigned writes = 0, syncs = 0, renames = 0;
 int staged_fd = -1;
 // The file this build writes, and the one 0.4.0-beta.3 and older wrote (read
 // once, when the new one doesn't exist yet; never written).
-const char kFile[] = "methanol-settings-v8.bin";
+const char kFile[] = "methanol-settings-v9.bin";
+const char kV8File[] = "methanol-settings-v8.bin";  // 0.4.0-beta.5 to beta.7
 const char kPreviousFile[] = "methanol-settings.bin";  // 0.4.0-beta.4
 const char kLegacyFile[] = "methanol-preferences.bin";
 
@@ -124,10 +125,11 @@ extern "C" int __wrap_renameat(int oldfd, const char* from, int newfd, const cha
 int main() {
   char dir[] = "/tmp/MEthanol-pref-test.XXXXXX";
   assert(mkdtemp(dir));
-  char file[128], legacy[128], previous[128], reserved[128], bad_dir[128];
+  char file[128], legacy[128], previous[128], v8[128], reserved[128], bad_dir[128];
   assert(snprintf(file, sizeof(file), "%s/%s", dir, kFile) > 0);
   assert(snprintf(legacy, sizeof(legacy), "%s/%s", dir, kLegacyFile) > 0);
   assert(snprintf(previous, sizeof(previous), "%s/%s", dir, kPreviousFile) > 0);
+  assert(snprintf(v8, sizeof(v8), "%s/%s", dir, kV8File) > 0);
   assert(snprintf(reserved, sizeof(reserved), "%s/settings", dir) > 0);
   assert(snprintf(bad_dir, sizeof(bad_dir), "%s/.", dir) > 0);
   const unsigned char manager_settings[] = "NBTVALUES1\n";
@@ -313,6 +315,32 @@ int main() {
     output(previous, rec, sizeof(rec));
     assert(disk_state().prefs().capacity == 68);
   }
-  assert(!unlink(file) && !unlink(legacy) && !unlink(previous) && !unlink(reserved) && !rmdir(dir));
+  // Settings from 0.4.0-beta.5 to beta.7 (MEW8, their own file) load once,
+  // ahead of beta.4's; saves go to this build's file, and that file is
+  // never written.
+  assert(!unlink(file));
+  {
+    Workspace beta7 = preferences;
+    beta7.state.prefs.capacity = 72;
+    unsigned char full_rec[Workspace::PreferenceBytes];
+    assert(beta7.encode(full_rec, sizeof(full_rec)));
+    // MEW8 is this record without its last eight words, sealed as MEW8.
+    unsigned char rec[Workspace::Mew8Bytes];
+    memcpy(rec, full_rec, sizeof(rec) - 4);
+    memcpy(rec, "MEW8", 4);
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < sizeof(rec) - 4; ++i) { h ^= rec[i]; h *= 16777619u; }
+    for (unsigned i = 0; i < 4; ++i) rec[sizeof(rec) - 4 + i] = (unsigned char)(h >> (i * 8));
+    output(v8, rec, sizeof(rec));
+    assert(load(Launch::UserApp, startup).status == Status::Ok && startup.prefs().capacity == 72);
+    preferences.state.prefs.capacity = 74;
+    assert(save(Launch::UserApp, preferences).status == Status::Ok);
+    assert(disk_state().prefs().capacity == 74);
+    unsigned char back[Workspace::Mew8Bytes];
+    const int fd = open(v8, O_RDONLY);
+    assert(fd >= 0 && read(fd, back, sizeof(back)) == static_cast<ssize_t>(sizeof(back)) && !close(fd));
+    assert(!memcmp(back, rec, sizeof(rec)));
+  }
+  assert(!unlink(file) && !unlink(legacy) && !unlink(previous) && !unlink(v8) && !unlink(reserved) && !rmdir(dir));
   puts("MEthanol preference storage tests passed");
 }

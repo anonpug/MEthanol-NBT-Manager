@@ -2,6 +2,24 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## 0.4.0-beta.8 (unreleased)
+
+Package sequence: **27**. Fixes from the merge #53 worker handoff (M53-01 to M53-22).
+
+- A Manual ethanol value from before a fill stays only where its editor starts, also after a restart, a **Cancel** with fuel reported, or a trip to Auto and back. It shows as **--**, not as the tank's blend, and the Tank page shows *Enter new (was E10)*.
+- **No fuel** brings back everything an earlier fill was still waiting for, including the blend it should reach, and a second confirmed Manual fill replaces the first fill's expected blend.
+- A second **Fill done** never brings back a plan held again after a new blend contradicted it.
+- **Start fill** and **Fill done** need a fuel level read just now, from the dashboard and from the Plan page, and act only on the amounts on screen there. **Start fill** keeps exactly the split shown, and a recipe shown as ready is one it holds (near Max blend, the rounded amounts are checked first).
+- More fuel settling in later, during the blend check, after **Yes**, or after a stop on the way, counts as part of the same fill. A fill that reaches the plan's amount after a pause is checked as usual, and a fill whose amount changed is never verified from a pump split that can't explain it.
+- A corrected amount is saved once it settles, a level entered by hand after **Cancel** ends the earlier check, and a restart while History checks a fill keeps that fill's starting level.
+- A **Cancel** never rewrites an earlier, finished History entry.
+- Switching Fuel level to Manual and back can't let **Yes** skip a reported rise.
+- A Tank size conflict clears only on a level read just now: an old repeated message after an outage no longer clears it, and a restarted level feed clears it once it has run on.
+- The **No fuel** warning counts as seen only when the screen with it was drawn.
+- A failed settings save is tried again a few times, and a restored last plan needs the engine's blend to match before it can be held again.
+- The pump question and press messages fit the 1280×480 screen: **Pumped as shown?** with *Flex 7.32 + gas 3.25 gal* on the dashboard and *7.32 + 3.25 gal* on the Plan page; in other units it asks **Pumped about this?**.
+- Settings are saved as `methanol-settings-v9.bin` (record `MEW9`); beta.5 to beta.7's file is read once and never written, so rolling back keeps that build's own settings.
+
 ## [0.4.0-beta.7](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.7)
 
 Package sequence: **26**. Package SHA-256 `eeb44f10cb2b4e8adf74f6e1b7d134d0b1593f6b47731d875880ebb94920e0f2`. Fixes from the 0.4.0-beta.6 worker handoff (B6-01 to B6-18).
