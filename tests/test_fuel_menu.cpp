@@ -46,6 +46,10 @@ struct FakeFeed : methanol::FuelFeed {
 
 const char* out_dir = NULL;
 
+static bool last_plan(const methanol::Dashboard& x) {
+  return x.info && !strncmp(x.info, "Last plan", 9) && !x.reason && !same(x.flex, "--");
+}
+
 // The engine's MHD ethanol reading, set by hand; counts how often it is asked.
 struct FakeEngine : methanol::EthanolFeed {
   methanol::engine::Reading r;
@@ -246,7 +250,8 @@ void plan_with_car_level() {
   d.open(FuelMenu::Plan);
   d.press("Done fueling: update tank");
   // With the car's level, the blend is recorded once that level confirms the fill.
-  assert(same(d.dashboard().ethanol, "E20") && same(d.dashboard().reason, "Waiting for fuel"));
+  // Until then the last plan stays on screen.
+  assert(same(d.dashboard().ethanol, "E20") && !d.dashboard().reason && last_plan(d.dashboard()));
   d.feed.set(8, 60); now += 1000; d.draw();  // 30 L in, as planned
   assert(same(d.dashboard().ethanol, "E40") && same(d.dashboard().reason, "Tank is full"));
   // Fill type: Full -> Partial -> Minimum -> Full.
@@ -644,17 +649,17 @@ void wait_for_level_after_fill() {
     d.feed.set(1, 20); engine.set(10); now += 1000;
     for (int i = 0; i < 4; ++i) d.ui.dashboard_event(kNavNext);
     d.ui.dashboard_event(kNavSelect); assert(d.ui.plan_held());
+    const std::string flex = d.dashboard().flex, gas = d.dashboard().gas;
     now += 2000; engine.set(10);
     d.ui.dashboard_event(kNavSelect); assert(!d.ui.plan_held());
     now += 3000; d.feed.set(2, 20); engine.set(10);  // same level, fresh E%
     methanol::Dashboard x = d.dashboard();
-    assert(same(x.flex, "--") && same(x.reason, "Waiting for fuel") && same(x.reason_detail, "New level after the fill"));
-    assert(same(x.footer, "Waiting for new fuel level, or set Manual"));
-    d.ui.dashboard_event(kNavSelect);  // Start fill is refused
-    assert(!d.ui.plan_held() && same(d.dashboard().footer, "Waiting for new fuel level, or set Manual"));
+    // No new plan from the pre-fill level, but the last one stays on screen.
+    assert(!x.reason && last_plan(x) && flex == x.flex && gas == x.gas);
+    assert(same(x.footer, "Last plan: waiting for new fuel level"));
     d.capture_dashboard("dashboard-after-fill");
     d.open(FuelMenu::Plan);
-    assert(!d.has("Start fueling: hold plan") && !d.has("Done fueling: update tank"));
+    assert(d.has("Start fueling: hold plan") && !d.has("Done fueling: update tank"));
     now += 1000; d.feed.set(3, 59); engine.set(10); d.draw();  // the new level
     x = d.dashboard();
     // The engine still reports the pre-fill E10: wait for its new blend.
@@ -669,7 +674,7 @@ void wait_for_level_after_fill() {
     FakeEngine engine; Dial d(&engine);
     d.feed.set(1, 20); engine.set(10); now += 1000;
     d.open(FuelMenu::Plan); d.press("Done fueling: update tank");
-    assert(same(d.dashboard().reason, "Waiting for fuel"));
+    assert(last_plan(d.dashboard()));
     d.open(FuelMenu::Tank); d.press("Fuel level");  // Manual: enter the new level
     assert(same(d.dashboard().reason, "Enter fuel in tank"));
   }
@@ -686,6 +691,40 @@ static void fill_at_20(Dial& d, FakeEngine& engine, unsigned level_at_done) {
   d.ui.dashboard_event(kNavSelect); assert(!d.ui.plan_held());
 }
 
+// Start fill and Fill done pressed by mistake (or a fill that never
+// started): the last plan stays, Start fill holds it again, and a level that
+// drops afterwards (a drive) means no fuel went in, so nothing waits.
+void accidental_start_and_done() {
+  {
+    FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);
+    methanol::Dashboard x = d.dashboard();
+    assert(last_plan(x) && same(x.fuel_button, "Start fill"));
+    const std::string flex = x.flex, gas = x.gas, total = x.total;
+    d.ui.dashboard_event(kNavSelect);                         // Start fill again
+    x = d.dashboard();
+    assert(d.ui.plan_held() && same(x.fuel_button, "Fill done"));
+    assert(flex == x.flex && gas == x.gas && total == x.total);
+    now += 2000; d.feed.set(3, 59); engine.set(10); d.dashboard();  // this time it fills
+    now += 2000; engine.set(10);
+    d.ui.dashboard_event(kNavSelect);
+    assert(!d.ui.plan_held() && same(d.dashboard().reason, "Waiting for ethanol"));
+  }
+  {  // a preset changed after Fill done: the last plan no longer applies
+    FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);
+    for (int i = 0; i < 2; ++i) d.ui.dashboard_event(kNavPrev);  // E50
+    d.ui.dashboard_event(kNavSelect);
+    assert(same(d.dashboard().target, "E50") && same(d.dashboard().reason, "Waiting for fuel"));
+  }
+  {  // no fuel went in, then a drive: the level drops, nothing waits
+    FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);
+    now += 60000; d.feed.set(3, 19); engine.set(10);
+    methanol::Dashboard x = d.dashboard();
+    assert(!x.reason && !last_plan(x) && !same(x.flex, "--") && same(x.ethanol, "E10"));
+    d.open(FuelMenu::Plan);
+    assert(d.has("Start fueling: hold plan") && d.has("Done fueling: update tank"));
+  }
+}
+
 // The reviewers' after-fill cases: the same fill never comes back from a
 // reading that keeps the pre-fill level, and a level already reported while
 // fueling ends the wait.
@@ -693,7 +732,7 @@ void after_fill_level_cases() {
   {  // a range-only update at the same 20 L
     FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);
     now += 3000; d.feed.set_range(3, 20, 123); engine.set(10);
-    assert(same(d.dashboard().reason, "Waiting for fuel") && same(d.dashboard().flex, "--"));
+    assert(last_plan(d.dashboard()) && same(d.dashboard().footer, "Last plan: waiting for new fuel level"));
   }
   {  // Auto -> Manual -> Auto without entering a level
     FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);
@@ -1288,6 +1327,7 @@ int main(int argc, char** argv) {
   conflict_pauses_held_plan();
   wait_for_level_after_fill();
   after_fill_level_cases();
+  accidental_start_and_done();
   presses_wait_for_a_pending_level();
   quick_second_press_waits();
   post_fill_needs_new_inputs();
