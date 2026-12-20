@@ -2,9 +2,9 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
-## 0.4.0-beta.8 (unreleased)
+## 0.4.0-beta.8
 
-Package sequence: **27**. Fixes from the merge #53 worker handoff (M53-01 to M53-22).
+Package sequence: **27**. Package SHA-256 `aba73258ff00da87090b92c68f0e3264435313c4395b0a7453e4847700d5500d`. Fixes from the merge #53 worker handoff (M53-01 to M53-22).
 
 - A Manual ethanol value from before a fill stays only where its editor starts, also after a restart, a **Cancel** with fuel reported, or a trip to Auto and back. It shows as **--**, not as the tank's blend, and the Tank page shows *Enter new (was E10)*.
 - **No fuel** brings back everything an earlier fill was still waiting for, including the blend it should reach, and a second confirmed Manual fill replaces the first fill's expected blend.
