@@ -13,11 +13,12 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 
 ## Current build
 
-**[MEthanol 0.3.0-beta.12](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.12)**: app `methanol`, sequence 18, for **NBT Manager 0.45.0 or later** (0.46.0 is the latest).
-`MEthanol-0.3.0-beta.12.nbt` SHA-256 `1f03120715d76a419c5b81d81e908948aa658379cc2e531b8c9d68fdb73084f0`.
+**[MEthanol 0.3.0-beta.13](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.13)**: app `methanol`, sequence 19, for **NBT Manager 0.45.0 or later** (0.46.0 is the latest).
+`MEthanol-0.3.0-beta.13.nbt` SHA-256 `821e28df64aa7746937498ce76e90c7e0b8e60e9a4dd2ea2f21f4553766496fb`.
 
 - **Update NBT Manager first.** Reading MHD's ethanol needs its `mhd-monitor` permission, new in 0.45.0; older managers refuse the package and ask for an update.
 - Send the `.nbt` from the NBT Manager phone app and approve it on iDrive with the car stopped. It installs as an update over earlier MEthanol builds and keeps their settings. Updating from a 0.2.0 build is an update from the older module build to a native program, which the package format allows but hasn't been confirmed on the car yet.
+- New in beta.13: a target picked in the same instant the car's new fuel level arrives waits for that level, so a real fill is still checked.
 - New in beta.12: after a Start fill and Fill done with no fuel added, picking another preset or % plans again from the tank as it is, and shows why if the new target can't be reached, instead of *Waiting for fuel*.
 - New in beta.11: pressing the target you already have (the same preset, or Custom without turning) keeps the **Last plan**; only a real change drops it.
 - New in beta.10: a wait restored after a restart that then ends on its own is saved, so a later launch never checks the same fill again.
@@ -34,6 +35,7 @@ A standalone ethanol blend planner for **BMW NBT Evo (iDrive 6)**, built for **N
 
 | Version | Sequence | What changed |
 | --- | --- | --- |
+| [0.3.0-beta.13](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.13) | 19 | Replanning waits for an arriving fuel level. |
 | [0.3.0-beta.12](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.12) | 18 | A new target after an accidental Start and Done plans again. |
 | [0.3.0-beta.11](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.11) | 17 | Same target keeps the Last plan. |
 | [0.3.0-beta.10](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.10) | 16 | Saves a restored wait that ends on its own. |
