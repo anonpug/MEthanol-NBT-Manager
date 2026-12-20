@@ -467,7 +467,15 @@ class FuelMenu {
       return false;
     }
     if (preset_focus_ == FuelButton) {
-      switch (fuel_press()) {
+      // A press does what the button showed when it was pressed: if the
+      // readings changed what it does since the last frame, the new label is
+      // shown and nothing happens until it is pressed again. A press queued
+      // behind one that acted waits for a frame too.
+      const FuelPress press = fuel_press();
+      const int shown = painted_press_;
+      painted_press_ = -1;
+      if (shown != int(press)) { dash_notice_ = "The fueling button changed. Check it and press again."; return true; }
+      switch (press) {
         case FuelPress::NoFuel: no_fuel(); dash_notice_ = notice_; return true;
         case FuelPress::Done: filled(); dash_notice_ = notice_; return true;
         case FuelPress::Hold:
@@ -534,6 +542,7 @@ class FuelMenu {
       d.buttons[i] = dash_buttons_[i];
     }
     const FuelPress press = fuel_press();
+    painted_press_ = int(press);
     d.fuel_button = press == FuelPress::Done ? "Fill done" : press == FuelPress::NoFuel ? "No fuel" : "Start fill";
     d.fuel_active = held_;
     if (awaiting) {
@@ -714,6 +723,7 @@ class FuelMenu {
   bool level_unsure_ = false; // after a Cancel: more fuel was reported (or none), the level is in doubt
   bool auto_pending_ = false; // a fill completed with Manual ethanol: Auto must see the new blend first
   uint64_t nofuel_armed_ = 0; // the first No fuel press after a reported rise (0 = none)
+  int painted_press_ = -1;    // the fueling button's action as last drawn (-1 = none since a press)
   uint64_t e_anchor_ = 0;     // engine answers older than this predate the fill's evidence
   double level_lo_ = 0, level_hi_ = 0;  // the band the car's level has stayed in since level_since_
   double fill_added_ = 0;     // the fuel (L) the plan added

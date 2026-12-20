@@ -1983,6 +1983,7 @@ static void load_record(MemoryStore& store, const char* hex) {
 }
 static void press_fuel(Dial& d) {
   while (d.ui.preset_focus() != 4) d.ui.dashboard_event(kNavNext);
+  d.dashboard();  // the driver sees the button before pressing it
   d.ui.dashboard_event(kNavSelect);
 }
 static const char* history_value(Dial& d, const char* label) {
