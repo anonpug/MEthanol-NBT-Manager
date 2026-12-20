@@ -12,6 +12,8 @@ make test
 
 The tests cover blend math with distinct and in-place inputs, fill modes, profiles, saved targets, sustained and stale readings, US-gallon conversion, and preference round trips. Build stamps recheck the compiler inputs before using cached objects.
 
+Run `bash tests/run_preference_store.sh` for storage tests, including simulated write, sync, and rename failures.
+
 ## Build the car program
 
 Use the [NBTFoundry SDK at 0ea6d572](https://github.com/NBTFoundry/sdk/tree/0ea6d572efcde40a8f32a22d41b224fd50cd980b) with all Git submodules initialized, and toolchain **1.3.0** (`make toolchain` in the SDK checkout). Then run:
@@ -21,6 +23,24 @@ make check-native NBT_SDK_DIR=/absolute/path/to/sdk
 ```
 
 This builds `build/methanol`, the native QNX program that is packaged for the car since 0.3.0, with the engine ethanol reading (`ME_ENGINE_DIAG`), and checks its shape and the package declaration. See [package and permissions](PACKAGE.md). To package it, run NBT Manager's `tools/package.py` with `@release/package.args`, `--icon release/icon.png --name MEthanol`, a version, a sequence higher than the installed one, your key and the program; the icon needs zstd compression, the default.
+
+## Package for your car
+
+Use NBT Manager 0.45.0 or newer and install the `zstd` command. Set the version and sequence for your build; the sequence should be higher than the version already installed on the car. Keep your private signing key on your computer. Updates to an existing install need the same signing key.
+
+```sh
+make check-native NBT_SDK_DIR=/absolute/path/to/sdk
+VERSION=0.4.0-beta.2  # replace with the version you are packaging
+SEQUENCE=22         # example only; use a higher value than the installed build
+python3 /path/to/manager/tools/package.py @release/package.args \
+  --version "$VERSION" --sequence "$SEQUENCE" \
+  --icon release/icon.png --name MEthanol \
+  --key /path/to/your/private.pem --output "MEthanol-$VERSION.nbt" build/methanol
+```
+
+Use the [NBT Manager developer-key instructions](https://nbtfoundry.github.io/developers.html) to enroll the matching **public** key on your car. Then send the package through the paired phone app and approve it in iDrive while parked. The public release is signed with the maintainer's key. It is not a substitute for a package signed with your own approved key.
+
+See [the Windows packaging notes](ON-CAR-VALIDATION.md) for the documented `zstd` and `--name` workarounds. Never package the desktop preview or simulated readings.
 
 ## Build the older ARM module
 
@@ -54,3 +74,9 @@ make module BUILD_DIR=build-dwarf ME_KEEP_DWARF=1 NBT_SDK_DIR=/absolute/path/to/
 The unsigned source declaration in `release/package.args` records the settings and the permissions the native program asks for. It is not a release package.
 
 For the real-user-surface part of the off-car lifecycle test on Linux, make `Xvfb`, `xvfb-run`, `xauth`, and software EGL available. The test reports a skip for that portion if they are unavailable; a headless check alone is not proof of visible repaint behavior.
+
+## Further reading
+
+- [Engine ethanol probe](../probes/ethanol/README.md), a separate read-only diagnostic tool.
+- [Preference storage](preference-storage.md), [tank-capacity notes](CAPACITY.md), [performance](OPTIMIZATION.md), [review fixes](REVIEW-FIXES.md), and the [parity checklist](PARITY.md).
+- [Older desktop preview images](assets/settings), for development reference. They do not represent the vehicle menu.

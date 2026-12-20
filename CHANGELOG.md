@@ -1,0 +1,130 @@
+# Changelog
+
+Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
+
+## [0.4.0-beta.2](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.2)
+
+Package sequence: **21**.
+
+- Changing pump stations after **Fill done** now updates the recipe for the selected station’s pumps.
+- A mistaken Start/Done can preserve an earlier blend check when the app stays open and the fuel level later shows that nothing was added.
+
+Release files: `MEthanol-0.4.0-beta.2.nbt` and `SHA256SUMS.txt`. Package SHA-256: `db1d4771c442ad5f84c5e817e42721cd22cc2d46aa558da77dab95340d8dbba8`.
+
+## [0.4.0-beta.1](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.1)
+
+Package sequence: **20**.
+
+- Added four editable target buttons, a **Max blend (tune)** target limit, three saved pump stations, and History for up to eight fills.
+- Added a fuel-level progress indicator and a post-fill check that compares engine-reported E% with the plan and can suggest a flex-pump estimate.
+- Reduced the package size. Existing 0.3.0 settings can be read by the new settings format.
+
+## [0.3.0-beta.13](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.13)
+
+Package sequence: **19**.
+
+- a target picked in the same instant the car's new fuel level arrives waits for that level, so a real fill is still checked.
+
+## [0.3.0-beta.12](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.12)
+
+Package sequence: **18**.
+
+- after a Start fill and Fill done with no fuel added, picking another preset or % plans again from the tank as it is, and shows why if the new target can't be reached, instead of *Waiting for fuel*.
+
+## [0.3.0-beta.11](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.11)
+
+Package sequence: **17**.
+
+- pressing the target you already have (the same preset, or Custom without turning) keeps the **Last plan**; only a real change drops it.
+
+## [0.3.0-beta.10](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.10)
+
+Package sequence: **16**.
+
+- a wait restored after a restart that then ends on its own is saved, so a later launch never checks the same fill again.
+
+## [0.3.0-beta.9](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.9)
+
+Package sequence: **15**.
+
+- after **Fill done** the last plan stays on screen until the fuel level changes, and **Start fill** holds it again; a Fill done with no fuel added no longer gets stuck; everything is kept across restarts, including a held plan, the after-fill waits and a hand-entered Fuel in tank (settings record `MEW4`); **Custom** opens Target blend without editing it.
+
+## [0.3.0-beta.8](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.8)
+
+Package sequence: **14**.
+
+- after **Fill done** the next plan waits for a new fuel level and, with Auto ethanol, for the engine's new blend; an interrupted fill isn't recorded as the planned blend; presses never act on a level that just arrived; Manual ethanol keeps your last entry; no button stays outlined for the target.
+
+## [0.3.0-beta.7](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.7)
+
+Package sequence: **13**.
+
+- a held plan pauses at once when the car reports more fuel than Tank size, showing *Check Tank size* instead of the amounts; after **Fill done** the app waits for a new fuel level from the car before offering another plan; **Start fueling** lands on **Done fueling**; the Display page's save line clears once nothing is left unsaved.
+
+## [0.3.0-beta.6](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.6)
+
+Package sequence: **12**.
+
+- fixes from a six-reviewer pass. **Fill done** refuses a car reading above Tank size; tank entries wait while a plan is held; a fuel reading can no longer move the highlighted Plan row onto another action; the first fuel reading is never left off screen; *Saved.* only when the head unit holds the value; the engine help names the right fix.
+
+## [0.3.0-beta.5](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.5)
+
+Package sequence: **11**.
+
+- when there is nothing to add, the ADD FUEL panel says why (for example *Tank is full* or *Target out of reach*) and where to fix it, instead of showing dashes.
+
+## [0.3.0-beta.4](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.4)
+
+Package sequence: **10**.
+
+- the dashboard footer warns when a change made there couldn't be saved, and *No plan to hold yet.* clears once a plan is ready.
+
+## [0.3.0-beta.3](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.3)
+
+Package sequence: **9**.
+
+- the dashboard's E85 button is now a fueling button. **Start fill** holds the plan at the pump and **Fill done** updates the tank afterwards, without opening the settings.
+
+## [0.3.0-beta.2](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.2)
+
+Package sequence: **8**.
+
+- **Start fueling: hold plan** keeps the amounts fixed while the tank fills, with **Done fueling** and **Cancel held plan** always available. Ethanol in tank no longer blinks to "--". Saved settings that can't be read are left untouched, and an unsaved change says so. Pressing a value without turning keeps it exactly.
+
+## [0.3.0-beta.1](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.3.0-beta.1)
+
+Package sequence: **7**.
+
+- Added a live ethanol reading from a supported MHD flex-fuel tune, moved the vehicle build to a native program, and added the app icon.
+- The release introduced the optional, read-only MHD monitor permission through NBT Manager 0.45.0 or newer. Automatic fuel level uses the optional iDrive fuel feed.
+
+## [0.2.0-beta.4](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.2.0-beta.4)
+
+Package sequence: **6**.
+
+- Removed the in-app Park and speed checks; the planner is intended for use while stopped.
+
+## [0.2.0-beta.3](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.2.0-beta.3)
+
+Package sequence: **5**.
+
+- Settings kept between launches; the dashboard updates by itself when the car's fuel level changes.
+
+## [0.2.0-beta.2](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.2.0-beta.2)
+
+Package sequence: **4**.
+
+- Four-page Fuel Settings menu; fuel level read from the car.
+
+## [0.2.0-beta.1](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.2.0-beta.1)
+
+Package sequence: **3**.
+
+- Manual fuel planner, editable at any time.
+
+## Early smoke builds
+
+- **0.1.0-smoke.2** (sequence 2): verified short BACK navigation in the locked smoke build.
+- **0.1.0-smoke.1** (sequence 1): initial locked vehicle launch check.
+
+See the [early vehicle validation record](docs/ON-CAR-VALIDATION.md#locked-navigation-update).
