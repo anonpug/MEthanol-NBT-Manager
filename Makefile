@@ -185,6 +185,10 @@ native_c = $(NBT_QNX_CFLAGS) $(APP_INC) $(CPPFLAGS) -O2 $(C_WARN) $(CFLAGS)
 native_cxx = $(NBT_QNX_CXXFLAGS) $(NBT_QNX_SDK_INC) $(APP_INC) -DME_ENGINE_DIAG=1 -DME_NATIVE_QNX=1 $(CPPFLAGS) -O2 $(CXX_WARN) $(CXXFLAGS)
 native_objs := $(addprefix $(BUILD_DIR)/,main-qnx.o mix-qnx.o state-qnx.o prefs-qnx.o)
 native_image := $(BUILD_DIR)/methanol
+# The linked program keeps its symbol tables for reading crash addresses on
+# the PC; the car gets a copy without them (about 290 KB smaller unpacked,
+# 61 KiB in the package). Its loaded sections are byte for byte the same.
+native_full := $(BUILD_DIR)/methanol.full
 native_stamp := $(BUILD_DIR)/.native-config
 native: $(native_image)
 
@@ -209,8 +213,10 @@ $(BUILD_DIR)/state-qnx.o: src/core/methanol_state.c $(native_stamp)
 	$(NBT_QNX_CC) $(native_c) $(dep) -c $< -o $@
 $(BUILD_DIR)/prefs-qnx.o: src/preference_store.cpp $(native_stamp)
 	$(NBT_QNX_CXX) $(native_cxx) -DME_PREFS_MANAGER_QNX6=1 $(dep) -c $< -o $@
-$(native_image): $(native_objs) $(NBT_SDK_UI_QNX_LIBS) $(native_stamp) | nbt-sdk-qnx
+$(native_full): $(native_objs) $(NBT_SDK_UI_QNX_LIBS) $(native_stamp) | nbt-sdk-qnx
 	$(call nbt_qnx_link,$@,$(native_objs) $(NBT_SDK_UI_QNX_LIBS),$(NBT_SDK_QNX_LDLIBS))
+$(native_image): $(native_full)
+	$(NBT_TOOLCHAIN)/bin/llvm-strip --strip-all -o $@ $<
 endif
 endif
 

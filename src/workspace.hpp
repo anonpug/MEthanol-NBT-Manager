@@ -19,8 +19,28 @@ struct Workspace {
   // MEW4 adds to MEW3 the fueling state (FillMemo), so a restart between
   // Start fill, Fill done and the drive keeps the held plan, the last plan
   // and the waits after a fill.
-  enum { FillMemoWords = 12, Mew3Bytes = ME_PREF_BYTES + 20,
-         PreferenceBytes = Mew3Bytes + FillMemoWords * 4, LegacyPreferenceBytes = ME_PREF_BYTES + 12 };
+  // MEW5 adds the Extras: the dashboard's target buttons, the tune's max
+  // blend, three pump stations, and the fill being checked against the
+  // engine's reading after a drive.
+  enum { FillMemoWords = 12, ExtraWords = 16, Mew3Bytes = ME_PREF_BYTES + 20,
+         Mew4Bytes = Mew3Bytes + FillMemoWords * 4, PreferenceBytes = Mew4Bytes + ExtraWords * 4,
+         LegacyPreferenceBytes = ME_PREF_BYTES + 12 };
+  enum { Stations = 3, Buttons = 4 };
+  struct Extras {
+    unsigned buttons[Buttons] = {30, 40, 50, 60};  // the dashboard's target buttons (E%)
+    unsigned max_blend = 100;                      // the tune's max blend; 100 = no limit
+    unsigned station = 0;                          // the pump station in use
+    unsigned station_mask = 0;                     // stations with saved blends
+    double station_gas[Stations] = {}, station_flex[Stations] = {};
+    // A fill being checked: 1 = Fill done, its level not measured yet;
+    // 2 = measured and matching, waiting for the engine's settled reading.
+    unsigned check = 0;
+    double check_level = 0, check_e0 = 0, check_gas = 0, check_flex = 0;  // before the fill, and the pumps
+    double check_flex_l = 0, check_gas_l = 0, check_target = 0;           // what the plan added and made
+    double suggest_flex = -1;  // the flex pump blend the last check points to; -1 = none
+  };
+  const Extras& extras() const { return extras_; }
+  void set_extras(const Extras& x) { extras_ = x; }
   // The fueling state. Volumes in liters, blends in percent. plan_* is the
   // held plan, or the plan the last Fill done followed.
   struct FillMemo {
@@ -106,7 +126,8 @@ struct Workspace {
   // before any vehicle or view context has been applied.
   bool encode(unsigned char* out, unsigned size) const {
     if (!out || size != PreferenceBytes || !me_encode_prefs(&prefs(), out + 16)) return false;
-    memcpy(out, "MEW4", 4);
+    memcpy(out, "MEW5", 4);
+    if (!encode_extras(out + Mew4Bytes - 4)) return false;
     {
       const double values[FillMemoWords - 1] = {memo_.fill_ref, memo_.fill_added, memo_.fill_blend, memo_.e_ref,
           memo_.plan_remaining, memo_.plan_final, memo_.plan_target, memo_.plan_ethanol, memo_.plan_flex, memo_.plan_gas,
@@ -133,8 +154,11 @@ struct Workspace {
     uint32_t accent = DefaultAccent, ethanol = 0, manager = 0;
     bool choice = false;
     FillMemo memo;
-    if (size == PreferenceBytes) {
-      if (memcmp(data, "MEW4", 4) || get32(data + size - 4) != checksum(data, size - 4)) return false;
+    Extras extras;
+    if (size == PreferenceBytes || size == Mew4Bytes) {
+      const bool v5 = size == PreferenceBytes;
+      if (memcmp(data, v5 ? "MEW5" : "MEW4", 4) || get32(data + size - 4) != checksum(data, size - 4)) return false;
+      if (v5 && !decode_extras(data + Mew4Bytes - 4, &extras)) return false;
       const unsigned char* m = data + Mew3Bytes - 4;
       memo.flags = get32(m);
       double* values[FillMemoWords - 1] = {&memo.fill_ref, &memo.fill_added, &memo.fill_blend, &memo.e_ref,
@@ -163,7 +187,7 @@ struct Workspace {
       return false;
     }
     state.prefs = p; accent_ = accent; saved_ethanol_ = ethanol; manager_accent_ = manager;
-    ethanol_choice_ = choice; memo_ = memo; return true;
+    ethanol_choice_ = choice; memo_ = memo; extras_ = extras; return true;
   }
 private:
   uint32_t accent_;
@@ -172,7 +196,46 @@ private:
   uint32_t fallback_ethanol_;  // milli-percent + 1; 0 = none
   bool ethanol_choice_;
   FillMemo memo_;
+  Extras extras_;
   static constexpr double kMemoMax = 1000.;  // liters or percent
+  static uint32_t milli(double v) { return v >= 0 && v <= kMemoMax ? uint32_t(v * 1000. + .5) : 0; }
+  bool encode_extras(unsigned char* m) const {
+    const Extras& x = extras_;
+    for (unsigned i = 0; i < Buttons; ++i) if (x.buttons[i] > 100) return false;
+    if (x.max_blend < 1 || x.max_blend > 100 || x.station >= Stations || x.station_mask > 7 || x.check > 2) return false;
+    put32(m, x.buttons[0] | x.buttons[1] << 8 | x.buttons[2] << 16 | uint32_t(x.buttons[3]) << 24);
+    put32(m + 4, x.max_blend | x.station << 8 | x.station_mask << 16 | x.check << 24);
+    for (unsigned i = 0; i < Stations; ++i) { put32(m + 8 + i * 8, milli(x.station_gas[i])); put32(m + 12 + i * 8, milli(x.station_flex[i])); }
+    const double c[7] = {x.check_level, x.check_e0, x.check_gas, x.check_flex, x.check_flex_l, x.check_gas_l, x.check_target};
+    for (unsigned i = 0; i < 7; ++i) put32(m + 32 + i * 4, x.check ? milli(c[i]) : 0);
+    put32(m + 60, x.suggest_flex >= 0 && x.suggest_flex <= 100 ? milli(x.suggest_flex) + 1 : 0);
+    return true;
+  }
+  static bool decode_extras(const unsigned char* m, Extras* out) {
+    Extras x;
+    const uint32_t b = get32(m), f = get32(m + 4);
+    for (unsigned i = 0; i < Buttons; ++i) x.buttons[i] = (b >> (i * 8)) & 0xff;
+    x.max_blend = f & 0xff; x.station = (f >> 8) & 0xff; x.station_mask = (f >> 16) & 0xff; x.check = f >> 24;
+    for (unsigned i = 0; i < Buttons; ++i) if (x.buttons[i] > 100) return false;
+    if (x.max_blend < 1 || x.max_blend > 100 || x.station >= Stations || x.station_mask > 7 || x.check > 2) return false;
+    for (unsigned i = 0; i < Stations; ++i) {
+      const uint32_t g = get32(m + 8 + i * 8), fl = get32(m + 12 + i * 8);
+      if (g > 100000 || fl > 100000) return false;
+      if ((x.station_mask & (1u << i)) && g + 10 > fl) return false;
+      x.station_gas[i] = g / 1000.; x.station_flex[i] = fl / 1000.;
+    }
+    double* c[7] = {&x.check_level, &x.check_e0, &x.check_gas, &x.check_flex, &x.check_flex_l, &x.check_gas_l, &x.check_target};
+    for (unsigned i = 0; i < 7; ++i) {
+      const uint32_t v = get32(m + 32 + i * 4);
+      if (v > uint32_t(kMemoMax * 1000.)) return false;
+      *c[i] = v / 1000.;
+    }
+    const uint32_t s = get32(m + 60);
+    if (s > 100001) return false;
+    x.suggest_flex = s ? (s - 1) / 1000. : -1;
+    *out = x;
+    return true;
+  }
   static uint32_t checksum(const unsigned char* data, unsigned size) {
     uint32_t hash = 2166136261u;
     for (unsigned i = 0; i < size; ++i) { hash ^= data[i]; hash *= 16777619u; }

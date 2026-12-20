@@ -171,12 +171,12 @@ void defaults_and_pages() {
   d.open(FuelMenu::Plan);
   assert(same(d.value("Target blend"), "E40") && same(d.value("Fill"), "Full tank"));
   assert(!d.has("Fill amount") && !d.has("Done fueling: update tank") && !d.has("Use closest reachable blend"));
-  // Four pages, round and round; BACK goes from a page to the list.
+  // Five pages, round and round; BACK goes from a page to the list.
   d.ui.open(); d.draw();
-  for (FuelMenu::Screen s : {FuelMenu::Tank, FuelMenu::Pumps, FuelMenu::Display, FuelMenu::Plan}) {
+  for (FuelMenu::Screen s : {FuelMenu::Tank, FuelMenu::Pumps, FuelMenu::Display, FuelMenu::History, FuelMenu::Plan}) {
     d.key(kNavNext); assert(d.ui.screen() == s);
   }
-  d.key(kNavPrev); assert(d.ui.screen() == FuelMenu::Display);
+  d.key(kNavPrev); d.key(kNavPrev); assert(d.ui.screen() == FuelMenu::Display);
   d.key(kNavSelect); assert(d.page.focus == 0);  // BMW Orange is selected
   d.key(kNavBack); d.key(kNavPrev); assert(d.ui.screen() == FuelMenu::Pumps);
   assert(!d.ui.up());  // already at the list: BACK then belongs to main.cpp
@@ -1393,7 +1393,7 @@ void engine_ethanol_settings() {
     d.open(FuelMenu::Tank);
     d.press("Ethanol source");
     d.press("Ethanol in tank"); d.turn(5); d.key(kNavSelect);
-    assert(same(d.value("Ethanol in tank"), "E15") && !memcmp(store.bytes.data(), "MEW4", 4));
+    assert(same(d.value("Ethanol in tank"), "E15") && !memcmp(store.bytes.data(), "MEW5", 4));
   }
   {
     // MEW3: Manual was picked, and is kept.
@@ -1459,6 +1459,136 @@ void engine_ethanol_settings() {
   }
 }
 
+
+// Drive with the engine reading `e` for `ms`, refreshing once a second.
+static void drive(Dial& d, FakeEngine& engine, unsigned e, uint64_t ms) {
+  for (uint64_t t = 0; t < ms; t += 1000) { now += 1000; engine.set(e); d.dashboard(); }
+}
+
+// The driver's own target buttons and the tune's max blend.
+void buttons_and_max_blend() {
+  MemoryStore store;
+  FakeEngine engine; Dial d(&engine); d.ui.use_store(&store);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  d.open(FuelMenu::Display);
+  d.press("Target button 1"); d.turn(5); d.key(kNavSelect);         // E30 -> E35
+  assert(same(d.value("Target button 1"), "E35") && same(d.dashboard().buttons[0], "E35"));
+  d.ui.dashboard_event(kNavSelect);                                // the first button
+  assert(same(d.dashboard().target, "E35"));
+  // Max blend E45: E50 and E60 are refused, and the target can't go above it.
+  d.open(FuelMenu::Tank);
+  assert(same(d.value("Max blend (tune)"), "No limit"));
+  d.press("Max blend (tune)"); d.turn(-55); d.key(kNavSelect);
+  assert(same(d.value("Max blend (tune)"), "E45"));
+  for (int i = 0; i < 2; ++i) d.ui.dashboard_event(kNavNext);      // E50
+  d.ui.dashboard_event(kNavSelect);
+  assert(same(d.dashboard().target, "E35") && same(d.dashboard().footer, "E50 is above Max blend E45 (Tank page)"));
+  d.open(FuelMenu::Plan);
+  d.press("Target blend"); d.turn(30); d.key(kNavSelect);
+  assert(same(d.value("Target blend"), "E45"));
+  d.open(FuelMenu::Tank);
+  d.press("Max blend (tune)"); d.turn(-5); d.key(kNavSelect);       // E40: the target follows it down
+  d.open(FuelMenu::Plan);
+  assert(same(d.value("Target blend"), "E40"));
+  // Kept across a restart.
+  FakeEngine e2; Dial r(&e2); r.ui.use_store(&store);
+  now += 1000; r.feed.set(1, 20); e2.set(10);
+  assert(same(r.dashboard().buttons[0], "E35") && r.ui.extras().max_blend == 40 && same(r.dashboard().target, "E40"));
+  r.capture_dashboard("dashboard-own-buttons");
+  r.open(FuelMenu::Tank); r.capture("tank-max-blend");
+  r.open(FuelMenu::Display); for (int i = 0; i < 6; ++i) r.key(kNavNext); r.capture("display-buttons");
+}
+
+// Three pump stations: each keeps its own blends.
+void pump_stations() {
+  MemoryStore store;
+  Dial d; d.ui.use_store(&store);
+  d.open(FuelMenu::Pumps);
+  assert(same(d.value("Pump station"), "Station 1 of 3"));
+  d.press("Flex fuel pump"); d.turn(10); d.key(kNavSelect);         // station 1: E85
+  d.press("Pump station");
+  assert(same(d.value("Pump station"), "Station 2 of 3") && same(d.value("Flex fuel pump"), "E75"));
+  d.press("Flex fuel pump"); d.turn(5); d.key(kNavSelect);          // station 2: E80
+  d.press("Pump station"); d.press("Pump station");                 // 3, then back to 1
+  assert(same(d.value("Pump station"), "Station 1 of 3") && same(d.value("Flex fuel pump"), "E85"));
+  d.press("Pump station");
+  assert(same(d.value("Flex fuel pump"), "E80"));
+  Dial r; r.ui.use_store(&store);
+  r.open(FuelMenu::Pumps);
+  assert(same(r.value("Pump station"), "Station 2 of 3") && same(r.value("Flex fuel pump"), "E80"));
+  r.press("Pump station"); r.press("Pump station");
+  assert(same(r.value("Flex fuel pump"), "E85"));
+}
+
+// A real fill: progress while fueling, then History and the blend check.
+void history_and_blend_check() {
+  MemoryStore store;
+  FakeEngine engine; Dial d(&engine); d.ui.use_store(&store);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  for (int i = 0; i < 4; ++i) d.ui.dashboard_event(kNavNext);
+  d.ui.dashboard_event(kNavSelect); assert(d.ui.plan_held());        // E40, full tank: 40 L to add
+  now += 2000; d.feed.set(2, 30); engine.set(10);
+  assert(same(d.dashboard().info, "Added 2.6 of 10.6 gal  |  Full tank"));
+  d.capture_dashboard("dashboard-fill-progress");
+  now += 2000; d.feed.set(3, 60); engine.set(10); d.dashboard();
+  now += 2000; engine.set(10);
+  d.ui.dashboard_event(kNavSelect); assert(!d.ui.plan_held());       // Fill done
+  now += 500; engine.set(10); d.dashboard();
+  d.open(FuelMenu::History);
+  assert(same(d.value("E40:  7.3 flex + 3.3 gas gal"), "Checking"));
+  // The drive: the engine reads the new fuel, then holds steady for 2 minutes.
+  // Restart halfway: the check carries on.
+  drive(d, engine, 30, 5000);
+  FakeEngine e2; Dial r(&e2); r.ui.use_store(&store);
+  now += 1000; r.feed.set(1, 60); e2.set(37);
+  assert(r.ui.extras().check == 2);
+  drive(r, e2, 37, 60000);
+  assert(r.ui.extras().check == 2);                                   // not steady for 2 min yet
+  drive(r, e2, 37, 61000);
+  assert(r.ui.extras().check == 0 && same(r.dashboard().footer, "Engine E37, planned E40: see Pump fuel"));
+  r.capture_dashboard("dashboard-blend-check");
+  r.open(FuelMenu::History);
+  r.capture("history");
+  assert(same(r.value("E40:  7.3 flex + 3.3 gas gal"), "Engine E37"));
+  // The flex pump that explains E37: E69, not E75.
+  r.open(FuelMenu::Pumps);
+  assert(r.has("Use E69 for flex fuel"));
+  r.capture("pump-suggest");
+  r.press("Use E69 for flex fuel");
+  assert(same(r.value("Flex fuel pump"), "E69") && !r.has("Use E69 for flex fuel") && r.ui.extras().suggest_flex < 0);
+  // A press on the dashboard clears the check message; History keeps it.
+  r.ui.dashboard_event(kNavNext);
+  assert(!same(r.dashboard().footer, "Engine E37, planned E40: see Pump fuel"));
+}
+
+// No fuel went in (Start and Done by mistake, then a drive): nothing is recorded.
+void no_fuel_no_history() {
+  FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);
+  now += 60000; d.feed.set(3, 19); engine.set(10); d.dashboard();
+  d.open(FuelMenu::History);
+  assert(d.has("No fills yet. Each Fill done is listed here.") || !d.has("Checking"));
+  assert(d.ui.extras().check == 0 && d.ui.model().prefs().history_count == 0);
+}
+
+// Settings from beta.13 (MEW4) load: default buttons and max blend, and
+// station 1 is the pumps in use.
+void mew4_settings_load() {
+  MemoryStore old;
+  { Dial d; d.ui.use_store(&old); d.open(FuelMenu::Pumps); d.press("Flex fuel pump"); d.turn(10); d.key(kNavSelect); }
+  methanol::Workspace w; assert(w.decode(old.bytes.data(), unsigned(old.bytes.size())));
+  std::vector<unsigned char> m4(methanol::Workspace::Mew4Bytes);
+  memcpy(m4.data(), old.bytes.data(), m4.size() - 4);
+  memcpy(m4.data(), "MEW4", 4);
+  uint32_t h = 2166136261u;
+  for (size_t i = 0; i < m4.size() - 4; ++i) { h ^= m4[i]; h *= 16777619u; }
+  for (unsigned i = 0; i < 4; ++i) m4[m4.size() - 4 + i] = (unsigned char)(h >> (i * 8));
+  MemoryStore store; store.bytes = m4;
+  Dial r; r.ui.use_store(&store);
+  assert(r.ui.restored());
+  r.open(FuelMenu::Pumps);
+  assert(same(r.value("Pump station"), "Station 1 of 3") && same(r.value("Flex fuel pump"), "E85"));
+  assert(same(r.dashboard().buttons[3], "E60") && r.ui.extras().max_blend == 100);
+}
 int main(int argc, char** argv) {
   if (argc > 1) out_dir = argv[1];
   defaults_and_pages();
@@ -1482,6 +1612,11 @@ int main(int argc, char** argv) {
   after_fill_level_cases();
   accidental_start_and_done();
   restart_keeps_fueling_state();
+  buttons_and_max_blend();
+  pump_stations();
+  history_and_blend_check();
+  no_fuel_no_history();
+  mew4_settings_load();
   presses_wait_for_a_pending_level();
   quick_second_press_waits();
   post_fill_needs_new_inputs();
