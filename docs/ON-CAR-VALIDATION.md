@@ -258,3 +258,22 @@ Needs an on-car check, with the car stopped:
 3. Stopping a fill well short of the plan and pressing **Fill done** shows *Fill didn't match the plan: check ethanol*.
 4. Switching Ethanol source to Manual shows the last value entered by hand.
 5. Everything still open from 0.3.0-beta.7 and earlier above.
+
+## Last plan and restarts: 0.3.0-beta.9 (sequence 15)
+
+Built from `main` at `7a6d868` (PR #30) as a native QNX program (`make check-native`) in a fresh build folder, with the pinned SDK (`0ea6d572`) and toolchain 1.3.0. Packaged with NBT Manager 0.46.0's `tools/package.py` (`--compress zstd`, `--icon release/icon.png --name MEthanol`) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows `zstd` and `--name` workarounds as 0.3.0-beta.1.
+
+- Program SHA-256 `d2e6a1337a0b544134c4d68ed1365fe947cd5cbe942fac436f155479fad64a33` (2,296,884 bytes), identical to the build from the PR branch. `check_package.py --native` passed.
+- Package SHA-256 `6468d4552d08facf8bb85900ef0718a428db2ccff5a6e051bc0c2d0032edce1e` (802,098 bytes).
+- Independent check: NBTMGR2 framing and exact manifest; the executable frame (8 MiB window) decodes to the built program; the asset frame holds only `nbt/icon.png` (identical to `release/icon.png`) and `nbt/name.txt` (`MEthanol`); the RSA-3072/SHA-256 signature verifies with the owner's public key, which also verifies smoke.2 and 0.2.0-beta.1 to 0.3.0-beta.8. Sequence 15 is higher than all of them (2 to 14).
+- Permissions unchanged from 0.3.0-beta.8. The settings record is now `MEW4`; `MEW3` and older records still load.
+
+Passed off the car: `make test`; `make test-ui` under Cygwin GCC, including `accidental_start_and_done` (shown to fail against beta.8's code) and `restart_keeps_fueling_state`; `tests/run_preference_store.sh`; the engine check's tests; `make check-native`. The new dashboard state was rendered to check it fits. Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
+
+Needs an on-car check, with the car stopped:
+
+1. It installs as an update over 0.3.0-beta.8 and keeps the saved settings (the first `MEW3` → `MEW4` load on the head unit).
+2. **Start fill** then **Fill done** with no fuel added: the ADD FUEL panel keeps the amounts, marked **Last plan**, and **Start fill** holds them again.
+3. With a plan held, turning the ignition off and on (iDrive restarting) brings the app back with the plan still held and the same amounts.
+4. **Custom** opens the Plan page on Target blend without editing; turning moves between settings, and a press starts the edit.
+5. Everything still open from 0.3.0-beta.8 and earlier above.
