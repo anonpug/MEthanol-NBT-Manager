@@ -19,7 +19,7 @@ Fixes from the 0.4.0-beta.6 worker handoff (B6-01 to B6-18).
 - A brief fuel-level outage and **Cancel** no longer end an earlier fill's blend check.
 - The fill check and pump suggestions consider every split the pumps can make, including only one pump, so a fill near a limit isn't rejected and no wrong station change is suggested.
 - An open History page redraws when the amount added is corrected.
-- The pump-check buttons and amounts fit the 1280×480 screen (**Yes**; *Flex 7.32 + gas 3.25 gal*).
+- The pump-check button and amounts are shorter, to fit the 1280×480 screen (**Yes**; *Flex 7.32 + gas 3.25 gal*).
 - The desktop preview builds again, and the README describes the **No fuel** route as it works.
 
 ## [0.4.0-beta.6](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.6)
