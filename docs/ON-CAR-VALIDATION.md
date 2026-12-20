@@ -505,6 +505,29 @@ Needs an on-car check, with the car stopped:
 
 Then the 0.4.0-beta.1 checks above.
 
+## Review fixes: 0.4.0-beta.10 (sequence 29)
+
+Built from `main` at `ba89168` (PR #59) as a native QNX program (`make check-native`, stripped as in 0.4.0-beta.1) in a fresh build folder, with the pinned SDK (`0ea6d572`) and toolchain 1.3.0. Packaged with NBT Manager 0.46.0's `tools/package.py` (`--compress zstd`, `--icon release/icon.png --name MEthanol`) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows `zstd` and `--name` workarounds as 0.3.0-beta.1.
+
+- Program SHA-256 `1396cd6a783d8d062d06f99de4c84b8de9dbfe7ec500de686383921722a76d38` (2,052,708 bytes), identical to the build from the PR branch. `check_package.py --native` passed.
+- Package SHA-256 `3b55d6983ea06e743772e7b2318358bc87547a64e2f2050293c0f35d33b8b928` (762,855 bytes).
+- Independent check: NBTMGR2 framing and exact manifest; the executable frame decodes to the built program; the asset frame holds only `nbt/icon.png` (identical to `release/icon.png`) and `nbt/name.txt` (`MEthanol`); the RSA-3072/SHA-256 signature verifies with the owner's public key, which also verifies 0.4.0-beta.1 to 0.4.0-beta.9. Sequence 29 is higher than all of them (20 to 28).
+- Permissions unchanged from 0.4.0-beta.9. Settings move to `methanol-settings-v10.bin` (record `MEWA`, the `MEW9` layout); beta.8 and beta.9's `methanol-settings-v9.bin` is read once and never written, so rolling back keeps that build's own settings.
+
+What changed: the fixes from the 0.4.0-beta.9 review (PR #59), listed in the [changelog](../CHANGELOG.md), and the owner's choice of a 2-minute steady blend (was 5) after a fill when the engine's blend isn't the planned one.
+
+Passed off the car: `make test` (16,000 blend cases); `make test-ui` under Cygwin GCC, with 15 new review tests covering B9-01 to B9-15, each failing on `f4e5c5b` and passing after (B9-01, 02 and 13 load settings records written by 0.4.0-beta.7's and beta.8's own code); `tests/run_preference_store.sh`, with a new case for reading beta.9's file once; the engine check's tests; `tests/test_package_contract.py`; `make check-native`. Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
+
+Needs an on-car check, with the car stopped:
+
+1. It installs as an update over 0.4.0-beta.9 (or beta.8) and keeps the saved settings, History and pump stations.
+2. After a fill whose blend differs from the plan, the dashboard waits about 2 minutes of steady engine readings, then shows the new blend.
+3. A Manual-ethanol fill still asks **Pumped as shown?**, and answering **No / not sure** then entering a value keeps that value for the next plan.
+4. Returning from Settings with OPTION shows the dashboard before a press acts on it.
+5. The live E% reading and its 2 s refresh are unchanged.
+
+Then the 0.4.0-beta.1 checks above.
+
 ## Review fixes: 0.4.0-beta.9 (sequence 28)
 
 Built from `main` at `d2f1370` (PR #57) as a native QNX program (`make check-native`, stripped as in 0.4.0-beta.1) in a fresh build folder, with the pinned SDK (`0ea6d572`) and toolchain 1.3.0. Packaged with NBT Manager 0.46.0's `tools/package.py` (`--compress zstd`, `--icon release/icon.png --name MEthanol`) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows `zstd` and `--name` workarounds as 0.3.0-beta.1.
