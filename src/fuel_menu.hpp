@@ -887,7 +887,7 @@ class FuelMenu {
     if (awaiting_level() && v.phase != ME_TANK_CAPACITY_CONFLICT) { notice_ = awaiting_text(); return; }
     if (v.phase != ME_READY) { notice_ = kNoPlanToHold; return; }
     const me_view kept = as_saved(v);
-    if (!actionable(kept)) { notice_ = kNoPlanToHold; return; }
+    if (!measurable(v) || !actionable(kept)) { notice_ = kNoPlanToHold; return; }
     held_ = true; held_view_ = kept; held_at_ = now_; check_new_ = false; rose_ = false;
     notice_ = "Plan held until Done fueling or Cancel.";
   }
@@ -906,7 +906,17 @@ class FuelMenu {
   // A recipe whose amounts, as shown (to 0.01 gal or L), would make a blend
   // above Max blend or more than half a point off the one the exact amounts
   // make: too small to pump reliably, so it is withheld.
-  bool measurable(const me_view& v) const {
+  // A saved plan's amounts, level and blend are kept to the milliliter and
+  // 0.001 point, which moves its exact blend by up to this much: a plan that
+  // was pumpable when held stays pumpable when it is restored.
+  static double saved_drift(const me_view& v) {
+    const double vol = v.remaining + v.result.flex + v.result.gas;
+    if (!(vol > 0)) return 0;
+    const double e = (v.remaining * v.ethanol + v.result.flex * v.input.flex_pct + v.result.gas * v.input.gas_pct) / vol;
+    return 0.0005 * (fabs(v.ethanol - e) + v.remaining + fabs(v.input.flex_pct - e) + fabs(v.input.gas_pct - e)) / vol + 1e-9;
+  }
+  bool measurable_saved(const me_view& v) const { return measurable(v, saved_drift(v)); }
+  bool measurable(const me_view& v, double slack = 0) const {
     const double unit = model_.gallons() ? Workspace::LitersPerUsGallon : 1;
     const double x = v.result.flex / unit * 100., y = v.result.gas / unit * 100.;
     int fx = int(floor(x)), gx = int(floor(y));
@@ -921,7 +931,7 @@ class FuelMenu {
     // Rounding to the display's 0.01 moves a real fill's blend by a few
     // thousandths of a point; past Max by more than 0.1 point is the recipe.
     if (x_.max_blend < 100 && b > x_.max_blend + 0.1) return false;
-    return fabs(b - exact) <= 0.5;
+    return fabs(b - exact) <= 0.5 + slack;
   }
   bool pumpable_now() const {
     const me_view v = live_view();
@@ -1007,7 +1017,7 @@ class FuelMenu {
   // A plan whose pump blends are unknown (saved before MEW8) can't be
   // checked the same way, so it isn't actionable either.
   static bool pumps_known(const me_view& v) { return v.input.gas_pct >= 0 && v.input.flex_pct > v.input.gas_pct; }
-  bool actionable(const me_view& v) const { return pumps_known(v) && within_max(v) && measurable(v); }
+  bool actionable(const me_view& v) const { return pumps_known(v) && within_max(v) && measurable_saved(v); }
   const char* drop_reason_ = kOverMaxDropped;
   const char* why_not_actionable(const me_view& v) const {
     if (!pumps_known(v)) return "Saved plan's pump blends are unknown: released.";
@@ -1416,7 +1426,7 @@ class FuelMenu {
     c.remaining = x_.check_level; c.ethanol = x_.check_e0;
     c.input.flex_pct = x_.check_flex; c.input.gas_pct = x_.check_gas;
     c.result.flex = x_.check_flex_l; c.result.gas = x_.check_gas_l;
-    const bool about = !measurable(c);
+    const bool about = !measurable_saved(c);
     snprintf(split_text_, sizeof split_text_, "%sFlex %s + gas %s %s", about ? "About: " : "", f, g, unit ? unit : "");
     return split_text_;
   }
