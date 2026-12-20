@@ -702,6 +702,8 @@ class FuelMenu {
   uint64_t car_seq_ = 0, fed_seq_ = 0, fed_at_ = 0;
   bool car_pending_ = false;  // a new car value not yet given to the planner
   uint64_t level_since_ = 0;   // since when the car's level has been usable and unchanged (0 = not)
+  uint64_t level_seen_at_ = 0; // when the level was last looked at
+  static const uint64_t kLevelGapMs = 5000;  // longer without a look breaks the dwell
   double level_l_ = -1;        // that level
   static constexpr uint64_t kLevelSettleMs = 20000;  // a fill's level counts once it held this long
   // Older messages seen again (a sequence lower than the latest, with a text
@@ -1339,6 +1341,22 @@ class FuelMenu {
   void answer_split(bool pumped) {
     if (!asking_split()) { notice_ = "Nothing is waiting for an answer."; return; }
     if (pumped && !split_known()) { notice_ = "The pump amounts are unknown: enter Ethanol in tank."; return; }
+    if (pumped) {
+      // The amounts asked about must still be the fill: a level arriving,
+      // unread or higher than the one measured says otherwise (a lower one
+      // is fuel used since, and changes nothing).
+      const me_view r = me_get_readings(&model_.state, now_);
+      if (!model_.prefs().level_manual) {
+        if (level_arriving()) { notice_ = kLevelArriving; return; }
+        if (r.capacity_conflict) { notice_ = kTooMuchFuel; return; }
+        if (!r.has_level || !level_read_now()) { notice_ = "Waiting for the car's fuel level."; return; }
+      }
+      if (r.has_level && more_than_measured(r.remaining)) {
+        if (model_.prefs().level_manual) { more_fuel(r.remaining); return; }
+        notice_ = "The car reports more fuel: wait for it to settle.";
+        return;
+      }
+    }
     ask_split_ = false;
     if (pumped) {
       me_manual(&model_.state, 1, fill_blend_);
@@ -1380,6 +1398,35 @@ class FuelMenu {
   // before and nothing waits; otherwise check the amount against the plan.
   // (The car's level only counts here once it rose and settled; a level
   // entered by hand counts as entered, a lower or unchanged one as no fuel.)
+  // A measured fill whose blend isn't settled yet: the question about the
+  // pumps, or the wait for (and check of) the engine's new blend.
+  bool fill_open() const {
+    return x_.observed[0] >= 0 && !after_fill_ && !held_ && !level_unsure_ &&
+           (ask_split_ || e_wait_ || x_.check == 2);
+  }
+  bool more_than_measured(double level) const {
+    return x_.observed[0] >= 0 && level - (fill_ref_ + x_.observed[0]) >= kLevelMoved;
+  }
+  // More fuel than was measured went in: the fill is the new total. If the
+  // plan's split can't explain it, the blend is unknown (the question ends,
+  // Auto waits for any steady blend) and nothing is checked or estimated
+  // from the old amount.
+  void more_fuel(double level) {
+    const double observed = level - fill_ref_;
+    x_.observed[0] = observed; fill_observed_ = observed;
+    const bool was_asking = ask_split_;
+    ask_split_ = false;
+    if (!was_asking && amount_matches(level)) return;  // still the plan's fill
+    e_wait_ = true; mismatch_ = true; auto_pending_ = false;
+    retire_check();
+    me_prefs q = model_.prefs();
+    if (q.history_count && q.history[0].status == ME_FILL_MATCHED) {
+      q.history[0].status = ME_FILL_UNVERIFIED; q.history[0].measured_mp = 0; model_.update_prefs(q);
+    }
+    anchor_engine();
+    notice_ = dash_notice_ = model_.prefs().ethanol_manual ? "More fuel than the plan: enter Ethanol in tank."
+                                                           : "More fuel than the plan: waiting for ethanol.";
+  }
   void measured_fill(double level) {
     after_fill_ = false; last_ok_ = false;
     if (level - fill_ref_ < kLevelMoved) { e_wait_ = false; mismatch_ = false; resume_prev_check(); return; }
@@ -1475,20 +1522,9 @@ class FuelMenu {
       level_unsure_ = false;  // the fuel that went in, measured: the blend counts from here
       anchor_engine();
     }
-    // More fuel settled in after the question about the pumps: the amounts
-    // asked about are no longer the fill, so it is answered for the driver:
-    // the blend is unknown, and History keeps what the car measured.
-    if (ask_split_ && level_usable(r) && level_settled() && x_.observed[0] >= 0 &&
-        r.remaining - (fill_ref_ + x_.observed[0]) >= kLevelMoved) {
-      ask_split_ = false; e_wait_ = true; mismatch_ = true;
-      me_prefs q = model_.prefs();
-      if (q.history_count && q.history[0].status == ME_FILL_MATCHED) {
-        q.history[0].status = ME_FILL_UNVERIFIED; q.history[0].measured_mp = 0; model_.update_prefs(q);
-      }
-      x_.observed[0] = r.remaining - fill_ref_;
-      if (x_.check == 2) x_.check = 0;
-      notice_ = dash_notice_ = "More fuel than the plan: enter Ethanol in tank.";
-    }
+    // More fuel settled in after the fill was measured (Auto or Manual):
+    // the fill is the new total, checked again against the plan.
+    if (fill_open() && level_usable(r) && level_settled() && more_than_measured(r.remaining)) more_fuel(r.remaining);
     // After Fill done, a steady blend that isn't the last plan's says the
     // tank changed: that plan is never held again, also after a failed read
     // or a restart (it's no longer saved).
@@ -1558,6 +1594,11 @@ class FuelMenu {
     // An old message being screened disagrees with the level: neither counts
     // as settled until one of them wins.
     if (!level_usable(r) || missing_since_ || replay_since_) { level_since_ = 0; return; }
+    // A long time without looking at the level (the app not running its
+    // checks) is not time the level was seen to stay put: start again.
+    const bool gap = level_seen_at_ && now_ - level_seen_at_ > kLevelGapMs;
+    level_seen_at_ = now_ ? now_ : 1;
+    if (gap) level_since_ = 0;
     if (held_ || after_fill_) {
       const double ref = held_ ? held_view_.remaining : fill_ref_;
       if (r.remaining - ref >= kLevelMoved) rose_ = true;
@@ -2170,6 +2211,7 @@ class FuelMenu {
       case Remaining: {
         const bool ok = me_manual(&model_.state, 0, value) != 0;
         if (ok && after_fill_) measured_fill(value);  // a level entered after the fill measures it
+        else if (ok && fill_open() && more_than_measured(value)) more_fuel(value);  // more than was measured
         if (ok && level_unsure_) { level_unsure_ = false; anchor_engine(); }  // the amount, entered; the blend still waits
         return ok;
       }
