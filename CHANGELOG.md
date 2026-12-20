@@ -2,9 +2,9 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
-## Unreleased
+## [0.4.0-beta.6](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.6)
 
-Fixes from the 0.4.0-beta.5 worker handoff.
+Package sequence: **25**. Package SHA-256 `dbc0be3e5a2607a5972874da62c6cc0f88160950f20d85f6561337a03d86ed6c`. Fixes from the 0.4.0-beta.5 worker handoff.
 
 - The fueling button acts only on what was on screen: a press queued in the same batch as one that changed it waits for the next frame, and a change of its label redraws the dashboard.
 - **Pumped as shown?** keeps its own amounts (in the units shown now) through a target change, a restart and a switch to Auto and back; an unanswered or declined question still stands. More fuel settling in after it ends the question, and the blend is unknown.
