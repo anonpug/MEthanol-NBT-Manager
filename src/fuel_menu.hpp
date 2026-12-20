@@ -203,7 +203,10 @@ class FuelMenu {
   // The dashboard frame built last is on screen now: its fueling button is
   // what a press means. Events handled in the same batch before the paint
   // build frames that were never seen, so they don't count until then.
-  void frame_presented() { painted_press_ = drawn_press_; }
+  void frame_presented() { painted_press_ = drawn_press_; settings_presented(); }
+  // A settings page was put on screen: a No fuel warning armed before it
+  // has now been seen, so the next press may confirm it.
+  void settings_presented() { if (nofuel_armed_) nofuel_shown_ = true; }
   unsigned preset_focus() const { return preset_focus_; }
 
   void open(Screen screen = Menu) {
@@ -356,7 +359,7 @@ class FuelMenu {
         held_ = false;
         notice_ = "Plan released.";
         if (!held_after_ && !p.level_manual &&
-            (rose_while_held || !r.has_level || missing_since_ || r.capacity_conflict ||
+            (rose_while_held || !r.has_level || !level_read_now() || r.capacity_conflict ||
              r.remaining - held_view_.remaining >= kLevelMoved)) {
           // Fuel went in while the plan was held (or may have: the car's
           // level is missing, or more than the tank holds): Cancel doesn't
@@ -376,7 +379,7 @@ class FuelMenu {
           // it is still unresolved, so its waits and last plan come back.
           held_after_ = false;
           after_fill_ = true; e_wait_ = held_e_wait_; mismatch_ = held_mismatch_;
-          last_ok_ = true;
+          last_ok_ = !held_moved_; held_moved_ = false;
         }
         return;
       }
@@ -745,6 +748,9 @@ class FuelMenu {
   // A last plan held again (Start fill after Fill done): the Fill done it
   // set aside, brought back if the hold is cancelled.
   bool held_after_ = false, held_e_wait_ = false, held_mismatch_ = false;
+  // While a last plan is held again: a steady blend away from it was seen,
+  // so Cancel never makes that plan actionable again (saved: LastPlan clear).
+  bool held_moved_ = false;
   uint64_t drawn_results_ = 0;   // results_key() of the last settings page drawn
   const char* drawn_sources_ = NULL;  // sources_name() in that page's footer
   char dash_buttons_[Workspace::Buttons][8] = {};
@@ -755,6 +761,7 @@ class FuelMenu {
   bool level_unsure_ = false; // after a Cancel: more fuel was reported (or none), the level is in doubt
   bool auto_pending_ = false; // a fill completed with Manual ethanol: Auto must see the new blend first
   uint64_t nofuel_armed_ = 0; // the first No fuel press after a reported rise (0 = none)
+  bool nofuel_shown_ = false;  // that press's warning has been on screen since
   int painted_press_ = -1;  // the fueling button's action on the last presented frame (-1 = none since a press)
   int drawn_press_ = -1;    // its action as last built, not yet presented
   // Manual ethanol, car's level: the fill's total matched; the split between
@@ -836,7 +843,7 @@ class FuelMenu {
     if (level_arriving()) { notice_ = kLevelArriving; return; }
     if (resumable()) {
       // Set the unresolved Fill done aside: Cancel brings it back.
-      held_after_ = true; held_e_wait_ = e_wait_; held_mismatch_ = mismatch_;
+      held_after_ = true; held_e_wait_ = e_wait_; held_mismatch_ = mismatch_; held_moved_ = false;
       held_ = true; held_view_ = last_view_; held_at_ = now_;
       after_fill_ = false; e_wait_ = false; mismatch_ = false; last_ok_ = false;
       notice_ = "Last plan held again.";
@@ -936,8 +943,12 @@ class FuelMenu {
   bool resumable() const {
     if (!last_shown() || rose() || blend_moved_from(last_view_.ethanol)) return false;
     const me_view r = me_get_readings(&model_.state, now_);
-    return level_usable(r) && !far(r.remaining, fill_ref_, kLevelMoved);
+    return level_usable(r) && level_read_now() && !far(r.remaining, fill_ref_, kLevelMoved);
   }
+  // The level the planner has is backed by a read that worked just now: not
+  // one kept through a failed read, and not with an old message being
+  // screened against it. Only such a level can show what a fill did.
+  bool level_read_now() const { return !missing_since_ && !replay_since_; }
   // The car reported a level at least kLevelMoved above the one the plan was
   // held on, at any time since (while held, or after Fill done).
   bool rose() const { return rose_; }
@@ -1049,7 +1060,7 @@ class FuelMenu {
     const bool aside = held_ && held_after_;
     const bool af = after_fill_ || aside, ew = aside ? held_e_wait_ : e_wait_, mm = aside ? held_mismatch_ : mismatch_;
     m.flags = (af ? F::AfterFill : 0) | (ew ? F::EthanolWait : 0) | (mm ? F::Mismatch : 0) |
-              (last_ok_ ? F::LastPlan : 0) | (held_ ? F::Held : 0) | (e_entered_ && af ? F::EthanolEntered : 0) |
+              ((aside ? !held_moved_ : last_ok_) ? F::LastPlan : 0) | (held_ ? F::Held : 0) | (e_entered_ && af ? F::EthanolEntered : 0) |
               (cancelled_ && mm && !aside ? F::Cancelled : 0) | ((held_ || af || level_unsure_) && rose() ? F::Rose : 0) |
               (level_unsure_ ? F::LevelUnsure : 0) | (auto_pending_ ? F::AutoPending : 0) |
               (ask_split_ ? F::AskSplit : 0);
@@ -1081,6 +1092,9 @@ class FuelMenu {
         // Held again after a Fill done: that Fill done is still aside, with
         // an Ethanol in tank entered by hand after it.
         held_after_ = true; held_e_wait_ = (m.flags & F::EthanolWait) != 0; held_mismatch_ = (m.flags & F::Mismatch) != 0;
+        // Saved without LastPlan (by 0.4.0-beta.6 and earlier, or after a
+        // steady new blend): Cancel never brings that plan back.
+        held_moved_ = (m.flags & F::LastPlan) == 0;
         fill_ref_ = m.fill_ref; fill_added_ = m.fill_added; fill_blend_ = m.fill_blend; e_ref_ = m.e_ref;
         e_entered_ = (m.flags & F::EthanolEntered) != 0;
         last_view_ = v;
@@ -1383,19 +1397,19 @@ class FuelMenu {
     const me_view r = me_get_readings(&model_.state, now_);
     if (level_arriving()) { notice_ = kLevelArriving; return; }
     if (r.capacity_conflict) { notice_ = kTooMuchFuel; return; }
-    if (!r.has_level) { notice_ = "Waiting for the car's fuel level."; return; }
+    if (!r.has_level || !level_read_now()) { notice_ = "Waiting for the car's fuel level."; return; }
     if (r.remaining - fill_ref_ >= kLevelMoved) {
       notice_ = "The car reports more fuel: wait for it to settle.";
       return;
     }
     // The car reported more fuel since Start fill: the level back where it
     // was says nothing on its own, so the driver presses again to confirm.
-    if (rose_ && !(nofuel_armed_ && now_ - nofuel_armed_ <= kConfirmMs)) {
-      nofuel_armed_ = now_ ? now_ : 1;
+    if (rose_ && !(nofuel_armed_ && nofuel_shown_ && now_ - nofuel_armed_ <= kConfirmMs)) {
+      nofuel_armed_ = now_ ? now_ : 1; nofuel_shown_ = false;
       notice_ = "The car reported more fuel since Start fill. Press No fuel again if none went in.";
       return;
     }
-    nofuel_armed_ = 0;
+    nofuel_armed_ = 0; nofuel_shown_ = false;
     after_fill_ = false; e_wait_ = false; mismatch_ = false; last_ok_ = false; level_unsure_ = false; rose_ = false;
     resume_prev_check();
     notice_ = "No fuel added: planning from the tank as it is.";
@@ -1479,6 +1493,7 @@ class FuelMenu {
     // tank changed: that plan is never held again, also after a failed read
     // or a restart (it's no longer saved).
     if (after_fill_ && last_ok_ && blend_moved_from(last_view_.ethanol)) last_ok_ = false;
+    if (held_ && held_after_ && blend_moved_from(last_view_.ethanol)) held_moved_ = true;
     // The engine's blend counts once it is steady: fresh answers, none
     // failed, within 1 point. One odd sample is not the new fuel. It counts
     // after kBlendSettleMs when it has moved away from the pre-fill blend,

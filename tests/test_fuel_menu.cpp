@@ -93,6 +93,8 @@ struct MemoryStore : methanol::SettingsStore {
 // A drawn dashboard frame is presented (code before 0.4.0-beta.6 has no such call).
 template <class T> auto present(T& ui, int) -> decltype(ui.frame_presented(), void()) { ui.frame_presented(); }
 template <class T> void present(T&, long) {}
+template <class T> auto present_page(T& ui, int) -> decltype(ui.settings_presented(), void()) { ui.settings_presented(); }
+template <class T> void present_page(T&, long) {}
 
 struct Dial {
   FakeFeed feed;
@@ -115,7 +117,7 @@ struct Dial {
       const Action a = handle(page, ev, renderer); ui.focus(page.focus);
       if (a.kind == Action::kChoose) ui.select(a.index);
     }
-    draw();
+    draw(); present_page(ui, 0);  // each key's page reaches the screen
   }
   size_t row(const char* label) const {
     for (size_t i = 0; i < page.item_count(); ++i) {
