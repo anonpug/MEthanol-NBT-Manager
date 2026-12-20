@@ -329,3 +329,25 @@ Built from `main` at `8d418ab` (PR #38) as a native QNX program (`make check-nat
 Passed off the car: `make test`; `make test-ui` under Cygwin GCC, including the two new same-instant cases in `accidental_start_and_done` (the risen-level case shown to fail against beta.12's code); `tests/run_preference_store.sh`; `make check-native`. During the beta.12 review, a randomized run of 5,000 fueling sessions with restarts found no saved-state, panel or button errors. Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
 
 Needs an on-car check, with the car stopped: it installs as an update and keeps the saved settings; then the 0.3.0-beta.12 checks and everything still open from 0.3.0-beta.9 above.
+
+## Fill tools: 0.4.0-beta.1 (sequence 20)
+
+The version moves to 0.4.0 for the new features and the new `MEW5` settings record. Built from `main` at `2baa02a` (PR #40) as a native QNX program (`make check-native`) in a fresh build folder, with the pinned SDK (`0ea6d572`) and toolchain 1.3.0. The car's copy is now stripped (`llvm-strip --strip-all`); the linked program with symbols, `methanol.full`, stays in the build folder for reading crash addresses. Packaged with NBT Manager 0.46.0's `tools/package.py` (`--compress zstd`, `--icon release/icon.png --name MEthanol`) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows `zstd` and `--name` workarounds as 0.3.0-beta.1.
+
+- Program SHA-256 `3b6101ebb6c9328991d20230ec2c4668a6223384dff389c2a80fba488be37ec9` (2,014,792 bytes), identical to the build from the PR branch. Its loaded segments are byte for byte those of `methanol.full`; only the ELF header's section-table fields differ. `check_package.py --native` passed.
+- Package SHA-256 `6bd21149a17bd306ff3e3f86b7deff26602ae660920da99ed0ad46cef46c2f91` (743,608 bytes, 58,703 bytes smaller than 0.3.0-beta.13).
+- Independent check: NBTMGR2 framing and exact manifest; the executable frame (8 MiB window) decodes to the built program; the asset frame holds only `nbt/icon.png` (identical to `release/icon.png`) and `nbt/name.txt` (`MEthanol`); the RSA-3072/SHA-256 signature verifies with the owner's public key, which also verifies smoke.2 and 0.2.0-beta.1 to 0.3.0-beta.13. Sequence 20 is higher than all of them (2 to 19).
+- Permissions unchanged from 0.3.0-beta.13. Settings record `MEW5`; `MEW4` files load with the default target buttons, no Max blend, and their pump blends as station 1.
+
+Passed off the car: `make test`; `make test-ui` under Cygwin GCC, with new tests for the target buttons and Max blend, pump stations, fill progress, History and the blend check (including a restart mid-check and applying the suggested flex blend), no history for a fill with no fuel, and loading `MEW4` settings; `tests/run_preference_store.sh`, including a fill still under check surviving a reload; `make check-native`. Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
+
+Needs an on-car check, with the car stopped:
+
+1. It installs as an update over 0.3.0-beta.13 and keeps the saved settings, with the pump blends as station 1.
+2. Display: change Target button 1, and the dashboard's first button shows it.
+3. Tank: set Max blend below a preset, and that preset is refused with the reason on the footer.
+4. Pump fuel: switch stations and back; each keeps its own blends.
+5. At the pump: after **Start fill**, the header shows *Added … of …* as the car's fuel level rises (only if iDrive updates the level while fueling).
+6. After a matching fill with Auto ethanol and a drive: History shows *Checking*, then *Engine E..* once MHD's reading has held for 2 minutes, and the footer shows the blend check once.
+
+Then everything still open from 0.3.0-beta.9 to 0.3.0-beta.13 above.
