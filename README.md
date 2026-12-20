@@ -53,7 +53,7 @@ You need **BMW NBT Evo with iDrive 6** and **NBT Manager 0.45.0 or newer**. [NBT
 
 - **Live readings or manual entry.** The car supplies fuel level. A supported MHD flex-fuel tune supplies its active E%, which is not an independent fuel test. Manual entry works without MHD.
 - **Saved setup.** Keep up to three pump profiles and four custom target buttons. US gallons and BMW Orange are the defaults; switch to liters or choose a different accent.
-- **Fill progress and recent history.** See progress when iDrive reports the level rising. History keeps up to eight fills and can compare a planned blend with the engine’s reading. Pump suggestions are estimates; each applies only to the station that fill used, and only while its pump values are unchanged. Verify the pump value before applying one.
+- **Fill progress and recent history.** See progress when iDrive reports the level rising. History keeps up to eight fills and can compare a planned blend with the engine’s reading. Pump suggestions are estimates; each applies only to the station that fill used, and only while its pump values are unchanged. They hold only if the pumps gave the planned amounts, because the car's fuel level measures the total, not the split. Verify the pump value before applying one.
 - **Target limit.** `Max blend (tune)` caps the target you can select and the blend a plan ends at, including one the tolerance setting would move above it.
 
 [Changelog](CHANGELOG.md) · [Build and test](docs/DEVELOPMENT.md) · [Vehicle validation](docs/ON-CAR-VALIDATION.md) · [Credits](CREDITS.md) · [License](LICENSE) · [Disclaimer](DISCLAIMER.md)
