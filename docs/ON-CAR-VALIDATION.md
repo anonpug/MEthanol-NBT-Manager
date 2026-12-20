@@ -277,3 +277,16 @@ Needs an on-car check, with the car stopped:
 3. With a plan held, turning the ignition off and on (iDrive restarting) brings the app back with the plan still held and the same amounts.
 4. **Custom** opens the Plan page on Target blend without editing; turning moves between settings, and a press starts the edit.
 5. Everything still open from 0.3.0-beta.8 and earlier above.
+
+## Restored-wait save fix: 0.3.0-beta.10 (sequence 16)
+
+Built from `main` at `4cb7776` (PR #32) as a native QNX program (`make check-native`) in a fresh build folder, with the pinned SDK (`0ea6d572`) and toolchain 1.3.0. Packaged with NBT Manager 0.46.0's `tools/package.py` (`--compress zstd`, `--icon release/icon.png --name MEthanol`) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows `zstd` and `--name` workarounds as 0.3.0-beta.1.
+
+- Program SHA-256 `5eaa30fb84c1efd559f33c12811d2ceef6b5f326d02710937d05c0482d9f20fc` (2,297,092 bytes), identical to the build from the PR branch. `check_package.py --native` passed.
+- Package SHA-256 `6e65301fb99c24b4221e655d31eabd92bd929d494f683774aa79e2351594a39e` (802,201 bytes).
+- Independent check: NBTMGR2 framing and exact manifest; the executable frame (8 MiB window) decodes to the built program; the asset frame holds only `nbt/icon.png` (identical to `release/icon.png`) and `nbt/name.txt` (`MEthanol`); the RSA-3072/SHA-256 signature verifies with the owner's public key, which also verifies smoke.2 and 0.2.0-beta.1 to 0.3.0-beta.9. Sequence 16 is higher than all of them (2 to 15).
+- Permissions and the `MEW4` settings record unchanged from 0.3.0-beta.9.
+
+Passed off the car: `make test`; `make test-ui` under Cygwin GCC, including the extended `restart_keeps_fueling_state` (its saved-state check shown to fail against beta.9's code); `tests/run_preference_store.sh`; `make check-native`. Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
+
+Needs an on-car check, with the car stopped: it installs as an update over 0.3.0-beta.9 (or earlier) and keeps the saved settings, then everything still open from 0.3.0-beta.9 above.
