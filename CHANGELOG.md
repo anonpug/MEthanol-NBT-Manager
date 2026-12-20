@@ -2,9 +2,9 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
-## 0.4.0-beta.10
+## [0.4.0-beta.10](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.10)
 
-Package sequence: **29**. Fixes from the 0.4.0-beta.9 review (B9-01 to B9-15).
+Package sequence: **29**. Package SHA-256 `3b55d6983ea06e743772e7b2318358bc87547a64e2f2050293c0f35d33b8b928`. Fixes from the 0.4.0-beta.9 review (B9-01 to B9-15).
 
 - After a fill, a steady engine blend that the plan didn't expect now counts after **2 minutes** instead of 5 (the owner's choice). A blend matching the plan still counts after 30 seconds.
 - Settings move to `methanol-settings-v10.bin` (record `MEWA`). Files from 0.4.0-beta.8 and beta.9 (`methanol-settings-v9.bin`) and older are read once and never written, so rolling back keeps each build's own settings.
