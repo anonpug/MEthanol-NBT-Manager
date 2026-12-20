@@ -2,6 +2,24 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## Unreleased
+
+Fixes from the 0.4.0-beta.4 worker handoff.
+
+- **Manual ethanol with the car's fuel level:** after a fill whose amount matched, the app asks **Did you pump these amounts?** and shows the two pump amounts. **Yes, pumped as shown** carries the planned blend forward as an estimate; **No / not sure** leaves the blend unknown until you enter it. The car's gauge sees only the total, not each pump. Auto ethanol is unchanged.
+- Fuel reported while a plan is held is remembered, also across a restart, so a dip back to the old level never brings the old recipe back.
+- A held or last plan restored after a restart keeps its pump blends, so it's checked against units and Max blend the same way.
+- After **Cancel** with fuel reported, the app waits for the level to settle before planning (or press **No fuel**), and an earlier fill's unfinished blend check ends unverified.
+- The blend after a fill counts only from engine readings taken after the fill was measured. Switching from Manual to Auto after a Manual fill waits for the engine's new blend. A steady new blend stops the last plan from being held again.
+- The fueling button does only what it showed: if the readings changed it since it was drawn, the first press shows the new label instead. **No fuel** after reported fuel needs a second press.
+- A failed fuel-level read restarts the 20-second settle; gauge noise of a few hundredths no longer does.
+- A Manual ethanol entered after **Fill done** stands when the amount differs from the plan.
+- A busy engine (or another tester on the gateway) keeps the last reading until it expires on its own age.
+- **Use closest reachable blend** only picks a blend whose amounts can be pumped as shown.
+- A car fuel level read long ago is only a starting point for Manual: turn before it counts.
+- The pump-check help shows the amounts as the dashboard does.
+- Settings move to `methanol-settings-v8.bin`, so rolling back to 0.4.0-beta.4 can't erase them.
+
 ## [0.4.0-beta.4](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.4)
 
 Package sequence: **23**. Fixes from three reviews of 0.4.0-beta.3 and of the fixes that followed.
