@@ -28,11 +28,14 @@ settled short of its plan; a rise seen after *Yes*), the blend an earlier fill
 still owes (its reference level, amount added, blend, the ethanol before it
 and a second accepted reading, each milli + 1 where it may be none), the
 blend reading the last *Fill done* also accepts, and a reserved zero word.
-Since 0.4.0-beta.10 the same layout is sealed as `MEWA`, which only this build
-writes; its flags add one bit (a sub-liter *Fill done* whose level may still
-rise). A `MEW9` record (0.4.0-beta.8 or beta.9) loads with the same words but
-is treated as an older build's: a Manual value saved with Auto ethanol is kept
-only as where its editor starts, a blend it left pending waits for two minutes
+Since 0.4.0-beta.10 the same layout is sealed as `MEWA` (0.4.0-beta.10 only);
+its flags add one bit (a sub-liter *Fill done* whose level may still rise).
+Since the release after 0.4.0-beta.10 it is sealed as `MEWB`, which only this
+build writes; its flags add two more bits (an older build's blend wait still
+on, and a rise of 1 L or more seen while the plan was held). A `MEWA` record
+loads with the same words and is trusted as this build's own. A `MEW9` record (0.4.0-beta.8 or beta.9) loads with the same words but
+is treated as an older build's: a Manual value it saved (with Auto or Manual
+ethanol selected) is kept only as where its editor starts, a blend it left pending waits for two minutes
 of steady engine readings (neither the plan's blend nor the blends before it
 are trusted), and a History entry it recorded is never reopened from its
 measured volume alone.
@@ -71,9 +74,10 @@ Manager's wins and the record is updated once. `MEW8` (0.4.0-beta.5 to
 beta.7) loads with none of MEW9's words: a fill whose amount was measured is
 still treated as settling, so a later rise is counted as part of it.
 
-**Files and rolling back.** Since 0.4.0-beta.10 the record is saved as
-`methanol-settings-v10.bin`. When that file doesn't exist yet, the record in
-`methanol-settings-v9.bin` (0.4.0-beta.8 and beta.9), else
+**Files and rolling back.** The record is saved as
+`methanol-settings-v11.bin` (0.4.0-beta.10 used `methanol-settings-v10.bin`).
+When that file doesn't exist yet, the record in `methanol-settings-v10.bin`
+(0.4.0-beta.10), else `methanol-settings-v9.bin` (0.4.0-beta.8 and beta.9), else
 `methanol-settings-v8.bin` (0.4.0-beta.5 to beta.7), else
 `methanol-settings.bin` (0.4.0-beta.4), else `methanol-preferences.bin`
 (0.4.0-beta.3 and older), is loaded once; none of them is ever written again. An older build rolled back to keeps using its own
@@ -87,8 +91,8 @@ in its own file and don't carry over.
   [Manager v0.42.0's bridge contract](https://github.com/NBTFoundry/manager/blob/v0.42.0/docs/app-bridge.md#3-settings-for-larger-applications-live-settings)
   provides it even during health checks. Its app-owned data survives updates and
   rollback. `settings` is reserved to the manager. This adapter writes only
-  `methanol-settings-v10.bin` and exclusively created same-directory stage files,
-  and reads `methanol-settings-v9.bin`, then `methanol-settings-v8.bin`, then
+  `methanol-settings-v11.bin` and exclusively created same-directory stage files,
+  and reads `methanol-settings-v10.bin`, then `methanol-settings-v9.bin`, then `methanol-settings-v8.bin`, then
   `methanol-settings.bin`, then
   `methanol-preferences.bin`, only when that file is missing.
   It never creates the data directory or falls back to another folder.

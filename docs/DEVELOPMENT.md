@@ -16,6 +16,8 @@ Run `bash tests/run_preference_store.sh` for storage tests, including simulated 
 
 ## Build the car program
 
+Keep the checkout, `BUILD_DIR`, the SDK and the toolchain in folders whose paths have no spaces: `make` splits paths at spaces, so the SDK-based targets stop with a message naming the path instead of building.
+
 Use the [NBTFoundry SDK at 0ea6d572](https://github.com/NBTFoundry/sdk/tree/0ea6d572efcde40a8f32a22d41b224fd50cd980b) with all Git submodules initialized, and toolchain **1.3.0** (`make toolchain` in the SDK checkout). Then run:
 
 ```sh
