@@ -18,13 +18,23 @@ entered by hand is kept as the Manual value), a hand-entered Fuel in tank, and
 the fueling state: a held plan, the last plan after *Fill done*, and the waits
 for a new level and a new blend, so a restart while fueling (iDrive turning off
 at the pump) comes back where it was. The car's fuel level and the engine's
-reading are not kept; they are read again. Record `MEW4` (`ME_PREF_BYTES + 68`
-bytes): magic, accent, tank ethanol (milli-percent + 1, 0 = none), Manager
-accent (0 = unknown), preferences, the fueling state (flags, then eleven
+reading are not kept; they are read again. Also kept: the dashboard's four
+target buttons, Max blend, the three pump stations, the fill history, and a
+fill still being checked against the engine's reading after a drive. Record
+`MEW5` (`ME_PREF_BYTES + 132` bytes): magic, accent, tank ethanol
+(milli-percent + 1, 0 = none), Manager accent (0 = unknown), preferences
+(including the 8-fill history), the fueling state (flags, then eleven
 milli-liter or milli-percent values: fill reference level, amount added, blend
 and pre-fill ethanol; the plan's level, total, target, ethanol, flex and gas;
-the hand-entered Fuel in tank), FNV-1a checksum. The app saves it when a press
-changes it, and when a wait ends on its own. `MEW3` (`ME_PREF_BYTES + 20`),
+the hand-entered Fuel in tank), the extras (one byte per target button; Max
+blend, station in use, stations saved and the check stage; each station's
+gasoline and flex blends; the checked fill's pre-fill level and ethanol, pump
+blends, flex and gas added and target; the suggested flex blend + 1, 0 = none),
+FNV-1a checksum. The app saves it when a press changes it, and when a wait or a
+blend check ends on its own. A fill recorded as matched stays so across a
+restart only while the record says it is being checked; otherwise it loads as
+not checked. `MEW4` (`ME_PREF_BYTES + 68`) loads with the default buttons, no
+Max blend and its pump blends as station 1. `MEW3` (`ME_PREF_BYTES + 20`),
 `MEW2`, `MEW1` and bare preference records still load, with no fueling state. In `MEW2` and older records, Manual ethanol was
 the only choice, not a choice the user made, so the native build (0.3.0 and
 later) opens them with the ethanol source on Auto and keeps the entered value

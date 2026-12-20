@@ -175,6 +175,20 @@ int main() {
   assert(preferences.encode(encoded, sizeof(encoded)));
   output(file, encoded, sizeof(encoded));
   assert(disk_state().prefs().history[0].status == ME_FILL_UNVERIFIED);
+  // ...except the newest fill while MEW5 says the car is still checking it
+  // against the engine's reading after a drive.
+  {
+    Workspace checking = preferences;
+    Workspace::Extras x = checking.extras();
+    x.check = 2;
+    checking.set_extras(x);
+    unsigned char kept[Workspace::PreferenceBytes];
+    assert(checking.encode(kept, sizeof(kept)));
+    output(file, kept, sizeof(kept));
+    const Workspace back = disk_state();
+    assert(back.prefs().history[0].status == ME_FILL_MATCHED && back.extras().check == 2);
+    assert(back.prefs().history[1].status == ME_FILL_VERIFIED);
+  }
   unsigned char old_bare[ME_PREF_BYTES];
   assert(me_encode_prefs(&preferences.prefs(), old_bare));
   output(file, old_bare, sizeof(old_bare));

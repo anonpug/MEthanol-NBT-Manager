@@ -142,7 +142,7 @@ def build_dir(args):
     parts = ("main-mod.o mix-mod.o state-mod.o prefs-mod.o mix-test.o state-test.o ui-test.o main-host.o "
              "main-qnx.o mix-qnx.o state-qnx.o prefs-qnx.o main-fixture.o prefs-fixture.o "
              "test-planner test-workspace test-math-regressions test-state-regressions test-target-context "
-             "test-ui test-fuel-menu test-manual-ui lifecycle-fixture methanol-host methanol.so methanol").split()
+             "test-ui test-fuel-menu test-manual-ui lifecycle-fixture methanol-host methanol.so methanol methanol.full").split()
     cfg = {".test-config", ".host-config", ".module-config", ".native-config"}
     known = set(parts) | {n + ".d" for n in parts} | {n[:-2] + ".d" for n in parts if n.endswith(".o")}
     known |= cfg | {marker.name, "methanol.so.map", "methanol.map", "sdk"}

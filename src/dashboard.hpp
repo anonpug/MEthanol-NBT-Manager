@@ -33,12 +33,14 @@ struct Dashboard {
   // place of the amounts. NULL draws the amounts (or their dashes).
   const char* reason;
   const char* reason_detail;
+  // The four target buttons' labels (car: the driver's own); NULL keeps E30..E60.
+  const char* buttons[4];
   Dashboard(const char* e, const char* r, const char* t, const char* c, const char* f,
             const char* g, const char* total_text, int marks, int picked, bool closed)
       : ethanol(e), remaining(r), target(t), capacity(c), flex(f), gas(g), total(total_text),
         ticks(marks), selected(picked), locked(closed), accent(theme::DefaultAccent), focus(-1), planned(NULL),
         plan_locked(false), info(NULL), flex_label("FLEX FUEL"), gas_label("GASOLINE"), footer(NULL),
-        fuel_button(NULL), fuel_active(false), reason(NULL), reason_detail(NULL) {}
+        fuel_button(NULL), fuel_active(false), reason(NULL), reason_detail(NULL), buttons{NULL, NULL, NULL, NULL} {}
 };
 
 namespace dash_art {
@@ -207,7 +209,8 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
       rect(x + 4, 378, 184, 39, cyan, 4);
       rect(x + 7, 381, 178, 33, 0x23292e, 3);
     }
-    text(x, 398, 192, fuel ? d.fuel_button : presets[i], where.fonts.item, disabled ? muted : (lit ? d.accent : white),
+    const char* label = fuel ? d.fuel_button : i < 4 && d.buttons[i] ? d.buttons[i] : presets[i];
+    text(x, 398, 192, label, where.fonts.item, disabled ? muted : (lit ? d.accent : white),
          LV_TEXT_ALIGN_CENTER);
   }
   rect(0, 433, 1280, 2, border, 0);
