@@ -24,7 +24,8 @@ unsigned writes = 0, syncs = 0, renames = 0;
 int staged_fd = -1;
 // The file this build writes, and the one 0.4.0-beta.3 and older wrote (read
 // once, when the new one doesn't exist yet; never written).
-const char kFile[] = "methanol-settings-v10.bin";
+const char kFile[] = "methanol-settings-v11.bin";
+const char kV10File[] = "methanol-settings-v10.bin";  // 0.4.0-beta.10
 const char kV9File[] = "methanol-settings-v9.bin";  // 0.4.0-beta.8 and beta.9
 const char kV8File[] = "methanol-settings-v8.bin";  // 0.4.0-beta.5 to beta.7
 const char kPreviousFile[] = "methanol-settings.bin";  // 0.4.0-beta.4
@@ -126,12 +127,13 @@ extern "C" int __wrap_renameat(int oldfd, const char* from, int newfd, const cha
 int main() {
   char dir[] = "/tmp/MEthanol-pref-test.XXXXXX";
   assert(mkdtemp(dir));
-  char file[128], legacy[128], previous[128], v8[128], v9[128], reserved[128], bad_dir[128];
+  char file[128], legacy[128], previous[128], v8[128], v9[128], v10[128], reserved[128], bad_dir[128];
   assert(snprintf(file, sizeof(file), "%s/%s", dir, kFile) > 0);
   assert(snprintf(legacy, sizeof(legacy), "%s/%s", dir, kLegacyFile) > 0);
   assert(snprintf(previous, sizeof(previous), "%s/%s", dir, kPreviousFile) > 0);
   assert(snprintf(v8, sizeof(v8), "%s/%s", dir, kV8File) > 0);
   assert(snprintf(v9, sizeof(v9), "%s/%s", dir, kV9File) > 0);
+  assert(snprintf(v10, sizeof(v10), "%s/%s", dir, kV10File) > 0);
   assert(snprintf(reserved, sizeof(reserved), "%s/settings", dir) > 0);
   assert(snprintf(bad_dir, sizeof(bad_dir), "%s/.", dir) > 0);
   const unsigned char manager_settings[] = "NBTVALUES1\n";
@@ -344,7 +346,7 @@ int main() {
     assert(!memcmp(back, rec, sizeof(rec)));
   }
   // Settings from 0.4.0-beta.8 and beta.9 (MEW9, their own file) load once,
-  // ahead of beta.7's; saves go to this build's file (MEWA), and that file is
+  // ahead of beta.7's; saves go to this build's file (MEWB), and that file is
   // never written.
   assert(!unlink(file));
   {
@@ -361,12 +363,35 @@ int main() {
     assert(!startup.fill_memo().v10);
     preferences.state.prefs.capacity = 78;
     assert(save(Launch::UserApp, preferences).status == Status::Ok);
-    assert(disk_state().prefs().capacity == 78 && disk_state().fill_memo().v10);
+    assert(disk_state().prefs().capacity == 78 && disk_state().fill_memo().v11);
     unsigned char back[Workspace::PreferenceBytes];
     const int fd = open(v9, O_RDONLY);
     assert(fd >= 0 && read(fd, back, sizeof(back)) == static_cast<ssize_t>(sizeof(back)) && !close(fd));
     assert(!memcmp(back, rec, sizeof(rec)));
   }
-  assert(!unlink(file) && !unlink(legacy) && !unlink(previous) && !unlink(v8) && !unlink(v9) && !unlink(reserved) && !rmdir(dir));
+  // Settings from 0.4.0-beta.10 (MEWA, its own file) load once, ahead of
+  // beta.9's; this build saves MEWB to its own file and never writes MEWA's.
+  assert(!unlink(file));
+  {
+    Workspace beta10 = preferences;
+    beta10.state.prefs.capacity = 80;
+    unsigned char rec[Workspace::PreferenceBytes];
+    assert(beta10.encode(rec, sizeof(rec)));
+    memcpy(rec, "MEWA", 4);                     // the same layout, sealed as MEWA
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < sizeof(rec) - 4; ++i) { h ^= rec[i]; h *= 16777619u; }
+    for (unsigned i = 0; i < 4; ++i) rec[sizeof(rec) - 4 + i] = (unsigned char)(h >> (i * 8));
+    output(v10, rec, sizeof(rec));
+    assert(load(Launch::UserApp, startup).status == Status::Ok && startup.prefs().capacity == 80);
+    assert(startup.fill_memo().v10 && !startup.fill_memo().v11);
+    preferences.state.prefs.capacity = 82;
+    assert(save(Launch::UserApp, preferences).status == Status::Ok);
+    assert(disk_state().prefs().capacity == 82 && disk_state().fill_memo().v11);
+    unsigned char back[Workspace::PreferenceBytes];
+    const int fd = open(v10, O_RDONLY);
+    assert(fd >= 0 && read(fd, back, sizeof(back)) == static_cast<ssize_t>(sizeof(back)) && !close(fd));
+    assert(!memcmp(back, rec, sizeof(rec)));
+  }
+  assert(!unlink(file) && !unlink(legacy) && !unlink(previous) && !unlink(v8) && !unlink(v9) && !unlink(v10) && !unlink(reserved) && !rmdir(dir));
   puts("MEthanol preference storage tests passed");
 }
