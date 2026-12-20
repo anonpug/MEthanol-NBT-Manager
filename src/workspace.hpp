@@ -90,9 +90,11 @@ struct Workspace {
     // RiseSeen: the car reported more than the fill measured, not settled yet.
     // ShortFill: the fill was measured short of its plan (more may still settle).
     enum { ManualStale = 1, StaleWait = 2, FillOpen = 4, Owed = 8, OwedMismatch = 16, YesWatch = 32,
-           RiseSeen = 64, ShortFill = 128, All2 = 255 };
+           RiseSeen = 64, ShortFill = 128, All2 = 255,
+           TinyWatch = 256, All10 = 511 };  // TinyWatch: MEWA only
     uint32_t flags2 = 0;
-    bool v9 = false;  // decoded from MEW9 (flags2 and the words below are known)
+    bool v9 = false;  // decoded from MEW9 or MEWA (flags2 and the words below are known)
+    bool v10 = false;  // decoded from MEWA (written by this build: its state is its own)
     double owed_ref = 0, owed_added = 0, owed_blend = 0, owed_eref = 0;
     double owed_ealt = -1, e_alt = -1;  // a second blend that is not the new one; -1 = none
   };
@@ -172,7 +174,7 @@ struct Workspace {
   // before any vehicle or view context has been applied.
   bool encode(unsigned char* out, unsigned size) const {
     if (!out || size != PreferenceBytes || !me_encode_prefs(&prefs(), out + 16)) return false;
-    memcpy(out, "MEW9", 4);
+    memcpy(out, "MEWA", 4);  // MEW9's layout; MEWA says this build wrote it
     if (!encode_extras(out + Mew4Bytes - 4)) return false;
     put32(out + Mew4Bytes - 4 + 132, pump_word(memo_.plan_gas_pct, memo_.plan_flex_pct));
     {
@@ -186,7 +188,7 @@ struct Workspace {
       if (memo_.flags & ~uint32_t(FillMemo::All)) return false;
     }
     {
-      if (memo_.flags2 & ~uint32_t(FillMemo::All2)) return false;
+      if (memo_.flags2 & ~uint32_t(FillMemo::All10)) return false;
       unsigned char* n = out + Mew8Bytes - 4;
       const double owed[4] = {memo_.owed_ref, memo_.owed_added, memo_.owed_blend, memo_.owed_eref};
       put32(n, memo_.flags2);
@@ -217,15 +219,16 @@ struct Workspace {
       const bool v9 = size == PreferenceBytes;
       const bool v8 = v9 || (size == Mew8Bytes && !memcmp(data, "MEW8", 4));
       const bool v7 = v8 || (size == Mew8Bytes && !memcmp(data, "MEW7", 4));
-      const char* tag = v9 ? "MEW9" : size == Mew8Bytes ? (v8 ? "MEW8" : v7 ? "MEW7" : "MEW6") : size == Mew5Bytes ? "MEW5" : "MEW4";
+      const bool v10 = v9 && !memcmp(data, "MEWA", 4);
+      const char* tag = v10 ? "MEWA" : v9 ? "MEW9" : size == Mew8Bytes ? (v8 ? "MEW8" : v7 ? "MEW7" : "MEW6") : size == Mew5Bytes ? "MEW5" : "MEW4";
       if (memcmp(data, tag, 4) || get32(data + size - 4) != checksum(data, size - 4)) return false;
       if (size != Mew4Bytes &&
           !decode_extras(data + Mew4Bytes - 4, size == Mew5Bytes ? 5 : v8 ? 8 : v7 ? 7 : 6, &extras)) return false;
       if (v9) {
         const unsigned char* n = data + Mew8Bytes - 4;
-        memo.v9 = true;
+        memo.v9 = true; memo.v10 = v10;
         memo.flags2 = get32(n);
-        if (memo.flags2 & ~uint32_t(FillMemo::All2) || get32(n + 28)) return false;
+        if (memo.flags2 & ~uint32_t(v10 ? FillMemo::All10 : FillMemo::All2) || get32(n + 28)) return false;
         double* owed[4] = {&memo.owed_ref, &memo.owed_added, &memo.owed_blend, &memo.owed_eref};
         for (unsigned i = 0; i < 4; ++i) {
           const uint32_t v = get32(n + 4 + i * 4);
