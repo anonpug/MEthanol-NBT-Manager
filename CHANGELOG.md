@@ -2,6 +2,26 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## 0.4.0-beta.10
+
+Package sequence: **29**. Fixes from the 0.4.0-beta.9 review (B9-01 to B9-15).
+
+- After a fill, a steady engine blend that the plan didn't expect now counts after **2 minutes** instead of 5 (the owner's choice). A blend matching the plan still counts after 30 seconds.
+- Settings move to `methanol-settings-v10.bin` (record `MEWA`). Files from 0.4.0-beta.8 and beta.9 (`methanol-settings-v9.bin`) and older are read once and never written, so rolling back keeps each build's own settings.
+- Settings carried over from an older build are treated with care: a Manual ethanol value saved while on Auto only sets where the editor starts, a blend left pending waits for 2 minutes of steady engine readings, and a verified History entry is never reopened or doubled.
+- An ethanol value entered by hand after **No / not sure** is the next fill's starting blend; a rejected estimate never replaces it.
+- A sub-liter plan whose fill the gauge saw as clearly larger is measured like any other fill, even if the level dips or briefly disappears before **Fill done**, or rises just after it.
+- After NBT Manager restarts its fuel feed, an old message replayed once can no longer become the fuel level.
+- History's blend check and pump suggestion wait while the car reports more fuel than Tank size.
+- A mistaken Start/Done followed by **No fuel** keeps the earlier fill's watch, so more fuel arriving afterwards still updates History and asks for the new blend.
+- A recipe whose amounts both round to 0.00 can't be held.
+- A save that succeeds on retry clears the warning on the dashboard and on Display.
+- A short fill's watch closes once fuel has been used, so a separate fill on another day is never counted as part of it.
+- After a brief gauge blip the pump question is drawn again, and **Yes** acts only on a frame that showed the question with its amounts.
+- A press right after leaving Settings acts only once the dashboard has been drawn again.
+- A corrected fill amount is checked only with engine readings taken after the correction.
+- A second late rise during an ethanol wait still settles and updates History.
+
 ## [0.4.0-beta.9](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.9)
 
 Package sequence: **28**. Package SHA-256 `30d43bc7b0dddaa65d224d922bc1f1d93b95b1d2f64709972aa801ce71616ee5`. Fixes from the 0.4.0-beta.8 follow-up review (B8-01 to B8-13).
