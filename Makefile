@@ -69,7 +69,9 @@ $(error Could not verify NBT build inputs; see the diagnostic above)
 endif
 override NBT_SDK_BUILD_DIR := $(abspath $(BUILD_DIR))/sdk/$(sdk_key)
 include $(NBT_SDK_DIR)/nbt-sdk.mk
-nbt-sdk-mod nbt-sdk-host: | prepare-build
+# The SDK's own build steps write inside BUILD_DIR: never before it is checked
+# and marked as this project's (also for a native build run on its own).
+nbt-sdk-mod nbt-sdk-host nbt-sdk-qnx: | prepare-build
 APP_INC := $(NBT_SDK_INC) $(NBT_SDK_UI_INC) -Isrc
 host_cxx = -DME_HOST_PREVIEW=1 $(APP_INC) $(CPPFLAGS) -O2 $(CXX_WARN) $(CXXFLAGS)
 host_link = $(LDFLAGS) $(NBT_SDK_HOST_LDLIBS) $(LDLIBS)

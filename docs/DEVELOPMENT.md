@@ -30,8 +30,8 @@ Use NBT Manager 0.45.0 or newer and install the `zstd` command. Set the version 
 
 ```sh
 make check-native NBT_SDK_DIR=/absolute/path/to/sdk
-VERSION=0.4.0-beta.2  # replace with the version you are packaging
-SEQUENCE=22         # example only; use a higher value than the installed build
+VERSION=<version>    # placeholder: the version you are packaging, e.g. 0.4.0-beta.N
+SEQUENCE=<sequence>  # placeholder: higher than the sequence installed on the car
 python3 /path/to/manager/tools/package.py @release/package.args \
   --version "$VERSION" --sequence "$SEQUENCE" \
   --icon release/icon.png --name MEthanol \
@@ -41,6 +41,14 @@ python3 /path/to/manager/tools/package.py @release/package.args \
 Use the [NBT Manager developer-key instructions](https://nbtfoundry.github.io/developers.html) to enroll the matching **public** key on your car. Then send the package through the paired phone app and approve it in iDrive while parked. The public release is signed with the maintainer's key. It is not a substitute for a package signed with your own approved key.
 
 See [the Windows packaging notes](ON-CAR-VALIDATION.md) for the documented `zstd` and `--name` workarounds. Never package the desktop preview or simulated readings.
+
+## Building on Windows
+
+The maintainer's Windows builds use this setup; WSL has not been tried.
+
+- **Car program (`make check-native`):** Git Bash with MSYS2's `make` 4.4.1 first on `PATH`, Windows Python 3, and the SDK's Windows toolchain 1.3.0. One SDK library step (the LVGL archive, 483 objects) can exceed the Windows command-line limit. Run that same `llvm-ar rcs` command with its object list in a response file (`@file`), then run `make` again. Nothing in the SDK or toolchain is changed.
+- **Desktop tests (`make test`, `make test-ui`, `bash tests/run_preference_store.sh`):** Cygwin with GCC, G++, make and Python 3. `test-ui` renders offscreen and needs no display.
+- **Not on Windows:** `make check-lifecycle` and the desktop preview need Linux with X11, EGL and GLES.
 
 ## Build the older ARM module
 

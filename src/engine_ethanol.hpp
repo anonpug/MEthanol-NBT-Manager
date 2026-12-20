@@ -35,6 +35,8 @@ struct Reading {
   unsigned percent = 0;   // 0-100, when status is Ok
   uint64_t at = 0;        // monotonic ms of the answer (or of the attempt)
   uint64_t sequence = 0;  // increases with every attempt
+  uint64_t failures = 0;  // attempts so far that got no reading, so a reader
+                          // that skips one still knows a run was broken
 };
 
 // 6C 88 + 36 data bytes; the ethanol % is byte 17 of the whole answer.

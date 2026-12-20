@@ -22,7 +22,10 @@ Fault fault = None;
 bool watching = false;
 unsigned writes = 0, syncs = 0, renames = 0;
 int staged_fd = -1;
-const char kFile[] = "methanol-preferences.bin";
+// The file this build writes, and the one 0.4.0-beta.3 and older wrote (read
+// once, when the new one doesn't exist yet; never written).
+const char kFile[] = "methanol-settings.bin";
+const char kLegacyFile[] = "methanol-preferences.bin";
 
 void record(Fault inject) {
   fault = inject;
@@ -120,8 +123,9 @@ extern "C" int __wrap_renameat(int oldfd, const char* from, int newfd, const cha
 int main() {
   char dir[] = "/tmp/MEthanol-pref-test.XXXXXX";
   assert(mkdtemp(dir));
-  char file[128], reserved[128], bad_dir[128];
+  char file[128], legacy[128], reserved[128], bad_dir[128];
   assert(snprintf(file, sizeof(file), "%s/%s", dir, kFile) > 0);
+  assert(snprintf(legacy, sizeof(legacy), "%s/%s", dir, kLegacyFile) > 0);
   assert(snprintf(reserved, sizeof(reserved), "%s/settings", dir) > 0);
   assert(snprintf(bad_dir, sizeof(bad_dir), "%s/.", dir) > 0);
   const unsigned char manager_settings[] = "NBTVALUES1\n";
@@ -250,6 +254,38 @@ int main() {
   assert(disk_state().prefs().capacity == 64);
   contents(reserved, "NBTVALUES1\n");
   no_staged_entries(dir);
-  assert(!unlink(file) && !unlink(reserved) && !rmdir(dir));
+
+  // Settings from 0.4.0-beta.3 or older (the old file only) load once; saves
+  // go to the new file and leave the old one as it was, so an older build
+  // rolled back to keeps its own file, and its edits there never overwrite
+  // what this build saved.
+  assert(!unlink(file));
+  {
+    Workspace old_build = preferences;
+    old_build.state.prefs.capacity = 70;
+    unsigned char rec[Workspace::PreferenceBytes];
+    assert(old_build.encode(rec, sizeof(rec)));
+    output(legacy, rec, sizeof(rec));
+    assert(load(Launch::UserApp, startup).status == Status::Ok && startup.prefs().capacity == 70);
+    preferences.state.prefs.capacity = 72;
+    assert(save(Launch::UserApp, preferences).status == Status::Ok);
+    assert(disk_state().prefs().capacity == 72);
+    struct stat old_st;
+    assert(!stat(legacy, &old_st) && old_st.st_size == static_cast<off_t>(sizeof(rec)));
+    {  // the old file is unchanged by that save
+      unsigned char back[Workspace::PreferenceBytes];
+      const int fd = open(legacy, O_RDONLY);
+      assert(fd >= 0 && read(fd, back, sizeof(back)) == static_cast<ssize_t>(sizeof(back)) && !close(fd));
+      assert(!memcmp(back, rec, sizeof(rec)));
+    }
+    // An older build edits its own file after a rollback.
+    old_build.state.prefs.capacity = 50;
+    old_build.state.prefs.history_count = 0;
+    assert(old_build.encode(rec, sizeof(rec)));
+    output(legacy, rec, sizeof(rec));
+    const Workspace after = disk_state();
+    assert(after.prefs().capacity == 72 && after.prefs().history_count == 2);
+  }
+  assert(!unlink(file) && !unlink(legacy) && !unlink(reserved) && !rmdir(dir));
   puts("MEthanol preference storage tests passed");
 }
