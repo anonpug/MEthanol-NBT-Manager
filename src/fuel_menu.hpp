@@ -175,6 +175,8 @@ class FuelMenu {
     uint64_t key = uint64_t(p.history_count) | uint64_t(x_.check) << 8 | uint64_t(suggest_valid()) << 10 |
                    uint64_t(p.history_count ? p.history[0].status : 0) << 11;
     key = key * 1000003u + (p.history_count ? p.history[0].measured_mp : 0);
+    // The amount History shows as added (corrected when more fuel settles).
+    key = key * 1000003u + uint64_t(int64_t(x_.observed[0] * 1000.) & 0xffffffff);
     return key * 1000003u + uint64_t(int64_t(x_.suggest_flex * 1000.));
   }
   // Every page's footer names the sources: a change there redraws it too.
