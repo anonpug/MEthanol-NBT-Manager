@@ -803,7 +803,7 @@ class FuelMenu {
   // the pumps is the driver's to confirm. The amounts are the checked fill's
   // (x_.check_flex_l / check_gas_l, saved with the extras).
   bool ask_split_ = false;
-  mutable char split_text_[64] = "";
+  mutable char split_text_[112] = "";
   char answer_text_[48] = "";
   uint64_t e_anchor_ = 0;     // engine answers older than this predate the fill's evidence
   double level_lo_ = 0, level_hi_ = 0;  // the band the car's level has stayed in since level_since_
