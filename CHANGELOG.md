@@ -2,6 +2,21 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## Unreleased
+
+Fixes from the review of 0.4.0-beta.3. Not yet built into a package or tried on the car.
+
+- After **Fill done**, the last plan is shown read only once the fuel level has moved, is missing, or is more than Tank size. **Start fill** never holds it again then, and **No fuel** is refused until the level is usable and hasn't risen.
+- A plan saved by 0.4.0-beta.2 that ends above **Max blend** is released when the app starts. Any wait for that fill is kept.
+- After a fill, the engine's new blend counts only once it has held for 30 seconds. A single odd reading no longer ends the wait.
+- A fill counts only once the fuel level has held for 20 seconds without a gap in the car's data. A lower level, or **Cancel** after fuel went in, is no longer taken as "no fuel added".
+- The car's fuel level measures the total that went in, not which pump it came from. History shows that measured total when the fill doesn't match the plan. A pump estimate is offered only if no split of that total explains the engine's reading, and only for the station the fill used (never for a check saved by 0.4.0-beta.2).
+- An Ethanol in tank value entered after **Fill done** is never replaced by the plan's. Switching the ethanol source re-checks what a fill still waiting needs.
+- A fill too small for the car's gauge (under 1 L) is completed by **Fill done**. A recipe too small to pump accurately is no longer shown.
+- **Minimum** fill works for low targets near E0. Switching to Manual ends an unfinished check against the engine, so History no longer stays on "Checking". A settings page's footer updates when the sources change. **Use closest reachable blend** is hidden while a fill is still waiting, and the no-room message depends on the fill type.
+- A pump estimate ends once its pump is edited, even if the edit is later undone. A failed engine read restarts the blend check.
+- Settings are saved in a new file, `methanol-settings.bin` (format `MEW7`). Settings from earlier builds still load, and going back to an older build no longer erases newer settings.
+
 ## [0.4.0-beta.3](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.3)
 
 Package sequence: **22**.

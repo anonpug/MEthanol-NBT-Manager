@@ -21,24 +21,29 @@ at the pump) comes back where it was. The car's fuel level and the engine's
 reading are not kept; they are read again. Also kept: the dashboard's four
 target buttons, Max blend, the three pump stations, the fill history, and a
 fill still being checked against the engine's reading after a drive. Record
-`MEW6` (`ME_PREF_BYTES + 204` bytes): magic, accent, tank ethanol
+`MEW7` (`ME_PREF_BYTES + 204` bytes, the same layout as `MEW6`): magic, accent, tank ethanol
 (milli-percent + 1, 0 = none), Manager accent (0 = unknown), preferences
-(including the 8-fill history), the fueling state (flags, then eleven
+(including the 8-fill history), the fueling state (flags, including whether
+Ethanol in tank was entered by hand after the *Fill done*, then eleven
 milli-liter or milli-percent values: fill reference level, amount added, blend
 and pre-fill ethanol; the plan's level, total, target, ethanol, flex and gas;
 the hand-entered Fuel in tank), the extras (one byte per target button; Max
 blend, station in use, stations saved and the check stage; each station's
 gasoline and flex blends; the checked fill's pre-fill level and ethanol, pump
 blends, flex and gas added and target; the suggested flex blend + 1 (0 = none)
-with the station that fill used in its top byte; an earlier check set aside
+with the station that fill used in its top byte (3 = not known); an earlier check set aside
 by a *Fill done* whose fill isn't known yet, with its station and the same
 values; the liters the car measured going in for each history entry + 1,
 0 = not measured; a reserved zero word), FNV-1a checksum. The app saves it when
 a press changes it, and when a wait or a blend check ends on its own. A fill
 recorded as matched stays so across a restart only while the record says it is
 being checked, or set aside for a newer *Fill done*; otherwise it loads as not
-checked. `MEW5` (`ME_PREF_BYTES + 132`) loads without a pump suggestion (it
-kept no station for one), with a check underway taken as the station in use.
+checked. `MEW6` (0.4.0-beta.3) loads as `MEW7` without the entered-ethanol flag. A
+plan held or kept as the last plan that ends above Max blend (possible in
+records from 0.4.0-beta.2) is released when the record loads, keeping any
+wait for the fill. `MEW5` (`ME_PREF_BYTES + 132`) loads without a pump suggestion, and
+with a check underway's station not known: the engine's reading is still
+recorded, but no station's pump is estimated from it.
 `MEW4` (`ME_PREF_BYTES + 68`) loads with the default buttons, no Max blend and
 its pump blends as station 1. `MEW3` (`ME_PREF_BYTES + 20`),
 `MEW2`, `MEW1` and bare preference records still load, with no fueling state. In `MEW2` and older records, Manual ethanol was
@@ -47,19 +52,22 @@ later) opens them with the ethanol source on Auto and keeps the entered value
 for Manual. When NBT Manager's accent setting differs from the one saved,
 Manager's wins and the record is updated once.
 
-**Rolling back.** An older build can't read a newer record and starts from its
-defaults: the first setting changed there writes its own, older record, and
-what it doesn't know (for example target buttons, stations, History and a check
-underway, from a build before `MEW6`) is lost. After rolling back, don't
-change settings on the older build if you plan to return.
+**Files and rolling back.** Since 0.4.0-beta.4 the record is saved as
+`methanol-settings.bin`. When that file doesn't exist yet, the record in
+`methanol-preferences.bin` (written by 0.4.0-beta.3 and older) is loaded once;
+it is never written again. An older build rolled back to keeps using its own
+file, so changes made there don't overwrite what the newer build saved, and
+returning picks up the newer settings. Changes made on the older build stay
+in its own file and don't carry over.
 
 ## Contract
 
 - Use only the Manager-provisioned absolute `NBT_DATA_DIR`.
   [Manager v0.42.0's bridge contract](https://github.com/NBTFoundry/manager/blob/v0.42.0/docs/app-bridge.md#3-settings-for-larger-applications-live-settings)
   provides it even during health checks. Its app-owned data survives updates and
-  rollback. `settings` is reserved to the manager. This adapter uses only
-  `methanol-preferences.bin` and exclusively created same-directory stage files.
+  rollback. `settings` is reserved to the manager. This adapter writes only
+  `methanol-settings.bin` and exclusively created same-directory stage files,
+  and reads `methanol-preferences.bin` only when that file is missing.
   It never creates the data directory or falls back to another folder.
 - Pass `Launch::UserApp` only when the SDK lifecycle independently identifies a
   foreground user launch (user mode, not check mode or service). The adapter

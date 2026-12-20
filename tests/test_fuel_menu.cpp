@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 #include "fuel_menu.hpp"
+#include "fixtures/beta2_records.h"
 
 namespace {
 using methanol::FuelMenu;
@@ -37,6 +38,11 @@ struct FakeFeed : methanol::FuelFeed {
     snprintf(t, sizeof t, "{\"fuel\":{\"range\":%u,\"reserve\":0,\"tanklevel\":%u}}", range, liters);
     has = true; seq = s; text = t;
   }
+  void set_l(uint64_t s, double liters) {  // a level with decimals
+    char t[96];
+    snprintf(t, sizeof t, "{\"fuel\":{\"range\":%u,\"reserve\":0,\"tanklevel\":%.3f}}", unsigned(liters * 10), liters);
+    has = true; seq = s; text = t;
+  }
   void set(uint64_t s, unsigned liters) {
     char t[96];
     snprintf(t, sizeof t, "{\"fuel\":{\"range\":%u,\"reserve\":0,\"tanklevel\":%u}}", liters * 10, liters);
@@ -58,7 +64,7 @@ struct FakeEngine : methanol::EthanolFeed {
   void set(unsigned percent) {
     r.status = methanol::engine::Status::Ok; r.percent = percent; r.at = now; ++r.sequence;
   }
-  void fail(methanol::engine::Status status) { r.status = status; r.at = now; ++r.sequence; }
+  void fail(methanol::engine::Status status) { r.status = status; r.at = now; ++r.sequence; ++r.failures; }
 };
 
 struct MemoryStore : methanol::SettingsStore {
@@ -167,6 +173,12 @@ static void settle(Dial& d, FakeEngine* e = NULL) {
     if (e && e->r.status == methanol::engine::Status::Ok) e->set(e->r.percent);
     d.dashboard();
   }
+}
+
+// The engine reads `e` once a second for `ms` (a drive, or a steady new
+// blend after a fill: it counts once it has held 30 s).
+static void drive(Dial& d, FakeEngine& engine, unsigned e, uint64_t ms) {
+  for (uint64_t t = 0; t < ms; t += 1000) { now += 1000; engine.set(e); d.dashboard(); }
 }
 
 void defaults_and_pages() {
@@ -529,7 +541,7 @@ void hold_plan_while_fueling() {
   now += 1000; engine.set(10); d.open(FuelMenu::Plan);
   assert(!d.has("Start fueling: hold plan") && same(d.dashboard().reason, "Waiting for ethanol"));
   // Cancel releases a hold without changing the tank.
-  now += 1000; d.feed.set(++seq, 20); engine.set(25); now += 1000;
+  now += 1000; d.feed.set(++seq, 20); drive(d, engine, 25, 31000);
   d.open(FuelMenu::Plan);
   d.press("Start fueling: hold plan");
   d.press("Cancel held plan");
@@ -564,9 +576,14 @@ void dashboard_fueling_button() {
   for (int i = 0; i < 4; ++i) d.ui.dashboard_event(kNavNext);
   assert(d.ui.dashboard_event(kNavSelect));
   dash = d.dashboard();
-  assert(!d.ui.plan_held() && same(dash.fuel_button, "Start fill") && !dash.fuel_active);
-  // The level 58 L counts once it has held 20 s: until then the last plan stays.
+  // The level already rose: the last plan stays on screen, read only. The
+  // button offers No fuel, which a risen level refuses; it never holds the
+  // old amounts again.
+  assert(!d.ui.plan_held() && same(dash.fuel_button, "No fuel") && !dash.fuel_active);
   assert(last_plan(dash));
+  assert(d.ui.dashboard_event(kNavSelect) && !d.ui.plan_held());
+  assert(same(d.dashboard().footer, "The car reports more fuel: wait for it to settle."));
+  // The level 58 L counts once it has held 20 s.
   settle(d, &engine);
   dash = d.dashboard();
   assert(!last_plan(dash) && same(dash.reason, "Waiting for ethanol"));
@@ -700,6 +717,8 @@ void wait_for_level_after_fill() {
     d.capture_dashboard("dashboard-new-blend");
     assert(same(x.ethanol, "E10"));  // live E% stays on screen
     now += 1000; engine.set(38); x = d.dashboard();
+    assert(same(x.reason, "Waiting for ethanol"));  // one new reading is not the new blend yet
+    drive(d, engine, 38, 31000); x = d.dashboard();  // held 30 s
     assert(!same(x.reason, "Waiting for ethanol") && !same(x.reason, "Waiting for fuel"));
   }
   {
@@ -827,7 +846,7 @@ void accidental_start_and_done() {
     now += 1000; d.feed.set(3, 40); engine.set(10); d.dashboard();
     d.open(FuelMenu::Plan);
     d.press("No fuel added: plan again");
-    assert(same(d.ui.notice(), "The car reports a new level: wait for it to settle."));
+    assert(same(d.ui.notice(), "The car reports more fuel: wait for it to settle."));
     assert(same(d.dashboard().reason, "Waiting for fuel"));
   }
   {  // no car level at all keeps the wait: nothing says what went in
@@ -843,11 +862,16 @@ void accidental_start_and_done() {
     settle(d, &engine);
     assert(same(d.dashboard().reason, "Waiting for ethanol"));      // checked as the fill
   }
-  {  // no fuel went in, then a drive: the level drops, nothing waits
+  {  // no fuel went in, then a drive: a lower level alone proves nothing (a
+     // gauge dip looks the same), so the wait stays until No fuel, which a
+     // level that didn't rise allows
     FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);
     now += 60000; d.feed.set(3, 19); engine.set(10);
     settle(d, &engine);
     methanol::Dashboard x = d.dashboard();
+    assert(last_plan(x) && same(x.fuel_button, "No fuel"));  // shown, but no longer held again
+    assert(d.ui.dashboard_event(kNavSelect) && same(d.ui.notice(), "No fuel added: planning from the tank as it is."));
+    x = d.dashboard();
     assert(!x.reason && !last_plan(x) && !same(x.flex, "--") && same(x.ethanol, "E10"));
     d.open(FuelMenu::Plan);
     assert(d.has("Start fueling: hold plan") && d.has("Done fueling: update tank"));
@@ -886,7 +910,7 @@ void restart_keeps_fueling_state() {
     now += 1000; r.feed.set(1, 59); engine2.set(10);
     methanol::Dashboard x = r.dashboard();
     assert(same(x.reason, "Waiting for ethanol") && same(x.flex, "--") && same(x.ethanol, "E10"));
-    now += 1000; engine2.set(39);
+    drive(r, engine2, 39, 31000);  // the new blend, held 30 s
     assert(!same(r.dashboard().reason, "Waiting for ethanol") && same(r.dashboard().ethanol, "E39"));
     // The wait ended on its own after the restart: that is saved too.
     methanol::Workspace saved;
@@ -1029,6 +1053,8 @@ void post_fill_needs_new_inputs() {
     now += 1000; engine.set(10); x = d.dashboard();         // still the pre-fill sample
     assert(same(x.reason, "Waiting for ethanol") && same(x.flex, "--"));
     now += 1000; engine.set(40); x = d.dashboard();         // the new blend reaches the sensor
+    assert(same(x.reason, "Waiting for ethanol"));            // one reading isn't the blend yet
+    drive(d, engine, 40, 31000); x = d.dashboard();          // held 30 s
     assert(!same(x.reason, "Waiting for ethanol"));
   }
   {  // Manual E%: planned to 60 L, stopped at 25 L
@@ -1447,7 +1473,7 @@ void engine_ethanol_settings() {
     d.open(FuelMenu::Tank);
     d.press("Ethanol source");
     d.press("Ethanol in tank"); d.turn(5); d.key(kNavSelect);
-    assert(same(d.value("Ethanol in tank"), "E15") && !memcmp(store.bytes.data(), "MEW6", 4));
+    assert(same(d.value("Ethanol in tank"), "E15") && !memcmp(store.bytes.data(), "MEW7", 4));
   }
   {
     // MEW3: Manual was picked, and is kept.
@@ -1515,9 +1541,6 @@ void engine_ethanol_settings() {
 
 
 // Drive with the engine reading `e` for `ms`, refreshing once a second.
-static void drive(Dial& d, FakeEngine& engine, unsigned e, uint64_t ms) {
-  for (uint64_t t = 0; t < ms; t += 1000) { now += 1000; engine.set(e); d.dashboard(); }
-}
 
 // The driver's own target buttons and the tune's max blend.
 void buttons_and_max_blend() {
@@ -1619,7 +1642,9 @@ void history_and_blend_check() {
 void no_fuel_no_history() {
   FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);
   now += 60000; d.feed.set(3, 19); engine.set(10); d.dashboard();
-  settle(d, &engine);  // the lower level counts once it has held 20 s
+  settle(d, &engine);
+  assert(d.ui.extras().check == 1);  // a lower level alone says nothing: still waiting
+  d.ui.dashboard_event(kNavSelect);  // No fuel
   d.open(FuelMenu::History);
   assert(d.has("No fills yet. Each Fill done is listed here.") || !d.has("Checking"));
   assert(d.ui.extras().check == 0 && d.ui.model().prefs().history_count == 0);
@@ -1681,15 +1706,17 @@ void check_survives_mistaken_done() {
   now += 2000; d.feed.set(2, 60); engine.set(10); d.dashboard();
   now += 2000; engine.set(10); d.ui.dashboard_event(kNavSelect);       // a real fill to E40
   settle(d, &engine);                                                  // 60 L has held 20 s
-  for (int i = 0; i < 10; ++i) { now += 1000; engine.set(30); d.dashboard(); }
-  now += 1000; d.feed.set(3, 35); engine.set(36); d.dashboard();       // driven: fuel used
+  now += 1000; d.feed.set(3, 35);                                      // driven: fuel used
+  drive(d, engine, 36, 31000);                                         // the new blend has held
   assert(d.ui.extras().check == 2);
   d.ui.dashboard_event(kNavSelect); assert(d.ui.plan_held());          // Start fill by mistake
   now += 1500; engine.set(36); d.dashboard();
   d.ui.dashboard_event(kNavSelect); assert(!d.ui.plan_held());         // Fill done by mistake
   now += 30000; d.feed.set(4, 32); engine.set(37); d.dashboard();      // driving on: no fuel went in
-  assert(d.ui.extras().check == 1 && d.ui.extras().prev_valid);        // set aside until the level settles
+  assert(d.ui.extras().check == 1 && d.ui.extras().prev_valid);        // set aside until the fill is known
   settle(d, &engine);
+  assert(d.ui.extras().check == 1);                                    // a lower level alone proves nothing
+  d.ui.dashboard_event(kNavSelect);                                    // No fuel
   assert(d.ui.extras().check == 2);
   for (int i = 0; i < 130; ++i) { now += 1000; engine.set(37); d.dashboard(); }
   assert(d.ui.extras().check == 0 && d.ui.model().prefs().history_count == 1);
@@ -1827,8 +1854,7 @@ void set_aside_check_survives_restart() {
   MemoryStore store;
   FakeEngine engine; Dial d(&engine); d.ui.use_store(&store);
   real_fill(d, engine);
-  for (int i = 0; i < 10; ++i) { now += 1000; engine.set(30); d.dashboard(); }
-  now += 1000; d.feed.set(3, 35); engine.set(36); d.dashboard();
+  now += 1000; d.feed.set(3, 35); drive(d, engine, 36, 31000);        // driven; the new blend has held
   d.ui.dashboard_event(kNavSelect); assert(d.ui.plan_held());          // Start fill by mistake
   now += 1500; engine.set(36); d.dashboard();
   d.ui.dashboard_event(kNavSelect); assert(!d.ui.plan_held());         // Fill done by mistake
@@ -1837,6 +1863,9 @@ void set_aside_check_survives_restart() {
   now += 30000; r.feed.set(1, 32); e2.set(37); r.dashboard();          // driving on: no fuel went in
   assert(r.ui.extras().prev_valid);
   settle(r, &e2);
+  while (r.ui.preset_focus() != 4) r.ui.dashboard_event(kNavNext);
+  assert(same(r.dashboard().fuel_button, "No fuel"));
+  r.ui.dashboard_event(kNavSelect);                                    // No fuel
   assert(r.ui.extras().check == 2);
   drive(r, e2, 37, 125000);
   assert(r.ui.extras().check == 0 && r.ui.model().prefs().history_count == 1);
@@ -1880,8 +1909,10 @@ static void reseal(std::vector<unsigned char>& b, const char* tag) {
   for (unsigned i = 0; i < 4; ++i) b[b.size() - 4 + i] = (unsigned char)(h >> (i * 8));
 }
 
-// MEW6 keeps a check set aside, the station a suggestion belongs to and the
-// measured amounts; MEW5 still loads, without a suggestion it can't place.
+// MEW7 (MEW6's layout plus an unknown check station and the entered-ethanol
+// flag) keeps a check set aside, the station a suggestion belongs to and the
+// measured amounts; MEW6 still loads, and MEW5 without a station to place a
+// suggestion at.
 void mew6_round_trip_and_mew5_load() {
   MemoryStore store;
   {
@@ -1895,7 +1926,7 @@ void mew6_round_trip_and_mew5_load() {
     now += 1500; engine.set(37); d.dashboard();
     d.ui.dashboard_event(kNavSelect); assert(!d.ui.plan_held());        // a Fill done, unresolved
   }
-  assert(store.bytes.size() == methanol::Workspace::PreferenceBytes && !memcmp(store.bytes.data(), "MEW6", 4));
+  assert(store.bytes.size() == methanol::Workspace::PreferenceBytes && !memcmp(store.bytes.data(), "MEW7", 4));
   methanol::Workspace w; assert(w.decode(store.bytes.data(), unsigned(store.bytes.size())));
   const methanol::Workspace::Extras& x = w.extras();
   assert(x.check == 1 && x.check_station == 1 && x.station == 1);
@@ -1903,12 +1934,18 @@ void mew6_round_trip_and_mew5_load() {
   // Encoding what was decoded gives the same bytes.
   std::vector<unsigned char> again(methanol::Workspace::PreferenceBytes);
   assert(w.encode(again.data(), unsigned(again.size())) && again == store.bytes);
+  {  // the same record tagged MEW6 (0.4.0-beta.3) loads the same
+    std::vector<unsigned char> m6 = store.bytes;
+    reseal(m6, "MEW6");
+    methanol::Workspace six; assert(six.decode(m6.data(), unsigned(m6.size())));
+    assert(six.extras().check == 1 && six.extras().check_station == 1);
+  }
   // A set-aside check comes back after a restart.
   {
     MemoryStore s2;
     FakeEngine engine; Dial d(&engine); d.ui.use_store(&s2);
     real_fill(d, engine);
-    now += 1000; d.feed.set(3, 35); engine.set(36); d.dashboard();      // driven: fuel used
+    now += 1000; d.feed.set(3, 35); drive(d, engine, 36, 31000);       // driven; the new blend has held
     d.ui.dashboard_event(kNavSelect); assert(d.ui.plan_held());         // Start fill by mistake
     now += 1500; engine.set(36); d.dashboard();
     d.ui.dashboard_event(kNavSelect); assert(!d.ui.plan_held());        // Fill done by mistake
@@ -1923,63 +1960,411 @@ void mew6_round_trip_and_mew5_load() {
   for (unsigned i = 0; i < 4; ++i) w15[i] = (unsigned char)(sug >> (i * 8));
   reseal(m5, "MEW5");
   methanol::Workspace o; assert(o.decode(m5.data(), unsigned(m5.size())));
-  assert(o.extras().suggest_flex < 0 && o.extras().check_station == o.extras().station && !o.extras().prev_valid);
+  // MEW5 never said which station a check used: unknown, so no estimate is
+  // ever placed at a station from it.
+  assert(o.extras().suggest_flex < 0 && o.extras().check_station == methanol::Workspace::Stations && !o.extras().prev_valid);
   assert(o.prefs().history_count == 1);
 }
+// ---- Review of 0.4.0-beta.3 (handoff at ba9139c) -------------------------
+// Each test reproduces one finding as the review describes it; each fails on
+// ba9139c (run it there with --only=NAME) and passes with the fix.
+
+static void load_record(MemoryStore& store, const char* hex) {
+  store.bytes.clear();
+  for (const char* h = hex; h[0] && h[1]; h += 2) {
+    unsigned v = 0; assert(sscanf(h, "%2x", &v) == 1);
+    store.bytes.push_back((unsigned char)v);
+  }
+}
+static void press_fuel(Dial& d) {
+  while (d.ui.preset_focus() != 4) d.ui.dashboard_event(kNavNext);
+  d.ui.dashboard_event(kNavSelect);
+}
+static const char* history_value(Dial& d, const char* label) {
+  d.open(FuelMenu::History); return d.value(label);
+}
+static const char kE40Fill[] = "E40 plan:  7.3 flex + 3.3 gas gal";
+static void manual_ethanol_e10(Dial& d) {
+  d.open(FuelMenu::Tank); d.press("Ethanol source");               // Manual, from the engine's E10
+  d.press("Ethanol in tank"); d.key(kNavSelect);
+  assert(same(d.value("Ethanol in tank"), "E10"));
+}
+
+// P1-1: the Last plan is read only once the level moved, is unknown or
+// conflicts with Tank size, and a conflicting reading never clears a wait.
+void beta3_p1_1_last_plan_read_only_a() {
+  // 55 L reported before it settled: 10.57 gal is never held again
+  FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);
+  now += 1000; d.feed.set(3, 55); engine.set(10); d.dashboard();
+  now += 1000; engine.set(10); d.dashboard();
+  press_fuel(d);
+  assert(!d.ui.plan_held());
+}
+
+void beta3_p1_1_last_plan_read_only_b() {
+  // 61 L in a 60 L tank: no hold, no "no fuel", the fill still waits
+  FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);
+  now += 1000; d.feed.set(3, 61); engine.set(10); d.dashboard();
+  now += 1000; engine.set(10); d.dashboard();
+  press_fuel(d);
+  assert(!d.ui.plan_held() && d.ui.extras().check == 1);
+}
+
+void beta3_p1_1_last_plan_read_only_c() {
+  // target changed first, then 61 L: No fuel is refused, so 35 L later is
+   // checked as the fill instead of giving a fresh recipe from E10
+  FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);
+  for (int i = 0; i < 2; ++i) d.ui.dashboard_event(kNavPrev);
+  d.ui.dashboard_event(kNavSelect);                               // E50
+  now += 1000; d.feed.set(3, 61); engine.set(10); d.dashboard();
+  now += 1000; engine.set(10); d.dashboard();
+  press_fuel(d);
+  assert(!d.ui.plan_held() && d.ui.extras().check == 1);
+  now += 1000; d.feed.set(4, 35); engine.set(10); d.dashboard();
+  settle(d, &engine);
+  const methanol::Dashboard x = d.dashboard();
+  assert(same(x.flex, "--") && !d.ui.plan_held());
+}
+
+// P1-2: a beta.2 record whose held or last plan ends above Max blend.
+void beta3_p1_2_beta2_plan_over_max_a() {
+  // held when saved: released on load, never completed
+  MemoryStore store; load_record(store, kBeta2HeldOverMax);
+  FakeEngine engine; Dial d(&engine); d.ui.use_store(&store);
+  d.feed.set(1, 30); engine.set(75); now += 1000;
+  methanol::Dashboard x = d.dashboard();
+  assert(!d.ui.plan_held() && !same(x.gas, "7.93 gal"));
+  press_fuel(d);
+  now += 1500; engine.set(75); d.dashboard();
+  press_fuel(d);
+  assert(!d.ui.plan_held() && d.ui.model().prefs().history_count == 0);
+}
+
+void beta3_p1_2_beta2_plan_over_max_b() {
+  // kept as the Last plan after Fill done: not shown or held again, and
+   // the fill it followed still waits
+  MemoryStore store; load_record(store, kBeta2LastOverMax);
+  FakeEngine engine; Dial d(&engine); d.ui.use_store(&store);
+  d.feed.set(1, 30); engine.set(75); now += 1000;
+  const methanol::Dashboard x = d.dashboard();
+  assert(!last_plan(x) && !same(x.gas, "7.93 gal") && d.ui.extras().check == 1);
+  press_fuel(d);
+  assert(!d.ui.plan_held());
+}
+
+// P1-3: a beta.2 check (no station saved) gets the engine's reading but no
+// station's pump estimate.
+void beta3_p1_3_beta2_check_has_no_station() {
+  MemoryStore store; load_record(store, kBeta2CheckStation2);
+  FakeEngine engine; Dial d(&engine); d.ui.use_store(&store);
+  d.feed.set(1, 60); engine.set(37); now += 1000;
+  drive(d, engine, 37, 160000);
+  assert(d.ui.extras().check == 0 && d.ui.extras().suggest_flex < 0);
+  assert(same(history_value(d, kE40Fill), "Engine E37"));
+  d.open(FuelMenu::Pumps);
+  assert(!d.has("Use estimate E69 for flex fuel") && !d.has("Station 1 flex: estimate E69"));
+}
+
+// P1-4: a coarse gauge match proves neither the pump split nor the blend.
+void beta3_p1_4_underfill_is_not_proof_a() {
+  // 4 L less flex (56 L, about E37.5): E38 doesn't say the E75 pump is E71
+  FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 56);
+  drive(d, engine, 38, 160000);
+  assert(d.ui.extras().suggest_flex < 0);
+  d.open(FuelMenu::Pumps);
+  assert(!d.has("Use estimate E71 for flex fuel"));
+}
+
+void beta3_p1_4_underfill_is_not_proof_b() {
+  // Manual E%: 1 L of E10, planned +2.5 L to E50, only 1 L went in (E42.5
+   // at most): Manual never becomes E50
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 1); engine.set(10); now += 1000;
+  manual_ethanol_e10(d);
+  me_prefs p = d.ui.model().prefs(); p.fill = 2.5; p.target = 50; assert(d.ui.model().update_prefs(p));
+  now += 1000; d.feed.set(2, 1); d.dashboard();
+  press_fuel(d); assert(d.ui.plan_held());
+  now += 2000; d.feed.set(3, 2); d.dashboard();
+  press_fuel(d); assert(!d.ui.plan_held());
+  settle(d);
+  d.open(FuelMenu::Tank);
+  assert(!same(d.value("Ethanol in tank"), "E50"));
+}
+
+// P1-5: one new engine sample isn't the new blend.
+void beta3_p1_5_one_sample_is_not_the_blend() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  me_prefs p = d.ui.model().prefs(); p.fill = 20; p.target = 30; assert(d.ui.model().update_prefs(p));
+  now += 1000; d.feed.set(2, 20); engine.set(10); d.dashboard();
+  press_fuel(d); assert(d.ui.plan_held());
+  now += 2000; d.feed.set(3, 40); engine.set(10); d.dashboard();
+  now += 2000; engine.set(10); press_fuel(d); assert(!d.ui.plan_held());
+  settle(d, &engine);                                               // 40 L counted
+  now += 1000; engine.set(15); d.dashboard();                       // one odd sample
+  for (int i = 0; i < 3; ++i) { now += 1000; engine.set(10); d.dashboard(); }
+  press_fuel(d);
+  assert(!d.ui.plan_held() && same(d.dashboard().flex, "--"));
+}
+
+// P1-6: Manual E% entered after the fill stays; a source switch re-checks.
+void beta3_p1_6_entered_ethanol_and_source_switch_a() {
+  // E22 entered while the level is pending: the planned E40 never replaces it
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  manual_ethanol_e10(d);
+  press_fuel(d); assert(d.ui.plan_held());
+  now += 2000; engine.set(10); d.dashboard();
+  press_fuel(d); assert(!d.ui.plan_held());
+  d.open(FuelMenu::Tank); d.press("Ethanol in tank"); d.turn(12); d.key(kNavSelect);
+  assert(same(d.value("Ethanol in tank"), "E22"));
+  now += 1000; d.feed.set(2, 60); d.dashboard();
+  settle(d);
+  d.open(FuelMenu::Tank);
+  assert(same(d.value("Ethanol in tank"), "E22"));
+}
+
+void beta3_p1_6_entered_ethanol_and_source_switch_b() {
+  // Manual -> Auto while the level is pending: the unchanged E10 is not
+   // recorded as the engine's check of a fill planned to E40
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  manual_ethanol_e10(d);
+  press_fuel(d); assert(d.ui.plan_held());
+  now += 2000; engine.set(10); d.dashboard();
+  press_fuel(d); assert(!d.ui.plan_held());
+  d.open(FuelMenu::Tank); d.press("Ethanol source");               // Auto
+  now += 1000; d.feed.set(2, 60); engine.set(10); d.dashboard();
+  settle(d, &engine);
+  drive(d, engine, 10, 160000);
+  assert(!same(history_value(d, kE40Fill), "Engine E10"));
+}
+
+// P2-1: a gauge gap restarts the settle wait.
+void beta3_p2_1_gauge_gap_restarts_settle() {
+  FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);
+  now += 1000; d.feed.set(3, 22); engine.set(10); d.dashboard();
+  d.feed.has = false;
+  for (int i = 0; i < 22; ++i) { now += 1000; engine.set(10); d.dashboard(); }
+  d.feed.has = true;
+  now += 1000; d.feed.set(4, 22); engine.set(10); d.dashboard();
+  now += 1000; d.feed.set(5, 60); engine.set(10); d.dashboard();
+  settle(d, &engine);
+  assert(d.ui.extras().observed[0] > 39.5 && d.ui.extras().observed[0] < 40.5);
+}
+
+// P2-2: an older message seen again doesn't hide a newer conflict.
+void beta3_p2_2_replayed_level() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000; d.dashboard();
+  now += 1000; d.feed.set(2, 65); engine.set(10); d.dashboard();
+  now += 1000; d.feed.set(1, 20); engine.set(10);
+  assert(same(d.dashboard().flex, "--"));
+}
+
+// P2-3: neither Cancel nor a dip says no fuel went in.
+void beta3_p2_3_cancel_and_dip_keep_the_fill_a() {
+  // Cancel after the level rose 20 -> 30 L
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  press_fuel(d); assert(d.ui.plan_held());
+  now += 1000; d.feed.set(2, 30); engine.set(10); d.dashboard();
+  now += 1000; engine.set(10); d.dashboard();
+  d.open(FuelMenu::Plan); d.press("Cancel held plan");
+  assert(!d.ui.plan_held());
+  now += 1000; engine.set(10);
+  assert(same(d.dashboard().flex, "--"));
+}
+
+void beta3_p2_3_cancel_and_dip_keep_the_fill_b() {
+  // 19 L settles after Fill done, then 30 L: that is the fill
+  FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);
+  now += 1000; d.feed.set(3, 19); engine.set(10); d.dashboard();
+  settle(d, &engine);
+  now += 1000; d.feed.set(4, 30); engine.set(10); d.dashboard();
+  settle(d, &engine);
+  assert(same(d.dashboard().flex, "--"));
+  assert(d.ui.extras().observed[0] > 9.5 && d.ui.extras().observed[0] < 10.5);
+}
+
+// P2-4: a fill smaller than the gauge shows is completed by Fill done.
+void beta3_p2_4_small_fill_completes() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  me_prefs p = d.ui.model().prefs(); p.fill = 0.10 * 3.785411784; p.target = 11; p.tolerance = 0;
+  assert(d.ui.model().update_prefs(p));
+  now += 1000; d.feed.set(2, 20); engine.set(10); d.dashboard();
+  press_fuel(d); assert(d.ui.plan_held());
+  now += 2000; d.feed.set_l(3, 20.379); engine.set(11); d.dashboard();
+  now += 2000; engine.set(11); press_fuel(d); assert(!d.ui.plan_held());
+  for (int i = 0; i < 96; ++i) { now += 1000; engine.set(11); d.dashboard(); }
+  assert(!last_plan(d.dashboard()) && d.ui.model().prefs().history_count == 1);
+}
+
+// P2-6: a recipe whose shown amounts would end above Max is withheld.
+void beta3_p2_6_rounded_recipe_above_max() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  set_max_blend(d, -60);
+  d.open(FuelMenu::Tank); d.press("Fuel level");                    // Manual
+  assert(me_manual(&d.ui.model().state, 0, 0.0));
+  me_prefs p = d.ui.model().prefs(); p.fill = 0.10 * 3.785411784; p.target = 40; p.tolerance = 0;
+  assert(d.ui.model().update_prefs(p));
+  now += 1000; engine.set(10);
+  const methanol::Dashboard x = d.dashboard();
+  assert(!(same(x.flex, "0.05 gal") && same(x.gas, "0.05 gal")));
+}
+
+// P3-1: Minimum's band stops at E0.
+void beta3_p3_1_minimum_low_blend() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 5); engine.set(8); now += 1000;
+  set_max_blend(d, -99);
+  assert(d.ui.extras().max_blend == 1);
+  me_prefs p = d.ui.model().prefs(); p.target = 1; p.tolerance = 10; p.minimum = 1; p.fill = 0; p.gas = 0;
+  assert(d.ui.model().update_prefs(p));
+  now += 1000; d.feed.set(2, 5); engine.set(8);
+  const methanol::Dashboard x = d.dashboard();
+  assert(!x.reason && !same(x.gas, "--"));
+}
+
+// P3-2: labels that said the wrong thing.
+void beta3_p3_2_labels_a() {
+  // Manual ends a check against the engine: no "Checking" left behind
+  FakeEngine engine; Dial d(&engine); real_fill(d, engine);
+  d.open(FuelMenu::Tank); d.press("Ethanol source");
+  assert(!same(history_value(d, kE40Fill), "Checking"));
+}
+
+void beta3_p3_2_labels_b() {
+  // a settings page's footer names the sources: a change redraws it
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  d.open(FuelMenu::History);
+  me_prefs p = d.ui.model().prefs(); p.ethanol_manual = 1; assert(d.ui.model().update_prefs(p));
+  assert(d.ui.page_needs_live_redraw());
+}
+
+void beta3_p3_2_labels_c() {
+  // no Closest while a fill's wait makes the inputs unfit for a new target
+  FakeEngine engine; Dial d(&engine); fill_at_20(d, engine, 20);
+  me_prefs p = d.ui.model().prefs(); p.target = 95; assert(d.ui.model().update_prefs(p));
+  now += 1000; engine.set(10); d.dashboard();
+  d.open(FuelMenu::Plan);
+  assert(!d.has("Use closest reachable blend"));
+}
+
+// P3-3: an estimate ends with an edit of its pump, even one undone.
+void beta3_p3_3_estimate_ends_with_an_edit() {
+  FakeEngine engine; Dial d(&engine); real_fill(d, engine);
+  drive(d, engine, 37, 125000);
+  d.open(FuelMenu::Pumps);
+  assert(d.has("Use estimate E69 for flex fuel"));
+  d.press("Flex fuel pump"); d.turn(5); d.key(kNavSelect);          // E80
+  d.press("Flex fuel pump"); d.turn(-5); d.key(kNavSelect);         // back to E75
+  assert(same(d.value("Flex fuel pump"), "E75") && !d.has("Use estimate E69 for flex fuel"));
+}
+
+// P3-4: a failed engine read between two the screen saw restarts the check.
+void beta3_p3_4_failed_read_restarts_check() {
+  FakeEngine engine; Dial d(&engine); real_fill(d, engine);
+  drive(d, engine, 37, 40000);
+  now += 500; engine.fail(methanol::engine::Status::NoAnswer);      // never drawn
+  now += 500; engine.set(37); d.dashboard();
+  drive(d, engine, 37, 100000);                                     // 140 s since E37 began
+  assert(d.ui.extras().check == 2);
+  drive(d, engine, 37, 25000);                                      // 120 s since the failure
+  assert(d.ui.extras().check == 0);
+}
+
+// Each test by name; --only=NAME runs one (to show a new test fails on an
+// older build), otherwise an argument is the folder for page captures.
+static const char* only = NULL;
+static bool run(const char* name) {
+  if (only && strcmp(only, name)) return false;
+  fprintf(stderr, "-- %s\n", name);
+  return true;
+}
+#define RUN(f) do { if (run(#f)) f(); } while (0)
 int main(int argc, char** argv) {
-  if (argc > 1) out_dir = argv[1];
-  defaults_and_pages();
-  car_fuel_level_stays_current();
-  plan_with_car_level();
-  manual_level_and_units();
-  pumps_and_colors();
-  live_redraw_key();
-  settings_are_kept();
-  engine_answers();
-  engine_answer_after_clock();
-  hold_plan_while_fueling();
-  dashboard_fueling_button();
-  dashboard_save_warning();
-  dashboard_no_plan_reason();
-  saved_only_when_written();
-  save_line_clears_on_revert();
-  hold_focuses_done_fueling();
-  conflict_pauses_held_plan();
-  wait_for_level_after_fill();
-  after_fill_level_cases();
-  accidental_start_and_done();
-  restart_keeps_fueling_state();
-  buttons_and_max_blend();
-  pump_stations();
-  history_and_blend_check();
-  no_fuel_no_history();
-  mew4_settings_load();
-  station_switch_replans();
-  check_survives_mistaken_done();
-  max_blend_is_a_hard_cap();
-  suggestion_stays_with_its_station();
-  blend_check_estimates_are_sound();
-  history_waits_for_settled_level();
-  set_aside_check_survives_restart();
-  refused_edit_changes_nothing();
-  finished_check_is_shown();
-  mew6_round_trip_and_mew5_load();
-  presses_wait_for_a_pending_level();
-  quick_second_press_waits();
-  post_fill_needs_new_inputs();
-  manual_level_never_takes_a_guess();
-  vanished_car_level_is_dropped();
-  live_redraw_only_where_shown();
-  target_button_not_lit();
-  fill_done_checks_the_tank();
-  focus_stays_on_its_action();
-  redraw_after_late_reading();
-  engine_help_matches_the_answer();
-  unreadable_settings_are_kept();
-  volumes_keep_their_value();
-  closest_and_footer();
-  engine_ethanol();
-  engine_ethanol_settings();
+  if (argc > 1 && !strncmp(argv[1], "--only=", 7)) only = argv[1] + 7;
+  else if (argc > 1) out_dir = argv[1];
+  RUN(defaults_and_pages);
+  RUN(car_fuel_level_stays_current);
+  RUN(plan_with_car_level);
+  RUN(manual_level_and_units);
+  RUN(pumps_and_colors);
+  RUN(live_redraw_key);
+  RUN(settings_are_kept);
+  RUN(engine_answers);
+  RUN(engine_answer_after_clock);
+  RUN(hold_plan_while_fueling);
+  RUN(dashboard_fueling_button);
+  RUN(dashboard_save_warning);
+  RUN(dashboard_no_plan_reason);
+  RUN(saved_only_when_written);
+  RUN(save_line_clears_on_revert);
+  RUN(hold_focuses_done_fueling);
+  RUN(conflict_pauses_held_plan);
+  RUN(wait_for_level_after_fill);
+  RUN(after_fill_level_cases);
+  RUN(accidental_start_and_done);
+  RUN(restart_keeps_fueling_state);
+  RUN(buttons_and_max_blend);
+  RUN(pump_stations);
+  RUN(history_and_blend_check);
+  RUN(no_fuel_no_history);
+  RUN(mew4_settings_load);
+  RUN(station_switch_replans);
+  RUN(check_survives_mistaken_done);
+  RUN(max_blend_is_a_hard_cap);
+  RUN(suggestion_stays_with_its_station);
+  RUN(blend_check_estimates_are_sound);
+  RUN(history_waits_for_settled_level);
+  RUN(set_aside_check_survives_restart);
+  RUN(refused_edit_changes_nothing);
+  RUN(finished_check_is_shown);
+  RUN(mew6_round_trip_and_mew5_load);
+  RUN(presses_wait_for_a_pending_level);
+  RUN(quick_second_press_waits);
+  RUN(post_fill_needs_new_inputs);
+  RUN(manual_level_never_takes_a_guess);
+  RUN(vanished_car_level_is_dropped);
+  RUN(live_redraw_only_where_shown);
+  RUN(target_button_not_lit);
+  RUN(fill_done_checks_the_tank);
+  RUN(focus_stays_on_its_action);
+  RUN(redraw_after_late_reading);
+  RUN(engine_help_matches_the_answer);
+  RUN(unreadable_settings_are_kept);
+  RUN(volumes_keep_their_value);
+  RUN(closest_and_footer);
+  RUN(engine_ethanol);
+  RUN(engine_ethanol_settings);
+  RUN(beta3_p1_1_last_plan_read_only_a);
+  RUN(beta3_p1_1_last_plan_read_only_b);
+  RUN(beta3_p1_1_last_plan_read_only_c);
+  RUN(beta3_p1_2_beta2_plan_over_max_a);
+  RUN(beta3_p1_2_beta2_plan_over_max_b);
+  RUN(beta3_p1_3_beta2_check_has_no_station);
+  RUN(beta3_p1_4_underfill_is_not_proof_a);
+  RUN(beta3_p1_4_underfill_is_not_proof_b);
+  RUN(beta3_p1_5_one_sample_is_not_the_blend);
+  RUN(beta3_p1_6_entered_ethanol_and_source_switch_a);
+  RUN(beta3_p1_6_entered_ethanol_and_source_switch_b);
+  RUN(beta3_p2_1_gauge_gap_restarts_settle);
+  RUN(beta3_p2_2_replayed_level);
+  RUN(beta3_p2_3_cancel_and_dip_keep_the_fill_a);
+  RUN(beta3_p2_3_cancel_and_dip_keep_the_fill_b);
+  RUN(beta3_p2_4_small_fill_completes);
+  RUN(beta3_p2_6_rounded_recipe_above_max);
+  RUN(beta3_p3_1_minimum_low_blend);
+  RUN(beta3_p3_2_labels_a);
+  RUN(beta3_p3_2_labels_b);
+  RUN(beta3_p3_2_labels_c);
+  RUN(beta3_p3_3_estimate_ends_with_an_edit);
+  RUN(beta3_p3_4_failed_read_restarts_check);
+  if (only) return 0;
   puts("Engine ethanol: answers, Auto and Manual, live updates, expiry and kept choice passed");
   puts("Fuel settings: pages, car fuel level, planning, manual level, units, colors and kept settings passed");
   return 0;

@@ -109,7 +109,7 @@ class EngineEthanolFeed : public EthanolFeed {
   }
   static void* run(void* self) { static_cast<EngineEthanolFeed*>(self)->loop(); return NULL; }
   void loop() {
-    uint64_t tried = 0, sequence = 0;
+    uint64_t tried = 0, sequence = 0, failures = 0;
     engine::Status logged = engine::Status::None;
     for (;;) {
       pthread_mutex_lock(&mu_);
@@ -132,6 +132,8 @@ class EngineEthanolFeed : public EthanolFeed {
         else if (st == nbt::app::Diag::kRefused) r.status = engine::Status::NotAllowed;
         else if (st == nbt::app::Diag::kNoChannel) r.status = engine::Status::NoChannel;
         else r.status = engine::Status::NoAnswer;
+        if (r.status != engine::Status::Ok) ++failures;
+        r.failures = failures;
         if (r.status != logged) {  // each change once, for on-car diagnosis
           logged = r.status;
           nbt::app::log_info("engine ethanol: status %d (diag %d via %d, %u bytes)", int(r.status), int(st),

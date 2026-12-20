@@ -18,7 +18,13 @@ namespace methanol {
 namespace preference_store {
 namespace {
 
-const char kName[] = "methanol-preferences.bin";
+// The settings this build writes. Builds up to 0.4.0-beta.3 read and write
+// only kLegacyName, and one of them replaces a record it can't read with its
+// own on its first save. Writing kName instead keeps a rollback from erasing
+// newer settings: an older build edits its own file, this one keeps its own.
+// kLegacyName is read once, when kName doesn't exist yet, and never written.
+const char kName[] = "methanol-settings.bin";
+const char kLegacyName[] = "methanol-preferences.bin";
 const char kStage[] = ".methanol-prefs-";
 const char kHex[] = "0123456789abcdef";
 enum { PathBytes = 512, RandomBytes = 12, StageBytes = sizeof(kStage) + 2 * RandomBytes };
@@ -155,9 +161,9 @@ bool supported_size(off_t n) {
          n == ME_PREF_BYTES || n == ME_PREF_V1_BYTES;
 }
 
-Result gated_result(const Directory& folder) {
+Result gated_result(const Directory& folder, const char* name = kName) {
   struct stat st = {};
-  if (folder.status(kName, &st))
+  if (folder.status(name, &st))
     return errno == ENOENT ? result(Status::Missing) : result(Status::IoError, errno);
   return result(private_file(st) ? Status::Ok : Status::UnsafeFile);
 }
@@ -257,9 +263,11 @@ Result load(Launch launch, Workspace& startup) {
     return result(Status::AlreadyRunning);
   Directory folder;
   if (!folder.attach()) return result(Status::InvalidDirectory);
+  const char* name = kName;
   Result entry = gated_result(folder);
+  if (entry.status == Status::Missing) { name = kLegacyName; entry = gated_result(folder, name); }
   if (entry.status != Status::Ok) return entry;
-  const int fd = folder.open_file(kName, O_RDONLY);
+  const int fd = folder.open_file(name, O_RDONLY);
   if (fd < 0) return result(Status::IoError, errno);
   unsigned char file[Workspace::PreferenceBytes + 1];
   size_t obtained = 0;
