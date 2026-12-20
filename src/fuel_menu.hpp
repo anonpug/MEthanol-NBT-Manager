@@ -395,9 +395,12 @@ class FuelMenu {
         if (p.ethanol_manual && model_.state.manual_ethanol_set) keep_fallback(model_.state.manual_ethanol);
         p.ethanol_manual = !p.ethanol_manual;
         if (!model_.update_prefs(p)) { notice_ = "Ethanol source not changed."; return; }
+        // To Auto: a wait only for an entry in Manual doesn't apply.
+        if (!p.ethanol_manual && stale_wait_) { e_wait_ = false; mismatch_ = false; stale_wait_ = false; }
         plan_changed(EthanolSource);
         source_changed();
         if (p.ethanol_manual && has_fallback_) me_manual(&model_.state, 1, fallback_);
+        if (p.ethanol_manual && manual_stale_ && !e_wait_) { e_wait_ = true; mismatch_ = true; stale_wait_ = true; }
         engine_frame_ = 0;  // use the engine's value right away
         refresh();
         return;
@@ -640,6 +643,10 @@ class FuelMenu {
   engine::Reading engine_seen_;
   uint64_t engine_frame_ = 0;
   bool has_fallback_ = false;
+  // A fill went in since Manual's value was entered (and nothing confirmed
+  // the blend for Manual since): that value is only where the editor starts,
+  // never a reading. stale_wait_: the wait for an entry this set up.
+  bool manual_stale_ = false, stale_wait_ = false;
   double fallback_ = 0;
   // Settings kept between launches: the store and the record it last took.
   SettingsStore* store_ = NULL;
@@ -1206,7 +1213,7 @@ class FuelMenu {
 
   void keep_fallback(double pct) {
     has_fallback_ = true; fallback_ = pct;
-    model_.set_fallback_ethanol(pct);
+    model_.set_fallback_ethanol(manual_stale_ ? -1 : pct);  // a stale value isn't kept as a reading
   }
 
   // Auto ethanol: hand the engine's latest reading to the planner once per
@@ -1360,7 +1367,7 @@ class FuelMenu {
     ask_split_ = false;
     if (pumped) {
       me_manual(&model_.state, 1, fill_blend_);
-      e_wait_ = false; mismatch_ = false;
+      e_wait_ = false; mismatch_ = false; manual_stale_ = false;
       snprintf(answer_text_, sizeof answer_text_, "Estimated E%.0f in the tank, as pumped.", fill_blend_);
       notice_ = answer_text_;
     } else {
@@ -1373,6 +1380,9 @@ class FuelMenu {
   // car measured matches the plan.
   void record_fill(bool matches) {
     add_to_history(matches);
+    // Manual's value is from before this fill, unless it was entered after
+    // the Fill done (or is set to the plan's blend below).
+    manual_stale_ = !(model_.prefs().ethanol_manual && e_entered_);
     // With Manual ethanol, the engine hasn't confirmed this blend: switching
     // to Auto waits for it to move off the old one.
     auto_pending_ = model_.prefs().ethanol_manual;
@@ -1384,7 +1394,7 @@ class FuelMenu {
       // ethanol the driver confirms the split before the blend carries on.
       if (model_.prefs().ethanol_manual && !e_entered_ && fill_observed_ >= 0 && !model_.prefs().level_manual)
         ask_split();
-      else if (model_.prefs().ethanol_manual && !e_entered_) me_manual(&model_.state, 1, fill_blend_);
+      else if (model_.prefs().ethanol_manual && !e_entered_) { me_manual(&model_.state, 1, fill_blend_); manual_stale_ = false; }
     } else {
       // An interrupted or different fill: the blend in the tank is unknown,
       // unless the driver entered it after the Fill done (Manual).
@@ -2217,7 +2227,7 @@ class FuelMenu {
       }
       case EthanolValue: {
         const bool ok = me_manual(&model_.state, 1, value) != 0;
-        if (ok) { e_wait_ = false; mismatch_ = false; ask_split_ = false; }  // the blend, entered after the fill
+        if (ok) { e_wait_ = false; mismatch_ = false; ask_split_ = false; manual_stale_ = false; stale_wait_ = false; }  // the blend, entered after the fill
         if (ok && after_fill_) e_entered_ = true;          // never replaced by the planned one
         return ok;
       }
