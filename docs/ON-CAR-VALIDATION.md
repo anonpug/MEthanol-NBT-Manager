@@ -481,3 +481,26 @@ Needs an on-car check, with the car stopped:
 5. The live E% reading and its 2 s refresh are unchanged.
 
 Then the 0.4.0-beta.1 checks above.
+
+## Handoff fixes: 0.4.0-beta.8 (sequence 27)
+
+Built from `main` at `1712143` (PR #55) as a native QNX program (`make check-native`, stripped as in 0.4.0-beta.1) in a fresh build folder, with the pinned SDK (`0ea6d572`) and toolchain 1.3.0. Packaged with NBT Manager 0.46.0's `tools/package.py` (`--compress zstd`, `--icon release/icon.png --name MEthanol`) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows `zstd` and `--name` workarounds as 0.3.0-beta.1.
+
+- Program SHA-256 `cedab6af9ed6de61158c78e7f53fbc958b92d148251add4a2a296db3fb67499b` (2,048,212 bytes), identical to the build from the PR branch. `check_package.py --native` passed.
+- Package SHA-256 `aba73258ff00da87090b92c68f0e3264435313c4395b0a7453e4847700d5500d` (760,459 bytes).
+- Independent check: NBTMGR2 framing and exact manifest; the executable frame decodes to the built program; the asset frame holds only `nbt/icon.png` (identical to `release/icon.png`) and `nbt/name.txt` (`MEthanol`); the RSA-3072/SHA-256 signature verifies with the owner's public key, which also verifies 0.4.0-beta.1 to 0.4.0-beta.7. Sequence 27 is higher than all of them (20 to 26).
+- Permissions unchanged from 0.4.0-beta.7. Settings move to `methanol-settings-v9.bin` (format `MEW9`); beta.7's `methanol-settings-v8.bin` is read once when the new file is missing and never written.
+
+What changed: the fixes from the merge #53 worker handoff (PR #55), listed in the [changelog](../CHANGELOG.md).
+
+Passed off the car: `make test` (16,000 blend cases); `make test-ui` under Cygwin GCC, with 22 new handoff tests covering M53-01 to M53-22, each failing on `cfbd056` and passing after (M53-14 checks the drawn labels for shortening); `tests/run_preference_store.sh`, with a new beta.7 settings-file case; the engine check's tests; `tests/test_package_contract.py`; `make check-native`. Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
+
+Needs an on-car check, with the car stopped:
+
+1. It installs as an update over 0.4.0-beta.7 and keeps the saved settings.
+2. **Pumped as shown?** and its amounts fit the dashboard and the Plan page; in other units it asks **Pumped about this?**.
+3. A Manual ethanol value from before a fill shows as **--**, and the Tank page offers *Enter new (was E…)*.
+4. **Start fill** right after the iDrive fuel level stops updating waits for a fresh reading.
+5. The live E% reading and its 2 s refresh are unchanged.
+
+Then the 0.4.0-beta.1 checks above.
