@@ -366,3 +366,25 @@ What changed: switching *Pump station* after **Fill done** no longer leaves the 
 Passed off the car: `make test`; `make test-ui` under Cygwin GCC, including `station_switch_replans` and `check_survives_mistaken_done` (both shown to fail against 0.4.0-beta.1's code); `tests/run_preference_store.sh`; `make check-native`. Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
 
 Needs an on-car check, with the car stopped: it installs as an update and keeps the saved settings; after **Fill done**, switching to a station with other pumps replaces the dashboard's amounts; then the 0.4.0-beta.1 checks above.
+
+## Review fixes: 0.4.0-beta.3 (sequence 22)
+
+Built from `main` at `5bb5d4a` (PR #44) as a native QNX program (`make check-native`, stripped as in 0.4.0-beta.1) in a fresh build folder, with the pinned SDK (`0ea6d572`) and toolchain 1.3.0. Packaged with NBT Manager 0.46.0's `tools/package.py` (`--compress zstd`, `--icon release/icon.png --name MEthanol`) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows `zstd` and `--name` workarounds as 0.3.0-beta.1.
+
+- Program SHA-256 `8d9b8910f1d83b4ff3b3dd9bfaa9dd8ef64e5df0769a5ba6558c3f4ddf2ab215` (2,022,452 bytes), identical to the build from the PR branch. `check_package.py --native` passed.
+- Package SHA-256 `b25a34bfe2ffe7d0ae838f283721b822834ee733f042636d6dbd46033e596e7a` (747,503 bytes).
+- Independent check: NBTMGR2 framing and exact manifest; the executable frame (8 MiB window) decodes to the built program; the asset frame holds only `nbt/icon.png` (identical to `release/icon.png`) and `nbt/name.txt` (`MEthanol`); the RSA-3072/SHA-256 signature verifies with the owner's public key, which also verifies 0.2.0-beta.1 to 0.4.0-beta.2. Sequence 22 is higher than all of them (3 to 21).
+- Permissions unchanged from 0.4.0-beta.2. Settings record `MEW6`; `MEW5` files load without a pump suggestion, and `MEW4` and older as before.
+
+What changed (the ten findings of the 0.4.0-beta.2 review): Max blend caps the blend a plan ends at, Tolerance included; after **Fill done** a new target, fill type, pump or station keeps waiting until the fuel level settles at a new value or the driver presses **No fuel** (*No fuel added: plan again* on the Plan page), and cancelling a last plan held again brings the wait back; a fill counts once the level has held 20 s, and History shows the measured amount for a fill that didn't match; a pump suggestion applies only to the station whose fill it came from, impossible estimates offer nothing, and the 2-minute steady check needs engine answers no more than 5 s apart; a check set aside by a mistaken Start and Done survives a restart; rejected edits change nothing; History and Pump fuel repaint when a check finishes; `make clean` accepts `methanol.full.map`.
+
+Passed off the car: `make test`; `make test-ui` under Cygwin GCC, with new tests for each finding and for the `MEW6` and `MEW5` records; `tests/run_preference_store.sh`; the engine check's tests; `tests/test_package_contract.py`; `make check-native`; `make clean` with the map file present. The new tests weren't run against 0.4.0-beta.2's code (they use test hooks added here). Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
+
+Needs an on-car check, with the car stopped:
+
+1. It installs as an update over 0.4.0-beta.2 and keeps the saved settings (the first `MEW5` → `MEW6` load on the head unit).
+2. After **Fill done** at the pump, the next plan appears about 20 s after iDrive's fuel level stops changing.
+3. **Start fill** then **Fill done** with no fuel added, then a new preset: the panel says *Waiting for fuel*, the fueling button reads **No fuel**, and pressing it shows the new recipe.
+4. Tank: with Max blend set, no plan ends above it (a full tank of high blend shows *Above Max blend*).
+
+Then the 0.4.0-beta.1 checks above.
