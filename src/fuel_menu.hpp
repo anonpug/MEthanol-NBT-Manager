@@ -886,7 +886,9 @@ class FuelMenu {
     }
     if (awaiting_level() && v.phase != ME_TANK_CAPACITY_CONFLICT) { notice_ = awaiting_text(); return; }
     if (v.phase != ME_READY) { notice_ = kNoPlanToHold; return; }
-    held_ = true; held_view_ = v; held_at_ = now_; check_new_ = false; rose_ = false;
+    const me_view kept = as_saved(v);
+    if (!actionable(kept)) { notice_ = kNoPlanToHold; return; }
+    held_ = true; held_view_ = kept; held_at_ = now_; check_new_ = false; rose_ = false;
     notice_ = "Plan held until Done fueling or Cancel.";
   }
 
@@ -1006,8 +1008,16 @@ class FuelMenu {
   // checked the same way, so it isn't actionable either.
   static bool pumps_known(const me_view& v) { return v.input.gas_pct >= 0 && v.input.flex_pct > v.input.gas_pct; }
   bool actionable(const me_view& v) const { return pumps_known(v) && within_max(v) && measurable(v); }
+  const char* drop_reason_ = kOverMaxDropped;
+  const char* why_not_actionable(const me_view& v) const {
+    if (!pumps_known(v)) return "Saved plan's pump blends are unknown: released.";
+    if (!within_max(v)) return kOverMaxDropped;
+    return "Saved plan can't be pumped as shown: released.";
+  }
   void drop_plans_over_max() {
     bool dropped = false;
+    if (held_ && !actionable(held_view_)) drop_reason_ = why_not_actionable(held_view_);
+    else if (last_ok_ && !actionable(last_view_)) drop_reason_ = why_not_actionable(last_view_);
     if (held_ && !actionable(held_view_)) {
       held_ = false; dropped = true;
       if (rose_ && !held_after_) {
@@ -1024,7 +1034,7 @@ class FuelMenu {
       }
     }
     if (last_ok_ && !actionable(last_view_)) { last_ok_ = false; dropped = true; }
-    if (dropped) dash_notice_ = notice_ = kOverMaxDropped;
+    if (dropped) dash_notice_ = notice_ = drop_reason_;
   }
   // The dashboard's fueling button: what its press does, and so its label.
   enum class FuelPress { Hold, Done, NoFuel, SplitYes };
@@ -1110,6 +1120,24 @@ class FuelMenu {
       if (pumps_known(v)) { m.plan_gas_pct = v.input.gas_pct; m.plan_flex_pct = v.input.flex_pct; }
     }
     return m;
+  }
+  // A plan as the settings file keeps it (thousandths, pump blends in
+  // tenths): a held or last plan is kept this way from the start, so a
+  // restart never changes its amounts on screen or whether it can be used.
+  static double milli_of(double x) { return x >= 0 && x <= 1000. ? uint32_t(x * 1000. + .5) / 1000. : 0; }
+  static me_view as_saved(const me_view& v) {
+    me_view s = {};
+    s.phase = ME_READY; s.has_ethanol = 1; s.has_level = 1;
+    s.remaining = milli_of(v.remaining); s.ethanol = milli_of(v.ethanol);
+    s.input.final_volume = milli_of(v.input.final_volume); s.input.target_pct = milli_of(v.input.target_pct);
+    s.result.flex = milli_of(v.result.flex); s.result.gas = milli_of(v.result.gas);
+    if (pumps_known(v)) {
+      s.input.gas_pct = uint32_t(v.input.gas_pct * 10. + .5) / 10.;
+      s.input.flex_pct = uint32_t(v.input.flex_pct * 10. + .5) / 10.;
+    } else {
+      s.input.gas_pct = -1; s.input.flex_pct = -1;
+    }
+    return s;
   }
   void restore_fill(const Workspace::FillMemo& m) {
     typedef Workspace::FillMemo F;
@@ -1339,7 +1367,7 @@ class FuelMenu {
     x_.check_flex_l = v.result.flex; x_.check_gas_l = v.result.gas;
     held_ = false;
     mismatch_ = false; e_entered_ = false; cancelled_ = false;
-    last_view_ = v; last_ok_ = true;
+    last_view_ = as_saved(v); last_ok_ = true;
     // Auto ethanol: the engine reports the old blend until the new fuel
     // reaches its sensor, so plan again only once its reading moves.
     e_wait_ = !p.ethanol_manual && far(fill_blend_, e_ref_, 1);
@@ -1382,7 +1410,14 @@ class FuelMenu {
     char* fu = strchr(f, ' ');
     if (fu) *fu = 0;
     if (unit) *unit++ = 0;
-    snprintf(split_text_, sizeof split_text_, "Flex %s + gas %s %s", f, g, unit ? unit : "");
+    // In units other than the fill's, the rounded amounts may not make the
+    // plan's blend: they are marked as approximate, not the agreed amounts.
+    me_view c = {};
+    c.remaining = x_.check_level; c.ethanol = x_.check_e0;
+    c.input.flex_pct = x_.check_flex; c.input.gas_pct = x_.check_gas;
+    c.result.flex = x_.check_flex_l; c.result.gas = x_.check_gas_l;
+    const bool about = !measurable(c);
+    snprintf(split_text_, sizeof split_text_, "%sFlex %s + gas %s %s", about ? "About: " : "", f, g, unit ? unit : "");
     return split_text_;
   }
   // Yes: the planned blend is the tank's estimate. No / not sure: the fill is
