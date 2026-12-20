@@ -86,6 +86,8 @@ class Preview : private PreviewSession, public PlannerUi<PreviewSession> {
   Preview(const Workspace& model, uint64_t now)
       : PreviewSession(model, now), PlannerUi<PreviewSession>(static_cast<PreviewSession&>(*this)) {}
   using PreviewSession::advance_fixture_ms;
+  // The desktop preview has no fueling button bound to a presented frame.
+  void frame_presented() {}
 };
 
 }  // namespace methanol
