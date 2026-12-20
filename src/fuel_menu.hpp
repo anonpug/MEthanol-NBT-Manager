@@ -2085,11 +2085,16 @@ class FuelMenu {
         const double lo = (e_ref_ < e_alt_ ? e_ref_ : e_alt_) - by, hi = (e_ref_ < e_alt_ ? e_alt_ : e_ref_) + by;
         moved = (e_run_.hi <= lo || e_run_.lo >= hi);
       }
-      const bool as_planned = !mismatch_ && fabs(e_run_.lo - fill_blend_) <= 1 && fabs(e_run_.hi - fill_blend_) <= 1;
+      // An older build's record with a blend pending: neither the plan it
+      // restored nor the blends before it are known, so only a long steady
+      // blend ends the wait.
+      if (legacy_pending_) moved = false;
+      const bool as_planned = !legacy_pending_ && !mismatch_ && fabs(e_run_.lo - fill_blend_) <= 1 && fabs(e_run_.hi - fill_blend_) <= 1;
       const uint64_t from = e_run_.at > e_wait_at_ ? e_run_.at : e_wait_at_;
       const bool long_steady = e_wait_at_ && e_run_.last >= from + kLongSettleMs;
       if (e_run_.fresh(now_) && e_run_.span() >= kBlendSettleMs && (moved || as_planned || long_steady)) {
         e_wait_ = false; mismatch_ = false; auto_pending_ = false; ask_split_ = false; e_alt_ = -1;
+        legacy_pending_ = false;
         c_run_ = e_run_;  // the same steady answers (all after the fill's evidence) start the blend check
       }
     }

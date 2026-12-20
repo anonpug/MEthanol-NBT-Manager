@@ -4102,6 +4102,80 @@ void b9_12_press_after_settings_needs_a_paint() {
   assert(d.ui.plan_held());
 }
 
+// Records written by 0.4.0-beta.7's own code (MEW8), for the beta.9 review.
+// Auto E10 at 20 L, +20 L to E30, verified E30.
+static const char kB7Verified[] =
+    "4d4557380055ff0000000000000000004d45503260ea00003075000010270000f8240100204e00000000000000000001"
+    "0000000000000000000000000c1e00001430000030750000307500000300000000000000000000000000000000000000"
+    "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000078bdbd71"
+    "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    "1e28323c6400010010270000f824010000000000000000000000000000000000204e00001027000010270000f8240100"
+    "143000000c1e000030750000000000010000000000000000000000000000000000000000000000000000000000000000"
+    "00000000214e000000000000000000000000000000000000000000000000000000000000000000007b312f5e";
+// Manual E30 at 20 L, +20 L to E35, Yes at 40 L; target E30; Start/Done again by mistake.
+static const char kB7Pending[] =
+    "4d4557380055ff00b9880000000000004d45503260ea00003075000010270000f8240100204e00000001000000000001"
+    "000000000000000000000000112a00000f240000b8880000000000000400000000000000000000000000000000000000"
+    "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000003ec7230f"
+    "09020000409c0000204e00003075000030750000409c000060ea000030750000b8880000050c00001b42000000000000"
+    "1e28323c6400010110270000f824010000000000000000000000000000000000409c0000b888000010270000f8240100"
+    "050c00001b42000030750000000000010000000000000000000000000000000000000000000000000000000000000000"
+    "00000000214e000000000000000000000000000000000000000000000000000000000000647017801d7d1168";
+// Written by 0.4.0-beta.7 (Manual E10 entered, then Auto; E10 at 20 L, +20 L
+// to E30, verified E30), then loaded by 0.4.0-beta.8 and saved again (MEW9)
+// after an accent change, each by its own code.
+static const char kB8FromB7[] =
+    "4d4557397777ef0011270000000000004d45503260ea00003075000010270000f8240100204e00000000000000000001"
+    "0000000000000000000000000c1e00001430000030750000307500000300000000000000000000000000000000000000"
+    "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000078bdbd71"
+    "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    "1e28323c6400010010270000f824010000000000000000000000000000000000204e00001027000010270000f8240100"
+    "143000000c1e000030750000000000010000000000000000000000000000000000000000000000000000000000000000"
+    "00000000214e000000000000000000000000000000000000000000000000000000000000000000000400000000000000"
+    "0000000000000000000000000000000000000000000000005d06ea37";
+// B9-01: a MEW9 record from 0.4.0-beta.8 doesn't make an old Manual E% current.
+void b9_01_beta8_record_keeps_manual_stale() {
+  MemoryStore store; load_record(store, kB8FromB7);
+  assert(!memcmp(store.bytes.data(), "MEW9", 4));
+  FakeEngine engine; Dial d(&engine); d.ui.use_store(&store);
+  d.feed.set(1, 40); engine.set(30); now += 1000; d.dashboard();
+  d.open(FuelMenu::Tank); d.press("Ethanol source");                 // Manual, nothing entered
+  now += 1000; d.dashboard();
+  press_fuel(d);
+  assert(!d.ui.plan_held());
+}
+// B9-02: a beta.7 record with a blend pending keeps waiting for a fresh one.
+void b9_02_beta7_pending_waits() {
+  MemoryStore store; load_record(store, kB7Pending);
+  FakeEngine engine; Dial d(&engine); d.ui.use_store(&store);
+  d.feed.set(1, 40); engine.set(30); now += 1000; d.dashboard();
+  d.open(FuelMenu::Plan); d.press("No fuel added: plan again");
+  d.open(FuelMenu::Tank); d.press("Ethanol source");                 // Auto
+  drive(d, engine, 30, 36000);
+  press_fuel(d);
+  assert(!d.ui.plan_held());
+}
+// B9-13: a verified beta.7 fill isn't reopened and doubled.
+void b9_13_beta7_verified_not_reopened() {
+  MemoryStore store; load_record(store, kB7Verified);
+  FakeEngine engine; Dial d(&engine); d.ui.use_store(&store);
+  d.feed.set(1, 40); engine.set(30); now += 1000; d.dashboard();
+  d.open(FuelMenu::Tank); d.press("Ethanol source");                 // Manual
+  drive(d, engine, 30, 26000);
+  const me_prefs& p = d.ui.model().prefs();
+  assert(d.ui.extras().observed[0] > 19.5 && d.ui.extras().observed[0] < 20.5);
+  assert(p.history_count && p.history[0].status == ME_FILL_VERIFIED);
+  d.open(FuelMenu::Tank); d.press("Ethanol source");                 // Auto again
+  drive(d, engine, 30, 60000);
+  assert(!same(d.dashboard().reason, "Level still settling"));
+}
+
 int main(int argc, char** argv) {
   if (argc > 1 && !strncmp(argv[1], "--only=", 7)) only = argv[1] + 7;
   else if (argc > 1) out_dir = argv[1];
@@ -4279,6 +4353,8 @@ int main(int argc, char** argv) {
   RUN(b8_11_forgotten_old_message_needs_to_stand);
   RUN(b8_12_restart_keeps_the_pause);
   RUN(b8_13_engine_labels_fit);
+  RUN(b9_01_beta8_record_keeps_manual_stale);
+  RUN(b9_02_beta7_pending_waits);
   RUN(b9_03_entered_ethanol_survives_next_fill);
   RUN(b9_04_small_plan_rise_then_dip);
   RUN(b9_05_old_stream_replay_after_restart);
@@ -4289,6 +4365,7 @@ int main(int argc, char** argv) {
   RUN(b9_10_short_fill_closed_by_use);
   RUN(b9_11_blip_then_yes_needs_the_question);
   RUN(b9_12_press_after_settings_needs_a_paint);
+  RUN(b9_13_beta7_verified_not_reopened);
   RUN(b9_14_corrected_amount_needs_fresh_samples);
   RUN(b9_15_second_late_rise_settles);
   if (only) {
