@@ -77,8 +77,9 @@ class FuelMenu {
 
   // Restore the saved settings, then keep each change. Call once, right
   // after construction, and only for a user launch (never a health check).
-  // Kept: every setting on the four pages and the entered tank ethanol.
-  // Not kept: Fuel in tank, which changes as the car is driven.
+  // Kept: every setting on the four pages, the entered tank ethanol and
+  // Fuel in tank, and the fueling state (held plan, last plan, waits).
+  // The car's own readings come back from the car.
   void use_store(SettingsStore* store) {
     store_ = store;
     if (!store_) return;
@@ -103,6 +104,7 @@ class FuelMenu {
           if (model_.prefs().ethanol_manual) me_manual(&model_.state, 1, ethanol);
           else keep_fallback(ethanol);
         }
+        restore_fill(fresh.fill_memo());
       }
     }
     saved_valid_ = model_.encode(saved_, sizeof saved_) && !outdated;  // what the store holds, or defaults
@@ -348,9 +350,10 @@ class FuelMenu {
     if (key == kNavNext || key == kNavRight) { preset_focus_ = (preset_focus_ + 1) % 6; dash_notice_ = NULL; return true; }
     if (key != kNavSelect) return false;
     if (preset_focus_ == 5) {
+      // Custom opens the Plan page on Target blend, not editing: turning
+      // moves between the settings, and a press starts changing the target.
       open(Plan);
       focus_ = 0;  // Target blend is the first row
-      if (!held_) start_edit(Target);
       return false;
     }
     if (preset_focus_ == FuelButton) {
@@ -552,6 +555,7 @@ class FuelMenu {
   const char* persist() {
     if (!store_) return NULL;
     unsigned char record[Workspace::PreferenceBytes];
+    model_.set_fill_memo(fill_memo());
     if (!model_.encode(record, sizeof record)) return NULL;
     if (saved_valid_ && !memcmp(record, saved_, sizeof record)) {
       // Back to what the head unit holds: nothing is left unsaved.
@@ -644,7 +648,45 @@ class FuelMenu {
     poll_car();
     poll_engine();
     settle();
-    if (after_fill_ || e_wait_) settle_fill();
+    if (after_fill_ || e_wait_) {
+      const uint32_t before = fill_memo().flags;
+      settle_fill();
+      if (fill_memo().flags != before && store_) persist();  // a restart keeps where the fill is
+    }
+  }
+
+  // The fueling state as saved, and restored at launch: the held plan or
+  // the last plan, and the waits after a fill.
+  Workspace::FillMemo fill_memo() const {
+    Workspace::FillMemo m;
+    typedef Workspace::FillMemo F;
+    m.flags = (after_fill_ ? F::AfterFill : 0) | (e_wait_ ? F::EthanolWait : 0) | (mismatch_ ? F::Mismatch : 0) |
+              (last_ok_ ? F::LastPlan : 0) | (held_ ? F::Held : 0);
+    if (model_.state.manual_remaining_set) { m.flags |= F::ManualLevel; m.manual_level = model_.state.manual_remaining; }
+    if (after_fill_ || e_wait_) {
+      m.fill_ref = fill_ref_; m.fill_added = fill_added_; m.fill_blend = fill_blend_; m.e_ref = e_ref_;
+    }
+    if (held_ || last_ok_) {
+      const me_view& v = held_ ? held_view_ : last_view_;
+      m.plan_remaining = v.remaining; m.plan_final = v.input.final_volume; m.plan_target = v.input.target_pct;
+      m.plan_ethanol = v.ethanol; m.plan_flex = v.result.flex; m.plan_gas = v.result.gas;
+    }
+    return m;
+  }
+  void restore_fill(const Workspace::FillMemo& m) {
+    typedef Workspace::FillMemo F;
+    if (m.flags & F::ManualLevel) me_manual(&model_.state, 0, m.manual_level);
+    me_view v = {};
+    v.phase = ME_READY; v.has_ethanol = 1; v.has_level = 1;
+    v.remaining = m.plan_remaining; v.ethanol = m.plan_ethanol;
+    v.input.final_volume = m.plan_final; v.input.target_pct = m.plan_target;
+    v.result.flex = m.plan_flex; v.result.gas = m.plan_gas;
+    if (m.flags & F::Held) { held_ = true; held_view_ = v; held_at_ = now_; return; }
+    after_fill_ = (m.flags & F::AfterFill) != 0;
+    e_wait_ = (m.flags & F::EthanolWait) != 0;
+    mismatch_ = (m.flags & F::Mismatch) != 0;
+    fill_ref_ = m.fill_ref; fill_added_ = m.fill_added; fill_blend_ = m.fill_blend; e_ref_ = m.e_ref;
+    if ((m.flags & F::LastPlan) && after_fill_) { last_view_ = v; last_ok_ = true; }
   }
 
   void poll_car() {

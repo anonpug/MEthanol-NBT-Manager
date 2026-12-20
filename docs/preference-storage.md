@@ -13,12 +13,19 @@ confirmed, nor the native build's saving.
 What is kept: target blend, fill type and amount, tolerance, ethanol source
 (Auto from the engine, or Manual), fuel level source, tank size, units, both
 pump blends, the accent, NBT Manager's accent setting at the time of the save,
-and the manual ethanol in the tank. With the ethanol source on Auto, the blend
-planned at the last *Done fueling* is kept as the Manual value instead. Fuel in
-tank and the engine's reading are not kept. Record `MEW3` (`ME_PREF_BYTES + 20`
+the manual ethanol in the tank (with the ethanol source on Auto, the last value
+entered by hand is kept as the Manual value), a hand-entered Fuel in tank, and
+the fueling state: a held plan, the last plan after *Fill done*, and the waits
+for a new level and a new blend, so a restart while fueling (iDrive turning off
+at the pump) comes back where it was. The car's fuel level and the engine's
+reading are not kept; they are read again. Record `MEW4` (`ME_PREF_BYTES + 68`
 bytes): magic, accent, tank ethanol (milli-percent + 1, 0 = none), Manager
-accent (0 = unknown), preferences, FNV-1a checksum. `MEW2`, `MEW1` and bare
-preference records still load. In `MEW2` and older records, Manual ethanol was
+accent (0 = unknown), preferences, the fueling state (flags, then eleven
+milli-liter or milli-percent values: fill reference level, amount added, blend
+and pre-fill ethanol; the plan's level, total, target, ethanol, flex and gas;
+the hand-entered Fuel in tank), FNV-1a checksum. The app saves it when a press
+changes it, and when a wait ends on its own. `MEW3` (`ME_PREF_BYTES + 20`),
+`MEW2`, `MEW1` and bare preference records still load, with no fueling state. In `MEW2` and older records, Manual ethanol was
 the only choice, not a choice the user made, so the native build (0.3.0 and
 later) opens them with the ethanol source on Auto and keeps the entered value
 for Manual. When NBT Manager's accent setting differs from the one saved,

@@ -110,6 +110,11 @@ struct Dial {
     return page.item_count();
   }
   bool has(const char* label) const { return row(label) < page.item_count(); }
+  // The label of the row the knob is on.
+  const char* focused() const {
+    if (page.focus >= page.item_count()) return "";
+    Item item = {}; page.items->get(page.focus, item); return item.text ? item.text : "";
+  }
   const char* value(const char* label) const {
     const size_t i = row(label); assert(i < page.item_count());
     Item item = {}; page.items->get(i, item); return item.value ? item.value : "";
@@ -263,12 +268,19 @@ void plan_with_car_level() {
   // BACK while editing cancels; the value stays.
   d.press("Tolerance"); d.turn(3); assert(same(d.value("Tolerance"), "+/- 3 pts"));
   d.key(kNavBack); assert(same(d.value("Tolerance"), "+/- 0 pts"));
-  // The dashboard's Custom button opens the target ready to turn.
+  // The dashboard's Custom button opens Target blend without editing it:
+  // turning moves to the next setting, and only a press starts the edit.
   Dial c;
   assert(c.ui.dashboard_event(kNavPrev) && c.ui.preset_focus() == 5);
   assert(!c.ui.dashboard_event(kNavSelect));
-  c.draw(); c.key(kNavNext); c.key(kNavSelect);
-  assert(c.ui.screen() == FuelMenu::Plan && same(c.value("Target blend"), "E41"));
+  c.draw();
+  assert(c.ui.screen() == FuelMenu::Plan && !c.ui.editing() && same(c.focused(), "Target blend"));
+  c.key(kNavNext);
+  assert(!c.ui.editing() && same(c.value("Target blend"), "E40") && same(c.focused(), "Fill"));
+  c.key(kNavPrev); c.key(kNavSelect);   // back to Target blend, press to edit
+  assert(c.ui.editing());
+  c.key(kNavNext); c.key(kNavSelect);
+  assert(same(c.value("Target blend"), "E41"));
 }
 
 void manual_level_and_units() {
@@ -327,6 +339,7 @@ void live_redraw_key() {
 
 void settings_are_kept() {
   MemoryStore store;
+  std::string entered;
   {
     Dial d; d.feed.set(1, 30);
     d.ui.use_store(&store);
@@ -347,37 +360,38 @@ void settings_are_kept() {
     d.press("Fuel level");
     assert(store.saves == 5);
     d.press("Fuel in tank"); d.turn(3); d.key(kNavSelect);
-    assert(store.saves == 5);  // the fuel level is not kept
+    assert(store.saves == 6);  // Fuel in tank is kept too
+    entered = d.value("Fuel in tank");
     d.open(FuelMenu::Display);
     d.press("Green");
-    assert(store.saves == 6);
+    assert(store.saves == 7);
     d.press("Green");
-    assert(store.saves == 6);  // nothing changed
-    assert(d.ui.apply_accent(0xc5b5ff) && store.saves == 7);  // Manager's setting
+    assert(store.saves == 7);  // nothing changed
+    assert(d.ui.apply_accent(0xc5b5ff) && store.saves == 8);  // Manager's setting
     d.draw();
-    assert(d.page.item_count() && store.saves == 7);
+    assert(d.page.item_count() && store.saves == 8);
   }
   {
     Dial d; d.feed.set(1, 30);
     d.ui.apply_accent(0xc5b5ff);  // Manager's setting, as main.cpp applies it first
     d.ui.use_store(&store);
-    assert(d.ui.restored() && store.saves == 7);
+    assert(d.ui.restored() && store.saves == 8);
     d.open(FuelMenu::Plan);
     assert(same(d.value("Target blend"), "E45") && same(d.value("Fill"), "Partial fill"));
     assert(same(d.value("Fill amount"), "18.93 L"));
     d.open(FuelMenu::Tank);
     assert(same(d.value("Ethanol in tank"), "E22") && same(d.value("Units"), "Liters"));
-    assert(same(d.value("Fuel level"), "Manual") && same(d.value("Fuel in tank"), "Not entered"));
+    assert(same(d.value("Fuel level"), "Manual") && entered == d.value("Fuel in tank"));
     assert(d.ui.model().accent_rgb() == 0xc5b5ff);
     // A failed write is reported and tried again with the next change.
     store.next = MemoryStore::Saved::Failed;
     d.press("Units");
     d.open(FuelMenu::Display);
-    assert(d.page.item_count() && store.saves == 8);
+    assert(d.page.item_count() && store.saves == 9);
     d.capture("display-save-failed");
     store.next = MemoryStore::Saved::Ok;
     d.press("Blue");
-    assert(store.saves == 9);
+    assert(store.saves == 10);
     d.capture("display");
     Dial again; again.ui.apply_accent(0xc5b5ff); again.ui.use_store(&store);
     again.open(FuelMenu::Tank);
@@ -385,14 +399,14 @@ void settings_are_kept() {
     // NBT Manager's accent changed while the app was closed: it wins.
     Dial changed; changed.ui.apply_accent(0xef7777); changed.ui.use_store(&store);
     assert(changed.ui.restored() && changed.ui.model().accent_rgb() == 0xef7777);
-    assert(store.saves == 10);  // the new Manager setting is recorded once
+    assert(store.saves == 11);  // the new Manager setting is recorded once
     changed.open(FuelMenu::Pumps);
-    assert(store.saves == 10);
+    assert(store.saves == 11);
     // Manager's setting changed back: the record now matches it, so it wins again.
     Dial back; back.ui.apply_accent(0xc5b5ff); back.ui.use_store(&store);
-    assert(back.ui.model().accent_rgb() == 0xc5b5ff && store.saves == 11);
+    assert(back.ui.model().accent_rgb() == 0xc5b5ff && store.saves == 12);
     Dial same_again; same_again.ui.apply_accent(0xc5b5ff); same_again.ui.use_store(&store);
-    assert(same_again.ui.model().accent_rgb() == 0xc5b5ff && store.saves == 11);  // nothing to write
+    assert(same_again.ui.model().accent_rgb() == 0xc5b5ff && store.saves == 12);  // nothing to write
   }
   {
     // A record from before car data (no level choice) still restores.
@@ -722,6 +736,55 @@ void accidental_start_and_done() {
     assert(!x.reason && !last_plan(x) && !same(x.flex, "--") && same(x.ethanol, "E10"));
     d.open(FuelMenu::Plan);
     assert(d.has("Start fueling: hold plan") && d.has("Done fueling: update tank"));
+  }
+}
+
+// iDrive can turn off while fueling: a restart keeps the held plan, the
+// last plan and the waits after a fill, so the app is ready where it was.
+void restart_keeps_fueling_state() {
+  {  // restart while a plan is held
+    MemoryStore store;
+    FakeEngine engine; Dial d(&engine); d.ui.use_store(&store);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    for (int i = 0; i < 4; ++i) d.ui.dashboard_event(kNavNext);
+    d.ui.dashboard_event(kNavSelect); assert(d.ui.plan_held());
+    const methanol::Dashboard before = d.dashboard();
+    const std::string flex = before.flex, gas = before.gas, total = before.total;
+    FakeEngine engine2; Dial r(&engine2); r.ui.use_store(&store);
+    now += 5000; r.feed.set(1, 45); engine2.set(10);     // fuel went in while it was off
+    methanol::Dashboard x = r.dashboard();
+    assert(r.ui.plan_held() && same(x.fuel_button, "Fill done"));
+    assert(flex == x.flex && gas == x.gas && total == x.total);
+    now += 2000; r.feed.set(2, 60); engine2.set(10); r.dashboard();
+    now += 2000; engine2.set(10);
+    for (int i = 0; i < 4; ++i) r.ui.dashboard_event(kNavNext);
+    r.ui.dashboard_event(kNavSelect);                    // Fill done
+    assert(!r.ui.plan_held() && same(r.dashboard().reason, "Waiting for ethanol"));
+  }
+  {  // restart after Fill done, before the drive: still waits for the new blend
+    MemoryStore store;
+    FakeEngine engine; Dial d(&engine); d.ui.use_store(&store);
+    fill_at_20(d, engine, 59);
+    assert(same(d.dashboard().reason, "Waiting for ethanol"));
+    FakeEngine engine2; Dial r(&engine2); r.ui.use_store(&store);
+    now += 1000; r.feed.set(1, 59); engine2.set(10);
+    methanol::Dashboard x = r.dashboard();
+    assert(same(x.reason, "Waiting for ethanol") && same(x.flex, "--") && same(x.ethanol, "E10"));
+    now += 1000; engine2.set(39);
+    assert(!same(r.dashboard().reason, "Waiting for ethanol") && same(r.dashboard().ethanol, "E39"));
+  }
+  {  // restart with the last plan on screen: it stays, and Start fill holds it
+    MemoryStore store;
+    FakeEngine engine; Dial d(&engine); d.ui.use_store(&store);
+    fill_at_20(d, engine, 20);
+    const std::string flex = d.dashboard().flex;
+    FakeEngine engine2; Dial r(&engine2); r.ui.use_store(&store);
+    now += 1000; r.feed.set(1, 20); engine2.set(10);
+    methanol::Dashboard x = r.dashboard();
+    assert(last_plan(x) && flex == x.flex);
+    for (int i = 0; i < 4; ++i) r.ui.dashboard_event(kNavNext);
+    r.ui.dashboard_event(kNavSelect);
+    assert(r.ui.plan_held() && flex == r.dashboard().flex);
   }
 }
 
@@ -1241,7 +1304,7 @@ void engine_ethanol_settings() {
     d.open(FuelMenu::Tank);
     d.press("Ethanol source");
     d.press("Ethanol in tank"); d.turn(5); d.key(kNavSelect);
-    assert(same(d.value("Ethanol in tank"), "E15") && !memcmp(store.bytes.data(), "MEW3", 4));
+    assert(same(d.value("Ethanol in tank"), "E15") && !memcmp(store.bytes.data(), "MEW4", 4));
   }
   {
     // MEW3: Manual was picked, and is kept.
@@ -1271,6 +1334,7 @@ void engine_ethanol_settings() {
     assert(me_manual(&w.state, 1, 25));
     old.bytes.resize(methanol::Workspace::PreferenceBytes);
     assert(w.encode(old.bytes.data(), unsigned(old.bytes.size())));
+    old.bytes.resize(methanol::Workspace::Mew3Bytes);  // the MEW2/MEW3 layout ends before the fueling state
     memcpy(old.bytes.data(), "MEW2", 4);
     const size_t n = old.bytes.size() - 4;
     const uint32_t sum = record_sum(old.bytes.data(), n);
@@ -1328,6 +1392,7 @@ int main(int argc, char** argv) {
   wait_for_level_after_fill();
   after_fill_level_cases();
   accidental_start_and_done();
+  restart_keeps_fueling_state();
   presses_wait_for_a_pending_level();
   quick_second_press_waits();
   post_fill_needs_new_inputs();
