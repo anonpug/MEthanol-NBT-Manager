@@ -1091,7 +1091,7 @@ class FuelMenu {
     track_engine();
     if (!e_wait_) e_wait_at_ = 0;
     else if (!e_wait_at_) e_wait_at_ = now_ ? now_ : 1;
-    if (after_fill_ || e_wait_ || level_unsure_) settle_fill();
+    if (after_fill_ || e_wait_ || level_unsure_ || (held_ && held_after_)) settle_fill();
     if (fill_memo().flags != before && store_) persist();  // a restart keeps where the fill is
     check_tick();
   }
