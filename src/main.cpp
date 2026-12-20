@@ -155,6 +155,7 @@ int main(int argc, char** argv) {
     nbt::app::log_info("startup: first dashboard frame failed (%dx%d)", window.width(), window.height());
     return 1;
   }
+  preview.frame_presented();  // the fueling button a press now means
   // Digest the 2.34 MiB framebuffer only for diagnostic comparisons.
   if (check && nbt::app::log_debug_enabled())
     nbt::app::log_debug("first frame %08x", window.frame().digest());
@@ -295,6 +296,7 @@ int main(int argc, char** argv) {
         nbt::app::log_info("dashboard repaint failed (%dx%d); stopping", window.width(), window.height());
         return 1;
       }
+      if (!settings_visible) preview.frame_presented();  // the fueling button a press now means
     }
     needs_frame = false;
     if (show_requested) nbt::app::log_debug("SHOW: dashboard repainted");
