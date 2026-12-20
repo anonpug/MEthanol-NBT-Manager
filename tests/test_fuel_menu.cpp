@@ -1589,6 +1589,51 @@ void mew4_settings_load() {
   assert(same(r.value("Pump station"), "Station 1 of 3") && same(r.value("Flex fuel pump"), "E85"));
   assert(same(r.dashboard().buttons[3], "E60") && r.ui.extras().max_blend == 100);
 }
+
+// Another pump station after Fill done: the last plan (made for the old
+// pumps) goes, and a recipe for the new pumps takes its place.
+void station_switch_replans() {
+  FakeEngine engine; Dial d(&engine);
+  d.open(FuelMenu::Pumps); d.press("Pump station"); d.press("Flex fuel pump"); d.turn(20); d.key(kNavSelect);
+  d.press("Pump station"); d.press("Pump station");                   // back to station 1 (E75)
+  assert(same(d.value("Flex fuel pump"), "E75"));
+  fill_at_20(d, engine, 20);                                          // Start and Done, no fuel added
+  methanol::Dashboard x = d.dashboard();
+  assert(last_plan(x) && same(x.flex, "7.32 gal"));
+  d.open(FuelMenu::Pumps); d.press("Pump station");                   // station 2: E95
+  assert(same(d.value("Flex fuel pump"), "E95"));
+  x = d.dashboard();
+  assert(!last_plan(x) && same(x.flex_label, "FLEX FUEL   E95") && !same(x.flex, "7.32 gal") && !same(x.flex, "--"));
+  const std::string flex = x.flex;
+  d.ui.dashboard_event(kNavSelect);                                   // Start fill holds the E95 recipe
+  x = d.dashboard();
+  assert(d.ui.plan_held() && flex == x.flex);
+  // Back to the same pumps changes nothing.
+  d.ui.dashboard_event(kNavSelect);
+}
+
+// Start and Done by mistake while an earlier fill is being checked: no fuel
+// went in, so that check carries on and finishes.
+void check_survives_mistaken_done() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  for (int i = 0; i < 4; ++i) d.ui.dashboard_event(kNavNext);
+  d.ui.dashboard_event(kNavSelect);
+  now += 2000; d.feed.set(2, 60); engine.set(10); d.dashboard();
+  now += 2000; engine.set(10); d.ui.dashboard_event(kNavSelect);       // a real fill to E40
+  for (int i = 0; i < 10; ++i) { now += 1000; engine.set(30); d.dashboard(); }
+  now += 1000; d.feed.set(3, 35); engine.set(36); d.dashboard();       // driven: fuel used
+  assert(d.ui.extras().check == 2);
+  d.ui.dashboard_event(kNavSelect); assert(d.ui.plan_held());          // Start fill by mistake
+  now += 1500; engine.set(36); d.dashboard();
+  d.ui.dashboard_event(kNavSelect); assert(!d.ui.plan_held());         // Fill done by mistake
+  now += 30000; d.feed.set(4, 32); engine.set(37); d.dashboard();      // driving on: no fuel went in
+  assert(d.ui.extras().check == 2);
+  for (int i = 0; i < 130; ++i) { now += 1000; engine.set(37); d.dashboard(); }
+  assert(d.ui.extras().check == 0 && d.ui.model().prefs().history_count == 1);
+  d.open(FuelMenu::History);
+  assert(same(d.value("E40:  7.3 flex + 3.3 gas gal"), "Engine E37"));
+}
 int main(int argc, char** argv) {
   if (argc > 1) out_dir = argv[1];
   defaults_and_pages();
@@ -1617,6 +1662,8 @@ int main(int argc, char** argv) {
   history_and_blend_check();
   no_fuel_no_history();
   mew4_settings_load();
+  station_switch_replans();
+  check_survives_mistaken_done();
   presses_wait_for_a_pending_level();
   quick_second_press_waits();
   post_fill_needs_new_inputs();
