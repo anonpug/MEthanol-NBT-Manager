@@ -303,3 +303,16 @@ Built from `main` at `e4f0f99` (PR #34) as a native QNX program (`make check-nat
 Passed off the car: `make test`; `make test-ui` under Cygwin GCC, including the new same-target case in `accidental_start_and_done` (shown to fail against beta.10's code); `tests/run_preference_store.sh`; `make check-native`. During the beta.10 review, a `MEW3` file written to disk loaded through both file paths with the settings intact, and `make module` still built a valid module. Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
 
 Needs an on-car check, with the car stopped: it installs as an update and keeps the saved settings; with **Last plan** showing, pressing the current target's preset keeps it; then everything still open from 0.3.0-beta.9 above.
+
+## New target after Fill done plans again: 0.3.0-beta.12 (sequence 18)
+
+Built from `main` at `cedcab8` (PR #36) as a native QNX program (`make check-native`) in a fresh build folder, with the pinned SDK (`0ea6d572`) and toolchain 1.3.0. Packaged with NBT Manager 0.46.0's `tools/package.py` (`--compress zstd`, `--icon release/icon.png --name MEthanol`) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows `zstd` and `--name` workarounds as 0.3.0-beta.1.
+
+- Program SHA-256 `d2f4bbcf85542b0bb6f9e7f7766f6d90da2fa60de30cc574bddd80ba831d00b9` (2,297,732 bytes), identical to the build from the PR branch. `check_package.py --native` passed.
+- Package SHA-256 `1f03120715d76a419c5b81d81e908948aa658379cc2e531b8c9d68fdb73084f0` (802,298 bytes).
+- Independent check: NBTMGR2 framing and exact manifest; the executable frame (8 MiB window) decodes to the built program; the asset frame holds only `nbt/icon.png` (identical to `release/icon.png`) and `nbt/name.txt` (`MEthanol`); the RSA-3072/SHA-256 signature verifies with the owner's public key, which also verifies smoke.2 and 0.2.0-beta.1 to 0.3.0-beta.11. Sequence 18 is higher than all of them (2 to 17).
+- Permissions and the `MEW4` settings record unchanged from 0.3.0-beta.11.
+
+Passed off the car: `make test`; `make test-ui` under Cygwin GCC, including the new cases in `accidental_start_and_done` (shown to fail against beta.11's code); `tests/run_preference_store.sh`; `make check-native`. During the beta.11 review, a randomized run of 3,000 fueling sessions with restarts found no saved-state, panel or button errors. Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
+
+Needs an on-car check, with the car stopped: it installs as an update and keeps the saved settings; after **Start fill** then **Fill done** with no fuel added, picking another preset shows its recipe, and an out-of-reach Custom target shows *Target out of reach*; then everything still open from 0.3.0-beta.9 above.
