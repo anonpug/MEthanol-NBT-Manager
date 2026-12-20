@@ -459,3 +459,25 @@ Needs an on-car check, with the car stopped:
 
 Then the 0.4.0-beta.1 checks above.
 
+## Handoff fixes: 0.4.0-beta.7 (sequence 26)
+
+Built from `main` at `cfbd056` (PR #53) as a native QNX program (`make check-native`, stripped as in 0.4.0-beta.1) in a fresh build folder, with the pinned SDK (`0ea6d572`) and toolchain 1.3.0. Packaged with NBT Manager 0.46.0's `tools/package.py` (`--compress zstd`, `--icon release/icon.png --name MEthanol`) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows `zstd` and `--name` workarounds as 0.3.0-beta.1.
+
+- Program SHA-256 `9693974d6a1b481e0b74d012b55540c812f7efd2e99097d13d682c6f5124dc90` (2,042,180 bytes), identical to the build from the PR branch. `check_package.py --native` passed.
+- Package SHA-256 `eeb44f10cb2b4e8adf74f6e1b7d134d0b1593f6b47731d875880ebb94920e0f2` (757,471 bytes).
+- Independent check: NBTMGR2 framing and exact manifest; the executable frame decodes to the built program; the asset frame holds only `nbt/icon.png` (identical to `release/icon.png`) and `nbt/name.txt` (`MEthanol`); the RSA-3072/SHA-256 signature verifies with the owner's public key, which also verifies 0.4.0-beta.1 to 0.4.0-beta.6. Sequence 26 is higher than all of them (20 to 25).
+- Permissions and the settings file (`methanol-settings-v8.bin`, `MEW8`) unchanged from 0.4.0-beta.6.
+
+What changed: the fixes from the 0.4.0-beta.6 worker handoff (PR #53), listed in the [changelog](../CHANGELOG.md).
+
+Passed off the car: `make test` (16,000 blend cases); `make test-ui` under Cygwin GCC, with 21 new handoff tests covering B6-01 to B6-17, each failing on `5d09da1` and passing after; a compile check for the desktop preview (B6-18); `tests/run_preference_store.sh`; the engine check's tests; `tests/test_package_contract.py`; `make check-native`. Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
+
+Needs an on-car check, with the car stopped:
+
+1. It installs as an update over 0.4.0-beta.6 and keeps the saved settings.
+2. With Manual ethanol and the car's fuel level, **Pumped as shown?** fits the screen with its **Yes** button and amounts, and **Yes** waits while the fuel level is still settling.
+3. **Start fill** after the amounts changed shows the new amounts first; a second press holds them.
+4. A held plan keeps the same amounts after the app restarts.
+5. The live E% reading and its 2 s refresh are unchanged.
+
+Then the 0.4.0-beta.1 checks above.
