@@ -421,6 +421,25 @@ class FuelMenu {
           notice_ = "The closest blend is above Max blend (Tank page).";
           return;
         }
+        // The closest blend must also be one whose amounts, as shown, can be
+        // pumped: else the nearest whole blend that can, within Max blend.
+        if (!pumpable_now()) {
+          const double chosen = model_.prefs().target;
+          bool found = false;
+          for (int k = 1; k <= 100 && !found; ++k) {
+            for (int sign = -1; sign <= 1 && !found; sign += 2) {
+              const double t = chosen + sign * k;
+              if (t < 0 || t > 100 || t > x_.max_blend + 1e-9) continue;
+              me_prefs q = model_.prefs(); q.target = t; model_.update_prefs(q);
+              found = pumpable_now();
+            }
+          }
+          if (!found) {
+            me_prefs q = model_.prefs(); q.target = before; model_.update_prefs(q);
+            notice_ = "No reachable blend can be pumped accurately with this fill.";
+            return;
+          }
+        }
         if (model_.prefs().target != before) plan_changed(Closest);
         notice_ = "Target set to the closest reachable blend.";
         return;
@@ -640,6 +659,7 @@ class FuelMenu {
   static constexpr double kLevelMoved = 0.5;  // L: a real change in the car's level
   static constexpr double kSettleBand = 0.2;  // L: the most a settled level may wander
   static constexpr uint64_t kConfirmMs = 10000;  // a second press confirms within this
+  static constexpr uint64_t kCarLevelFreshMs = 15000;  // the car's level counts this long, as in the planner
   unsigned char saved_[Workspace::PreferenceBytes] = {};
   // Saves what an input changed once it is handled. With `note`, a save
   // warning also replaces that message (the dashboard's footer).
@@ -735,6 +755,7 @@ class FuelMenu {
   bool cancelled_ = false;    // the blend is unknown because fuel went in before a Cancel
   uint64_t e_wait_at_ = 0;    // when the wait for the engine's new blend began (0 = not waiting)
   double last_car_l_ = -1;    // the car's last usable level (L)
+  uint64_t last_car_at_ = 0;  // when it was read (0 = never)
   uint64_t missing_since_ = 0;  // when the car's value went missing
   bool mismatch_ = false;     // the measured fill didn't match the plan
   uint64_t held_at_ = 0;      // when the plan was held
@@ -837,6 +858,10 @@ class FuelMenu {
     // thousandths of a point; past Max by more than 0.1 point is the recipe.
     if (x_.max_blend < 100 && b > x_.max_blend + 0.1) return false;
     return fabs(b - exact) <= 0.5;
+  }
+  bool pumpable_now() const {
+    const me_view v = live_view();
+    return (v.phase == ME_READY || v.phase == ME_ALREADY_IN_BAND) && !too_small(v);
   }
   static bool too_small(const me_view& v) { return v.phase == ME_IMPOSSIBLE && v.result.min_pct < 0; }
   me_view capped_view() const {
@@ -1087,7 +1112,7 @@ class FuelMenu {
       note_seen(sequence, text_hash(text));
       double liters = 0;
       car_ok_ = me_parse_fuel_liters(text, &liters) && liters > 0 && liters <= 150;
-      if (car_ok_) last_car_l_ = liters;
+      if (car_ok_) { last_car_l_ = liters; last_car_at_ = now_ ? now_ : 1; }
       car_pending_ = car_ok_;  // a new value is fed as soon as it can be
       // A new value the planner can't use replaces the old one: drop it now.
       if (!car_ok_) me_idrive_fuel_event(&model_.state, now_, now_, ++fed_seq_, car_text_);
@@ -1138,6 +1163,9 @@ class FuelMenu {
     if (t > now_) now_ = t;
     if (now_ <= engine_frame_) return;
     engine_frame_ = now_;
+    // A busy answer brings no reading: the last one stays until it expires
+    // on its own age (never extended), so the dashboard doesn't blank.
+    if (engine_seen_.status == engine::Status::Busy) return;
     // A failed attempt carries its own time (none before the first), never
     // the frame's, so it cannot block a later answer.
     const bool ok = engine_seen_.status == engine::Status::Ok;
@@ -1683,10 +1711,11 @@ class FuelMenu {
   const char* suggest_help() {
     const me_prefs& p = model_.prefs();
     if (!p.history_count || p.history[0].status != ME_FILL_VERIFIED) return NULL;
-    const double unit = model_.gallons() ? Workspace::LitersPerUsGallon : 1;
-    snprintf(range_, sizeof range_, "E%.0f vs planned E%.0f. If you pumped %.2f flex + %.2f gas %s:",
-             p.history[0].measured_mp / 1000., p.history[0].predicted_mp / 1000., x_.check_flex_l / unit,
-             x_.check_gas_l / unit, model_.gallons() ? "gal" : "L");
+    // The amounts exactly as the dashboard showed them (rounded together).
+    char f[24], g[24], total[24];
+    me_format_fuel_volumes(x_.check_flex_l, x_.check_gas_l, p.units, f, g, total, sizeof f);
+    snprintf(range_, sizeof range_, "E%.0f vs planned E%.0f. If you pumped %s flex + %s gas:",
+             p.history[0].measured_mp / 1000., p.history[0].predicted_mp / 1000., f, g);
     return range_;
   }
   // While fueling with the car's level: how much has gone in so far.
@@ -1940,7 +1969,12 @@ class FuelMenu {
       case Remaining:
         if (model_.state.manual_remaining_set) draft_ = model_.state.manual_remaining;
         else if (r.has_level) draft_ = r.remaining;
-        else if (last_car_l_ > 0) draft_ = last_car_l_;  // the car's level before Manual
+        else if (last_car_l_ > 0) {
+          // The car's level before Manual: a value while it's recent, else
+          // only a starting point that needs a turn before it counts.
+          draft_ = last_car_l_;
+          guess_ = !(last_car_at_ && now_ - last_car_at_ <= kCarLevelFreshMs);
+        }
         else { draft_ = p.capacity / 2; guess_ = true; }
         break;
       default:

@@ -41,7 +41,7 @@ You need **BMW NBT Evo with iDrive 6** and **NBT Manager 0.45.0 or newer**. [NBT
 2. With the car parked, open **More → Downloads** in the [paired NBT Manager phone app](https://github.com/NBTFoundry/mobile-app), select the `.nbt` file, and approve the install on iDrive.
 3. Open **MEthanol** from **App Manager**. Enable car data and MHD engine diagnostics if you want automatic readings. You can enter either value by hand instead.
 
-**Beta: use while parked.** Check your tank size, pump labels, and planned blend before adding fuel. From 0.4.0-beta.4, settings are saved in a new file, so going back to an older build and changing settings there no longer erases them ([details](docs/preference-storage.md)). [Vehicle testing for this release](docs/ON-CAR-VALIDATION.md#review-fixes-040-beta3-sequence-22) is still open.
+**Beta: use while parked.** Check your tank size, pump labels, and planned blend before adding fuel. From 0.4.0-beta.4, settings are saved in a new file, so going back to an older build and changing settings there no longer erases them ([details](docs/preference-storage.md)). [Vehicle testing for this release](docs/ON-CAR-VALIDATION.md#review-fixes-040-beta4-sequence-23) is still open.
 
 ## Plan a fill
 
