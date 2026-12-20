@@ -47,7 +47,7 @@ You need **BMW NBT Evo with iDrive 6** and **NBT Manager 0.45.0 or newer**. [NBT
 
 1. Press **OPTION**. In **Tank**, confirm the tank size and check the current fuel level and ethanol reading. The default is **60 L (15.85 US gal)** for a U.S. 2017 BMW 340i xDrive sedan, not an automatic capacity reading.
 2. In **Pump fuel**, enter the ethanol percentage shown on each pump. On the dashboard, pick a target button or choose **Custom**. In **Plan**, choose **Full tank**, **Partial**, or **Minimum**.
-3. Select **Start fill** to keep the recipe on screen while fueling. Select **Fill done** when finished. The next recipe waits until the fuel level has settled at its new value (about 20 seconds) and, with MHD, until the E% reflects the fill. If no fuel went in after all, select **No fuel** (the same button while the app waits) to plan from the tank as it is.
+3. Select **Start fill** to keep the recipe on screen while fueling. Select **Fill done** when finished. The next recipe waits until the fuel level has settled at its new value (about 20 seconds) and, with MHD, until the E% reflects the fill. If no fuel went in after all, use **OPTION → Plan → No fuel added: plan again** to plan from the tank as it is. (While the level and E% haven't changed, the dashboard button still offers **Start fill** for the same recipe; it shows **No fuel** once that recipe no longer applies.)
 
 ## Features at a glance
 

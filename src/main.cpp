@@ -297,6 +297,7 @@ int main(int argc, char** argv) {
         return 1;
       }
       if (!settings_visible) preview.frame_presented();  // the fueling button a press now means
+      else preview.settings_presented();               // a warning on a settings page now seen
     }
     needs_frame = false;
     if (show_requested) nbt::app::log_debug("SHOW: dashboard repainted");
