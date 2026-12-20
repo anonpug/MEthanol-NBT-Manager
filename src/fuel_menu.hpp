@@ -119,7 +119,7 @@ class FuelMenu {
         drop_plans_over_max();
         // A check left at "level not measured" with no Fill done waiting for
         // it is over; an earlier check set aside for it carries on.
-        if (x_.check == 1 && !after_fill_ && !held_after_) resume_prev_check();
+        if (x_.check == 1 && !after_fill_ && !held_after_ && !level_unsure_) resume_prev_check();
         if (x_.check == 2 && !(model_.prefs().history_count && model_.prefs().history[0].status == ME_FILL_MATCHED)) x_.check = 0;
       }
     }
@@ -370,9 +370,14 @@ class FuelMenu {
           // How much went in is in doubt too: the level must settle above the
           // plan's before a new plan (or the driver says none went in). A check
           // of an earlier fill no longer applies: this fuel changed the mix.
-          e_ref_ = held_view_.ethanol; fill_blend_ = held_view_.ethanol; fill_ref_ = held_view_.remaining;
+          // An earlier fill's blend not yet seen by the engine keeps its
+          // baseline (the blend before it); its check waits aside until the
+          // amount is known: more fuel retires it, none brings it back.
+          keep_auto_baseline();
+          if (!keeps_baseline_) e_ref_ = held_view_.ethanol;
+          fill_blend_ = held_view_.ethanol; fill_ref_ = held_view_.remaining;
           e_wait_ = true; mismatch_ = true; cancelled_ = true; level_unsure_ = true;
-          retire_check(); anchor_engine();
+          suspend_check(); anchor_engine();
           notice_ = "Plan released. Fuel went in: check ethanol.";
           return;
         }
@@ -649,6 +654,7 @@ class FuelMenu {
   // the blend for Manual since): that value is only where the editor starts,
   // never a reading. stale_wait_: the wait for an entry this set up.
   bool manual_stale_ = false, stale_wait_ = false;
+  bool keeps_baseline_ = false;  // the last Done/Cancel kept an earlier fill's baseline
   double fallback_ = 0;
   // Settings kept between launches: the store and the record it last took.
   SettingsStore* store_ = NULL;
@@ -1275,11 +1281,13 @@ class FuelMenu {
     }
     const me_prefs& p = model_.prefs();
     // The plan this fill followed, from the inputs it was made with (at
-    // Start fill when held).
+    // Start fill when held). An earlier fill whose blend the engine hasn't
+    // shown yet keeps its baseline: if no fuel went in, that wait goes on.
+    keep_auto_baseline();
     fill_blend_ = v.input.target_pct;
     fill_ref_ = v.remaining;
     fill_added_ = v.input.final_volume - v.remaining;
-    e_ref_ = v.ethanol;
+    if (!keeps_baseline_) e_ref_ = v.ethanol;
     if (p.level_manual && me_manual(&model_.state, 0, v.input.final_volume) == 0) {
       notice_ = "Tank not updated.";
       return;
@@ -1287,13 +1295,8 @@ class FuelMenu {
     // A check of an earlier fill still underway waits aside (and is saved):
     // if no fuel goes in (Start and Done by mistake), it carries on. A Fill
     // done whose fill is still unresolved keeps the one already set aside.
-    if (x_.check == 2) {
-      x_.prev_valid = true; x_.prev_station = x_.check_station; x_.prev_suggest = x_.suggest_flex;
-      x_.prev_level = x_.check_level; x_.prev_e0 = x_.check_e0; x_.prev_gas = x_.check_gas; x_.prev_flex = x_.check_flex;
-      x_.prev_flex_l = x_.check_flex_l; x_.prev_gas_l = x_.check_gas_l; x_.prev_target = x_.check_target;
-    } else if (x_.check != 1) {
-      x_.prev_valid = false;
-    }
+    if (x_.check == 2) set_check_aside();
+    else if (x_.check != 1) x_.prev_valid = false;
     held_after_ = false;  // a held-again plan finished: that is the fill now
     // What the blend check after the drive needs: the tank before the fill
     // and what the plan added from which pumps.
@@ -1441,7 +1444,7 @@ class FuelMenu {
   }
   void measured_fill(double level) {
     after_fill_ = false; last_ok_ = false;
-    if (level - fill_ref_ < kLevelMoved) { e_wait_ = false; mismatch_ = false; resume_prev_check(); return; }
+    if (level - fill_ref_ < kLevelMoved) { e_wait_ = false; mismatch_ = false; resume_prev_check(); owed_blend_wait(); return; }
     anchor_engine();  // the fill is measured now: only later engine answers are its blend
     fill_observed_ = level - fill_ref_;
     record_fill(amount_matches(level));
@@ -1471,6 +1474,7 @@ class FuelMenu {
     nofuel_armed_ = 0; nofuel_shown_ = false;
     after_fill_ = false; e_wait_ = false; mismatch_ = false; last_ok_ = false; level_unsure_ = false; rose_ = false;
     resume_prev_check();
+    owed_blend_wait();
     notice_ = "No fuel added: planning from the tank as it is.";
   }
   bool can_say_no_fuel() const { return (after_fill_ || level_unsure_) && !held_ && !model_.prefs().level_manual; }
@@ -1532,6 +1536,7 @@ class FuelMenu {
     }
     if (level_unsure_ && level_usable(r) && level_settled() && r.remaining - fill_ref_ >= kLevelMoved) {
       level_unsure_ = false;  // the fuel that went in, measured: the blend counts from here
+      retire_check();         // and an earlier fill's check set aside no longer applies
       anchor_engine();
     }
     // More fuel settled in after the fill was measured (Auto or Manual):
@@ -1632,7 +1637,7 @@ class FuelMenu {
     const bool manual = model_.prefs().ethanol_manual;
     e_run_.reset(); c_run_.reset();
     if (after_fill_) e_wait_ = mismatch_ || (!manual && far(fill_blend_, e_ref_, 1));
-    else if (auto_pending_ && !level_unsure_) {
+    else if (auto_pending_) {
       // A fill finished with Manual ethanol: Auto's readings from before it
       // aren't its blend. Back in Manual, an unanswered or declined question
       // about the pumps still stands: nothing from before the fill counts.
@@ -1814,6 +1819,28 @@ class FuelMenu {
     c_run_.reset();
   }
   // No fuel went in: an earlier fill's check that was underway carries on.
+  void set_check_aside() {
+    x_.prev_valid = true; x_.prev_station = x_.check_station; x_.prev_suggest = x_.suggest_flex;
+    x_.prev_level = x_.check_level; x_.prev_e0 = x_.check_e0; x_.prev_gas = x_.check_gas; x_.prev_flex = x_.check_flex;
+    x_.prev_flex_l = x_.check_flex_l; x_.prev_gas_l = x_.check_gas_l; x_.prev_target = x_.check_target;
+  }
+  // Fuel may have gone in (Cancel with the level in doubt): a check underway
+  // waits aside, as for a Fill done, until the amount is known.
+  void suspend_check() {
+    if (x_.check == 2) { set_check_aside(); x_.check = 1; c_run_.reset(); }
+  }
+  // An earlier fill still owes the engine's new blend (Auto waiting, or a
+  // Manual fill not yet seen by Auto): its pre-fill blend stays the baseline,
+  // and Auto keeps owing it even if the next Done or Cancel was a mistake.
+  // No fuel after all: an earlier fill's blend that Auto still owes is
+  // waited for again (from the baseline kept for it).
+  void owed_blend_wait() {
+    if (auto_pending_ && !model_.prefs().ethanol_manual) { e_wait_ = true; anchor_engine(); }
+  }
+  void keep_auto_baseline() {
+    keeps_baseline_ = !after_fill_ && (auto_pending_ || e_wait_);
+    if (keeps_baseline_) auto_pending_ = true;
+  }
   void resume_prev_check() {
     const me_prefs& p = model_.prefs();
     const bool waiting = x_.prev_valid && p.history_count && p.history[0].status == ME_FILL_MATCHED;
@@ -2229,6 +2256,8 @@ class FuelMenu {
       }
       case EthanolValue: {
         const bool ok = me_manual(&model_.state, 1, value) != 0;
+        // An entry settles Manual; Auto still owes the engine's new blend.
+        if (ok && (e_wait_ || after_fill_ || level_unsure_) && !stale_wait_) auto_pending_ = true;
         if (ok) { e_wait_ = false; mismatch_ = false; ask_split_ = false; manual_stale_ = false; stale_wait_ = false; }  // the blend, entered after the fill
         if (ok && after_fill_) e_entered_ = true;          // never replaced by the planned one
         return ok;
