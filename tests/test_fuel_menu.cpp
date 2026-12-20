@@ -2779,7 +2779,7 @@ void b5_03_question_keeps_its_amounts() {
   now += 1000; r.feed.set(1, 60); engine.set(10); r.dashboard();
   settle(r, &engine);
   const methanol::Dashboard x = r.dashboard();
-  assert(same(x.reason, "Pumped as shown?") && same(x.reason_detail, "7.32 gal + 3.25 gal"));
+  assert(same(x.reason, "Pumped as shown?") && same(x.reason_detail, "Flex 7.32 + gas 3.25 gal"));
 }
 
 // B5-04: more fuel settling after the question ends it: the blend is unknown.

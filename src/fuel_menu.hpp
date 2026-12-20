@@ -205,7 +205,7 @@ class FuelMenu {
   // The dashboard frame built last is on screen now: its fueling button is
   // what a press means. Events handled in the same batch before the paint
   // build frames that were never seen, so they don't count until then.
-  void frame_presented() { painted_press_ = drawn_press_; settings_presented(); }
+  void frame_presented() { painted_press_ = drawn_press_; painted_amounts_ = drawn_amounts_; settings_presented(); }
   // A settings page was put on screen: a No fuel warning armed before it
   // has now been seen, so the next press may confirm it.
   void settings_presented() { if (nofuel_armed_) nofuel_shown_ = true; }
@@ -516,6 +516,12 @@ class FuelMenu {
       const int shown = painted_press_;
       painted_press_ = -1;
       if (shown != int(press)) { dash_notice_ = "The fueling button changed. Check it and press again."; return true; }
+      // Start fill holds the amounts on screen: if they changed since that
+      // frame, the new ones are shown first.
+      if (press == FuelPress::Hold && amounts_hash() != painted_amounts_) {
+        dash_notice_ = "The amounts changed. Check them and press again.";
+        return true;
+      }
       switch (press) {
         case FuelPress::NoFuel: no_fuel(); dash_notice_ = notice_; return true;
         case FuelPress::SplitYes: answer_split(true); dash_notice_ = notice_; return true;
@@ -539,6 +545,15 @@ class FuelMenu {
     return true;
   }
 
+  // The flex and gas amounts Start fill would hold, as the dashboard shows
+  // them (0 = none): what a press is bound to besides its label.
+  uint32_t amounts_hash() const {
+    const me_view v = resumable() ? last_view_ : live_view();
+    if (v.phase != ME_READY && v.phase != ME_ALREADY_IN_BAND) return 0;
+    char f[32], g[32], t[32];
+    me_format_fuel_volumes(v.result.flex, v.result.gas, model_.prefs().units, f, g, t, sizeof t);
+    return text_hash(f) * 31u + text_hash(g);
+  }
   void update_dashboard(Dashboard& d) {
     refresh();
     const bool paused_now = paused();
@@ -585,8 +600,9 @@ class FuelMenu {
     }
     const FuelPress press = fuel_press();
     drawn_press_ = int(press);  // counts once that frame is presented
+    drawn_amounts_ = amounts_hash();
     d.fuel_button = press == FuelPress::Done ? "Fill done" : press == FuelPress::NoFuel ? "No fuel" :
-                    press == FuelPress::SplitYes ? "Yes, as shown" : "Start fill";
+                    press == FuelPress::SplitYes ? "Yes" : "Start fill";
     d.fuel_active = held_;
     if (awaiting) {
       const char* footer;
@@ -727,6 +743,7 @@ class FuelMenu {
   struct Seen { uint64_t seq; uint32_t hash; };
   Seen seen_[8] = {};
   unsigned seen_n_ = 0;
+  uint64_t max_seq_ = 0;  // the highest sequence of the car's level ever taken
   uint64_t replay_since_ = 0, replay_seq_ = 0;
   uint32_t replay_hash_ = 0;
   // Steady runs of the engine's answers.
@@ -781,6 +798,7 @@ class FuelMenu {
   bool nofuel_shown_ = false;  // that press's warning has been on screen since
   int painted_press_ = -1;  // the fueling button's action on the last presented frame (-1 = none since a press)
   int drawn_press_ = -1;    // its action as last built, not yet presented
+  uint32_t painted_amounts_ = 0, drawn_amounts_ = 0;  // the amounts shown with it, the same way
   // Manual ethanol, car's level: the fill's total matched; the split between
   // the pumps is the driver's to confirm. The amounts are the checked fill's
   // (x_.check_flex_l / check_gas_l, saved with the extras).
@@ -1176,10 +1194,24 @@ class FuelMenu {
         if (now_ - replay_since_ < kReplayMs) changed = false;
       }
     }
+    // While the car's level says more fuel than the tank holds, a message
+    // whose generation is ambiguous (a lower sequence not remembered, or one
+    // no higher than any seen before Manager started over) must stay in
+    // place kReplayMs before it can clear that: it may be an old one.
+    if (changed && !replay && car_seen_ && (sequence < car_seq_ || sequence <= max_seq_) &&
+        me_get_readings(&model_.state, now_).capacity_conflict) {
+      const uint32_t h = text_hash(text);
+      replay = true;
+      if (!replay_since_ || replay_seq_ != sequence || replay_hash_ != h) {
+        replay_since_ = now_ ? now_ : 1; replay_seq_ = sequence; replay_hash_ = h;
+      }
+      if (now_ - replay_since_ < kReplayMs) changed = false;
+    }
     if (!replay) replay_since_ = 0;
     if (changed) {
       replay_since_ = 0;
       car_seen_ = true; car_seq_ = sequence;
+      if (sequence > max_seq_) max_seq_ = sequence;
       snprintf(car_text_, sizeof car_text_, "%s", text);
       note_seen(sequence, text_hash(text));
       double liters = 0;
@@ -1345,7 +1377,12 @@ class FuelMenu {
     if (!split_known()) return "--";
     char f[24], g[24], total[24];
     me_format_fuel_volumes(x_.check_flex_l, x_.check_gas_l, model_.prefs().units, f, g, total, sizeof f);
-    snprintf(split_text_, sizeof split_text_, "%s + %s", f, g);
+    // Each amount named by its pump, the unit once: "Flex 7.32 + gas 3.25 gal".
+    char* unit = strchr(g, ' ');
+    char* fu = strchr(f, ' ');
+    if (fu) *fu = 0;
+    if (unit) *unit++ = 0;
+    snprintf(split_text_, sizeof split_text_, "Flex %s + gas %s %s", f, g, unit ? unit : "");
     return split_text_;
   }
   // Yes: the planned blend is the tank's estimate. No / not sure: the fill is
@@ -1468,7 +1505,7 @@ class FuelMenu {
     // was says nothing on its own, so the driver presses again to confirm.
     if (rose_ && !(nofuel_armed_ && nofuel_shown_ && now_ - nofuel_armed_ <= kConfirmMs)) {
       nofuel_armed_ = now_ ? now_ : 1; nofuel_shown_ = false;
-      notice_ = "The car reported more fuel since Start fill. Press No fuel again if none went in.";
+      notice_ = "Fuel was reported. Press again if none went in.";
       return;
     }
     nofuel_armed_ = 0; nofuel_shown_ = false;
