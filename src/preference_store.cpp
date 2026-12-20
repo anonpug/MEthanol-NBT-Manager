@@ -19,11 +19,14 @@ namespace preference_store {
 namespace {
 
 // The settings this build writes. Builds up to 0.4.0-beta.3 read and write
-// only kLegacyName, and one of them replaces a record it can't read with its
-// own on its first save. Writing kName instead keeps a rollback from erasing
-// newer settings: an older build edits its own file, this one keeps its own.
-// kLegacyName is read once, when kName doesn't exist yet, and never written.
-const char kName[] = "methanol-settings.bin";
+// only kLegacyName, and 0.4.0-beta.4 only kPreviousName (MEW7); each rejects
+// a newer record and replaces a record it can't read with its own on its
+// first save. Writing kName instead keeps a rollback from erasing newer
+// settings: an older build edits its own file, this one keeps its own.
+// When kName doesn't exist yet, kPreviousName (then kLegacyName) is read
+// once; neither is ever written.
+const char kName[] = "methanol-settings-v8.bin";
+const char kPreviousName[] = "methanol-settings.bin";
 const char kLegacyName[] = "methanol-preferences.bin";
 const char kStage[] = ".methanol-prefs-";
 const char kHex[] = "0123456789abcdef";
@@ -265,6 +268,7 @@ Result load(Launch launch, Workspace& startup) {
   if (!folder.attach()) return result(Status::InvalidDirectory);
   const char* name = kName;
   Result entry = gated_result(folder);
+  if (entry.status == Status::Missing) { name = kPreviousName; entry = gated_result(folder, name); }
   if (entry.status == Status::Missing) { name = kLegacyName; entry = gated_result(folder, name); }
   if (entry.status != Status::Ok) return entry;
   const int fd = folder.open_file(name, O_RDONLY);

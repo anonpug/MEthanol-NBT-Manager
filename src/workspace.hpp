@@ -27,7 +27,9 @@ struct Workspace {
   // layout with two more meanings: a check whose pump station is unknown
   // (loaded from MEW5), and an ethanol entered by hand after a Fill done.
   // It is written to its own file (preference_store.cpp), so an older build
-  // never reads or replaces it.
+  // never reads or replaces it. MEW8 is MEW7's layout with more fueling
+  // flags and, in MEW7's reserved last word, the pump blends the held or
+  // last plan was made with; it too has its own file.
   enum { FillMemoWords = 12, Mew5ExtraWords = 16, ExtraWords = 34, Mew3Bytes = ME_PREF_BYTES + 20,
          Mew4Bytes = Mew3Bytes + FillMemoWords * 4, Mew5Bytes = Mew4Bytes + Mew5ExtraWords * 4,
          PreferenceBytes = Mew4Bytes + ExtraWords * 4, LegacyPreferenceBytes = ME_PREF_BYTES + 12 };
@@ -61,11 +63,16 @@ struct Workspace {
     // EthanolEntered: Ethanol in tank entered by hand after the Fill done, so
     // the fill's planned blend never replaces it.
     enum { AfterFill = 1, EthanolWait = 2, Mismatch = 4, LastPlan = 8, Held = 16, ManualLevel = 32,
-           EthanolEntered = 64, Cancelled = 128, Rose = 256, All = 511 };
+           EthanolEntered = 64, Cancelled = 128, Rose = 256, V7All = 511,
+           // MEW8: a fill completed with Manual ethanol whose blend the engine
+           // hasn't confirmed (Auto waits for it), and a fuel level left in
+           // doubt by a Cancel (more fuel reported, then less or none).
+           AutoPending = 512, LevelUnsure = 1024, All = 2047 };
     uint32_t flags = 0;
     double fill_ref = 0, fill_added = 0, fill_blend = 0, e_ref = 0;
     double plan_remaining = 0, plan_final = 0, plan_target = 0, plan_ethanol = 0, plan_flex = 0, plan_gas = 0;
     double manual_level = 0;  // Fuel in tank as entered by hand (ManualLevel)
+    double plan_gas_pct = -1, plan_flex_pct = -1;  // the plan's pump blends; -1 = unknown (before MEW8)
   };
   const FillMemo& fill_memo() const { return memo_; }
   void set_fill_memo(const FillMemo& m) { memo_ = m; }
@@ -143,8 +150,9 @@ struct Workspace {
   // before any vehicle or view context has been applied.
   bool encode(unsigned char* out, unsigned size) const {
     if (!out || size != PreferenceBytes || !me_encode_prefs(&prefs(), out + 16)) return false;
-    memcpy(out, "MEW7", 4);
+    memcpy(out, "MEW8", 4);
     if (!encode_extras(out + Mew4Bytes - 4)) return false;
+    put32(out + Mew4Bytes - 4 + 132, pump_word(memo_.plan_gas_pct, memo_.plan_flex_pct));
     {
       const double values[FillMemoWords - 1] = {memo_.fill_ref, memo_.fill_added, memo_.fill_blend, memo_.e_ref,
           memo_.plan_remaining, memo_.plan_final, memo_.plan_target, memo_.plan_ethanol, memo_.plan_flex, memo_.plan_gas,
@@ -173,11 +181,13 @@ struct Workspace {
     FillMemo memo;
     Extras extras;
     if (size == PreferenceBytes || size == Mew5Bytes || size == Mew4Bytes) {
-      const bool v7 = size == PreferenceBytes && !memcmp(data, "MEW7", 4);
-      const char* tag = size == PreferenceBytes ? (v7 ? "MEW7" : "MEW6") : size == Mew5Bytes ? "MEW5" : "MEW4";
+      const bool v8 = size == PreferenceBytes && !memcmp(data, "MEW8", 4);
+      const bool v7 = v8 || (size == PreferenceBytes && !memcmp(data, "MEW7", 4));
+      const char* tag = size == PreferenceBytes ? (v8 ? "MEW8" : v7 ? "MEW7" : "MEW6") : size == Mew5Bytes ? "MEW5" : "MEW4";
       if (memcmp(data, tag, 4) || get32(data + size - 4) != checksum(data, size - 4)) return false;
       if (size != Mew4Bytes &&
-          !decode_extras(data + Mew4Bytes - 4, size == PreferenceBytes ? (v7 ? 7 : 6) : 5, &extras)) return false;
+          !decode_extras(data + Mew4Bytes - 4, size == PreferenceBytes ? (v8 ? 8 : v7 ? 7 : 6) : 5, &extras)) return false;
+      if (v8 && !unpump_word(get32(data + Mew4Bytes - 4 + 132), &memo.plan_gas_pct, &memo.plan_flex_pct)) return false;
       const unsigned char* m = data + Mew3Bytes - 4;
       memo.flags = get32(m);
       double* values[FillMemoWords - 1] = {&memo.fill_ref, &memo.fill_added, &memo.fill_blend, &memo.e_ref,
@@ -188,7 +198,7 @@ struct Workspace {
         if (v > uint32_t(kMemoMax * 1000.)) return false;
         *values[i] = v / 1000.;
       }
-      if (memo.flags & ~uint32_t(v7 ? FillMemo::All :
+      if (memo.flags & ~uint32_t(v8 ? FillMemo::All : v7 ? FillMemo::V7All :
                                       FillMemo::All & ~(FillMemo::EthanolEntered | FillMemo::Cancelled | FillMemo::Rose)))
         return false;
       choice = true;
@@ -241,6 +251,19 @@ private:
     for (unsigned i = 0; i < ME_HISTORY_COUNT; ++i)
       put32(m + 100 + i * 4, x.observed[i] >= 0 && x.observed[i] <= 200 ? uint32_t(x.observed[i] * 1000. + .5) + 1 : 0);
     put32(m + 132, 0);
+    return true;
+  }
+  // The plan's pump blends in tenths: bit 31 set when known.
+  static uint32_t pump_word(double gas, double flex) {
+    if (!(gas >= 0 && gas <= 100 && flex >= 0 && flex <= 100)) return 0;
+    return 0x80000000u | uint32_t(gas * 10. + .5) | uint32_t(flex * 10. + .5) << 11;
+  }
+  static bool unpump_word(uint32_t w, double* gas, double* flex) {
+    if (!w) return true;
+    if ((w & ~(0x80000000u | 0x3fffffu)) || !(w & 0x80000000u)) return false;
+    const uint32_t g = w & 0x7ff, f = (w >> 11) & 0x7ff;
+    if (g > 1000 || f > 1000) return false;
+    *gas = g / 10.; *flex = f / 10.;
     return true;
   }
   static uint32_t suggest_word(double e) { return e >= 0 && e <= 100 ? uint32_t(e * 1000. + .5) + 1 : 0; }
@@ -300,7 +323,7 @@ private:
       if (v > 200001) return false;
       x.observed[i] = v ? (v - 1) / 1000. : -1;
     }
-    if (get32(m + 132)) return false;
+    if (version < 8 && get32(m + 132)) return false;  // MEW8: the plan's pumps (decode())
     *out = x;
     return true;
   }
