@@ -3909,6 +3909,59 @@ void b8_13_engine_labels_fit() {
   }
 }
 
+// ---- 0.4.0-beta.9 review: one test per finding (B9-01..15) ----
+// B9-04: a sub-liter plan's large rise is kept when the level dips before Done.
+void b9_04_small_plan_rise_then_dip() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 1); engine.set(10); now += 1000;
+  manual_ethanol_e10(d);
+  partial(d, 30, 0.5);
+  now += 1000; d.dashboard();
+  press_fuel(d); assert(d.ui.plan_held());
+  now += 2000; d.feed.set(2, 10); d.dashboard();
+  for (int i = 0; i < 8; ++i) { now += 3000; d.dashboard(); }        // 24 s at 10 L, held
+  d.feed.set(3, 1);
+  for (int i = 0; i < 3; ++i) { now += 2000; d.dashboard(); }        // back to 1 L before Done
+  press_fuel(d); assert(!d.ui.plan_held());
+  settle(d, &engine);
+  now += 1000; d.feed.set(4, 10); settle(d, &engine);              // the 10 L comes back
+  d.open(FuelMenu::Tank); assert(!same(d.value("Ethanol in tank"), "E30"));
+}
+// B9-06: a level over Tank size stops History's check and station advice.
+void b9_06_capacity_conflict_blocks_check() {
+  FakeEngine engine; Dial d(&engine);
+  auto_partial_done(d, engine);
+  now += 1000; d.feed.set(2, 40); engine.set(10); settle(d, &engine);
+  drive(d, engine, 22, 110000);
+  now += 1000; d.feed.set(3, 65); drive(d, engine, 22, 32000);   // more than the 60 L tank
+  now += 1000; d.feed.set(4, 50); drive(d, engine, 22, 40000);
+  const me_prefs& p = d.ui.model().prefs();
+  assert(d.ui.extras().suggest_flex < 0);
+  assert(!(p.history_count && p.history[0].status == ME_FILL_VERIFIED && p.history[0].measured_mp == 22000));
+}
+// B9-08: amounts that both round to 0.00 can't be held.
+void b9_08_rounds_to_nothing() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.has = true; d.feed.seq = 1;
+  d.feed.text = "{\"fuel\":{\"range\":600,\"reserve\":0,\"tanklevel\":59.9992}}";
+  engine.set(40); now += 1000;
+  me_prefs p = d.ui.model().prefs(); p.target = 40; assert(d.ui.model().update_prefs(p));
+  settle(d, &engine);
+  press_fuel(d);
+  assert(!d.ui.plan_held());
+}
+// B9-15: a second late rise during an ethanol wait still settles.
+void b9_15_second_late_rise_settles() {
+  FakeEngine engine; Dial d(&engine);
+  auto_partial_done(d, engine);
+  now += 1000; d.feed.set(2, 40); engine.set(10); settle(d, &engine);
+  now += 1000; d.feed.set(3, 50); engine.set(10); settle(d, &engine);
+  drive(d, engine, 22, 24000);
+  now += 1000; d.feed.set(4, 55); drive(d, engine, 22, 180000);
+  assert(!same(d.dashboard().reason, "Level still settling"));
+  assert(d.ui.extras().observed[0] > 34.5 && d.ui.extras().observed[0] < 35.5);
+}
+
 int main(int argc, char** argv) {
   if (argc > 1 && !strncmp(argv[1], "--only=", 7)) only = argv[1] + 7;
   else if (argc > 1) out_dir = argv[1];
@@ -4086,6 +4139,10 @@ int main(int argc, char** argv) {
   RUN(b8_11_forgotten_old_message_needs_to_stand);
   RUN(b8_12_restart_keeps_the_pause);
   RUN(b8_13_engine_labels_fit);
+  RUN(b9_04_small_plan_rise_then_dip);
+  RUN(b9_06_capacity_conflict_blocks_check);
+  RUN(b9_08_rounds_to_nothing);
+  RUN(b9_15_second_late_rise_settles);
   if (only) {
     if (!ran) { fprintf(stderr, "no test named %s\n", only); return 2; }
     return 0;
