@@ -3962,6 +3962,83 @@ void b9_15_second_late_rise_settles() {
   assert(d.ui.extras().observed[0] > 34.5 && d.ui.extras().observed[0] < 35.5);
 }
 
+// Enters `pct` as Ethanol in tank by hand.
+static void enter_ethanol(Dial& d, int pct) {
+  d.open(FuelMenu::Tank); d.press("Ethanol in tank");
+  const char* v = d.value("Ethanol in tank");
+  const int start = v && v[0] == 'E' ? atoi(v + 1) : 0;
+  d.turn(pct - start); d.key(kNavSelect);
+  char want[8]; snprintf(want, sizeof want, "E%d", pct);
+  assert(same(d.value("Ethanol in tank"), want));
+}
+// B9-03: an E% entered after No / not sure is the next fill's starting blend.
+void b9_03_entered_ethanol_survives_next_fill() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  manual_ethanol_e10(d);
+  partial(d, 30, 20);
+  now += 1000; d.dashboard();
+  press_fuel(d); assert(d.ui.plan_held());
+  now += 2000; d.feed.set(2, 40); d.dashboard();
+  press_fuel(d); assert(!d.ui.plan_held());
+  settle(d, &engine);
+  assert(same(d.dashboard().reason, "Pumped as shown?"));
+  d.open(FuelMenu::Plan); d.press("No / not sure");
+  enter_ethanol(d, 15);
+  partial(d, 20, 10);
+  now += 1000; d.dashboard();
+  press_fuel(d); assert(d.ui.plan_held());
+  now += 2000; d.feed.set(3, 50); d.dashboard();
+  press_fuel(d); assert(!d.ui.plan_held());
+  settle(d, &engine);
+  assert(same(d.dashboard().reason, "Pumped as shown?"));     // planned from E15, matched
+}
+// B9-07: No fuel after a mistaken Start/Done keeps the earlier Yes's watch.
+void b9_07_no_fuel_keeps_yes_watch() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  manual_ethanol_e10(d);
+  partial(d, 30, 20);
+  now += 1000; d.dashboard();
+  press_fuel(d); assert(d.ui.plan_held());
+  now += 2000; d.feed.set(2, 40); d.dashboard();
+  press_fuel(d); assert(!d.ui.plan_held());
+  settle(d, &engine);
+  d.open(FuelMenu::Plan); d.press("Yes, pumped as shown");
+  now += 1000; d.dashboard();
+  press_fuel(d); assert(d.ui.plan_held());                   // by mistake
+  now += 2000; d.dashboard();
+  press_fuel(d); assert(!d.ui.plan_held());
+  d.open(FuelMenu::Plan); d.press("No fuel added: plan again");
+  now += 1000; d.feed.set(3, 50); settle(d, &engine);          // more fuel within the Yes's watch
+  assert(d.ui.extras().observed[0] > 29.5 && d.ui.extras().observed[0] < 30.5);
+  d.open(FuelMenu::Tank); assert(!same(d.value("Ethanol in tank"), "E30"));
+}
+// B9-10: a short fill isn't completed by a separate fill after fuel was used.
+void b9_10_short_fill_closed_by_use() {
+  FakeEngine engine; Dial d(&engine);
+  auto_partial_done(d, engine);
+  now += 1000; d.feed.set(2, 25); engine.set(10); settle(d, &engine);   // stopped at 25 L
+  drive(d, engine, 18, 180000);
+  now += 1000; d.feed.set(3, 12); drive(d, engine, 18, 120000);           // driven down
+  now += 86400000; d.feed.set(4, 40); drive(d, engine, 18, 30000);       // next day: an unplanned fill
+  drive(d, engine, 30, 200000);
+  const me_prefs& p = d.ui.model().prefs();
+  assert(d.ui.extras().observed[0] > 4.5 && d.ui.extras().observed[0] < 5.5);
+  assert(!(p.history_count && p.history[0].status == ME_FILL_VERIFIED));
+}
+// B9-14: a corrected amount isn't verified with engine samples from before it.
+void b9_14_corrected_amount_needs_fresh_samples() {
+  FakeEngine engine; Dial d(&engine);
+  auto_partial_done(d, engine);
+  now += 1000; d.feed.set(2, 40); engine.set(10); settle(d, &engine);
+  drive(d, engine, 22, 110000);
+  now += 1000; d.feed.set(3, 42); settle(d, &engine);
+  const me_prefs& p = d.ui.model().prefs();
+  assert(d.ui.extras().suggest_flex < 0);
+  assert(!(p.history_count && p.history[0].status == ME_FILL_VERIFIED));
+}
+
 int main(int argc, char** argv) {
   if (argc > 1 && !strncmp(argv[1], "--only=", 7)) only = argv[1] + 7;
   else if (argc > 1) out_dir = argv[1];
@@ -4139,9 +4216,13 @@ int main(int argc, char** argv) {
   RUN(b8_11_forgotten_old_message_needs_to_stand);
   RUN(b8_12_restart_keeps_the_pause);
   RUN(b8_13_engine_labels_fit);
+  RUN(b9_03_entered_ethanol_survives_next_fill);
   RUN(b9_04_small_plan_rise_then_dip);
   RUN(b9_06_capacity_conflict_blocks_check);
+  RUN(b9_07_no_fuel_keeps_yes_watch);
   RUN(b9_08_rounds_to_nothing);
+  RUN(b9_10_short_fill_closed_by_use);
+  RUN(b9_14_corrected_amount_needs_fresh_samples);
   RUN(b9_15_second_late_rise_settles);
   if (only) {
     if (!ran) { fprintf(stderr, "no test named %s\n", only); return 2; }
