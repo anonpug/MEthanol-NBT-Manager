@@ -5748,6 +5748,29 @@ void review_f10_cancel_before_level_settles() {
   }
 }
 
+// F4: a lower level not yet confirmed when the app closes is kept: a refill
+// of 1 L or more from it is seen at the next launch. Reopening a little
+// above the low is the control (Manual E10 stays in use).
+void review_f4_provisional_low_kept_through_restart() {
+  for (int refill = 0; refill < 2; ++refill) {
+    MemoryStore store; FakeEngine engine;
+    {
+      Dial d(&engine); d.ui.use_store(&store);
+      d.feed.set(1, 30); engine.set(10); now += 1000;
+      manual_ethanol_e10(d); quiet(d, 30);
+      now += 1000; d.feed.set_l(2, 29.9); d.dashboard();
+      now += 1000; d.feed.set_l(3, 29.8); d.dashboard();
+      now += 1000; d.feed.set_l(4, 29.7); d.dashboard();
+    }
+    Dial r(&engine); r.ui.use_store(&store);
+    now += 1000; r.feed.set_l(1, refill ? 30.7 : 29.9); r.dashboard();
+    for (int i = 0; i < 10; ++i) { now += 3000; r.dashboard(); }      // 30 s there
+    partial(r, 30, 20); now += 1000; r.dashboard();
+    press_fuel(r); assert(r.ui.plan_held() == !refill);
+    r.open(FuelMenu::Tank); assert(same(r.value("Ethanol in tank"), "E10") == !refill);
+  }
+}
+
 int main(int argc, char** argv) {
   if (argc > 1 && !strncmp(argv[1], "--only=", 7)) only = argv[1] + 7;
   else if (argc > 1) out_dir = argv[1];
@@ -5760,6 +5783,7 @@ int main(int argc, char** argv) {
   RUN(review_history_small_amounts);
   RUN(review_f2_manual_level_after_rise);
   RUN(review_f10_cancel_before_level_settles);
+  RUN(review_f4_provisional_low_kept_through_restart);
   RUN(defaults_and_pages);
   RUN(every_page_fits_each_screen);
   RUN(car_fuel_level_stays_current);

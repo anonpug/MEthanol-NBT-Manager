@@ -1459,6 +1459,9 @@ class FuelMenu {
     // Manual value (entered, or kept while Auto is on) was last confirmed.
     const bool checking = x_.check == 1 || x_.check == 2;
     double low = after_fill_ ? drop_low_ : (!p.ethanol_manual && checking) ? closed_low_ : unlogged_low_;
+    // A lower reading not confirmed yet is saved too: a restart can't confirm
+    // it, and without it a refill from there could stay under a step (review F4).
+    if (!after_fill_ && !(!p.ethanol_manual && checking) && unlogged_low_ >= 0 && prov_low_ >= 0 && prov_low_ < low) low = prov_low_;
     // A plan held meanwhile: its low too (Cancel compares with it, so a drop
     // and refill while held is never taken as the earlier fill's).
     if (!after_fill_ && !p.ethanol_manual && checking && held_ && hold_low_ >= 0 && (low < 0 || hold_low_ < low)) low = hold_low_;
