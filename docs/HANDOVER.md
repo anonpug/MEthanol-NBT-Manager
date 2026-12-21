@@ -1,0 +1,91 @@
+# Handover: 0.5.0-beta.1 review fixes, then 0.5.0-beta.2
+
+This document lets another worker continue from the GitHub repository alone. It covers where things stand, what's left, how to build and test, and how a release is made. Read it with the [review](#the-review-being-fixed), [DEVELOPMENT.md](DEVELOPMENT.md), [PACKAGE.md](PACKAGE.md) and the [vehicle validation record](ON-CAR-VALIDATION.md).
+
+## Where things stand
+
+- **Released:** [0.5.0-beta.1](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.5.0-beta.1), sequence 37, tag at `dc621c7`. Two packages: NBT Evo (`qnx6.5-armv7le`) and original NBT (`qnx6.5-x86`). Not yet tested on a car.
+- **Work in progress:** branch `fix/050b1-review`, based on `dc621c7`. Every commit on it builds and passes all tests listed under [Tests](#tests). Nothing on it is merged, signed or published.
+- **Next release:** 0.5.0-beta.2, **sequence 38** (higher than every package so far). The owner asked for the review findings to be confirmed and fixed, then merged, built and published.
+
+## The review being fixed
+
+An external source review of `cbcd8e2` (PR #76) found the items below. "Confirmed" means a test fails on `cbcd8e2` and passes on the branch. Tests for this review are named `review_*` in `tests/test_fuel_menu.cpp`, in `main()` before `defaults_and_pages`.
+
+| Item | What | Status |
+| --- | --- | --- |
+| Gate 1 | Original NBT: the SDK's CPU present ignores the display's answer, so a refused frame earned READY or a "shown" receipt | **Fixed** (`src/repaint.hpp`; test `review_g1_refused_frame_is_not_shown`) |
+| F1 | Cancel after a refill that stays below the held start reused old Manual E | **Fixed and confirmed** (`review_held_refill_invalidates_manual`) |
+| F3 | Refill then drawdown during a hold let an earlier History row verify | **Fixed and confirmed** (`review_held_round_trip_ends_previous_check`) |
+| F5 | A beta.16 held plan saved without its low let an earlier row verify | **Fixed and confirmed** (`review_beta16_saved_hold_without_low`, a real beta.16 record) |
+| Gate 2 | First run assumes 60 L and the default Max blend | Open (see notes) |
+| Gate 3 | community-apps doesn't accept or forward the x86 inputs | Not this repo: NBTFoundry's `community-apps`. Ship Evo only to the catalog until they accept x86 |
+| Gate 4 | Fit test's "last row" wraps back to the first | Open |
+| Gate 5 | README tells everyone to use OPTION; original-NBT steps and Manager version need their own section | Open |
+| Gate 6 | Catalog packaging uses `@release/package.args`, which lacks `--icon`/`--name`, and `check_package.py` refuses them | Open |
+| F2 | Switching Fuel level to Manual after a rise reused stale Manual E | Open |
+| F4 | A provisional low is lost on restart | Open |
+| F6 | A batch of turns plus Select saves a value never shown | Open |
+| F7 | A hard engine failure then Busy revives the old Auto E | Open |
+| F8 | Some messages are cut at 800×480 and 1280×480 | Open |
+| F9 | A corrupt or unreadable save loads defaults and allows plans | Open |
+| F10 | Cancel before the first level loses a current save's evidence | Open |
+| F11 | Unlogged refill with the old E still reported plans at once | Open (document the limit; consider a hold) |
+| F12 | An engine reply queued during suspend is stamped fresh | Open |
+| Lower | History rounds very small fills to 0.0; CI has no native or screen-fit gate | Open |
+
+### Notes for the open items
+
+- **Don't change the saved settings format unless you must.** The current file is `methanol-settings-v13.bin` (record `MEWD`). Its decoder rejects unknown flag bits, so a new bit would make 0.5.0-beta.1 drop the fueling state after a rollback. The fixes so far use only existing saved fields (`Rose`, the History row's status). If a new field is unavoidable, follow the earlier pattern: a new file name, read the old file once, never write it (see [preference-storage.md](preference-storage.md)).
+- **Don't change the live E% reader's protocol or its 2 s polling.** F7 and F12 are about how a reply is aged and trusted, not how it is read.
+- **Gate 2 / F9:** the owner has previously decided against extra prompts when they weren't needed. A first-run confirmation of Tank size (and Max blend) before plans, shown only on a genuinely fresh or damaged save, is the review's ask; keep existing confirmed settings untouched and keep the settings page simple.
+- **F2:** `source_changed()` and the Manual level entry. Tie a Manual blend to the level it was confirmed at.
+- **F4:** `saved_low()` and the provisional low (`prov_low_`, `confirm_low`).
+- **F6:** `main.cpp`'s input loop: the editor's draft must be presented before Select saves it (there's already a "seen" mechanism for plans: `plan_amounts_seen()`).
+- **F7:** `src/app_ui.hpp` feed bookkeeping (around the hard-failure count) and the reader consumer in `fuel_menu.hpp`.
+- **F8:** extend `every_page_fits_each_screen` to the late/error/adjusted messages and every focus position (fixes Gate 4 too).
+- **F10:** the hold clear and the attribution wait in `fuel_menu.hpp`.
+- **F12:** `src/app_ui.hpp`: stamp a reply by its request's start, or drop replies older than the freshness limit after a resume.
+
+## Building
+
+Paths must not contain spaces.
+
+1. NBTFoundry SDK **v0.22.0** (`c3399906da518ff4d2f926921561b990761aa5e0`) with all submodules, and toolchain **1.4.0** (`make toolchain` in the SDK).
+2. Host tests (Linux, macOS, or Cygwin on Windows):
+   ```sh
+   make test
+   make test-ui NBT_SDK_DIR=/absolute/path/to/sdk
+   sh tests/run_preference_store.sh
+   (cd probes/ethanol && make test)
+   ```
+3. Car programs:
+   ```sh
+   make check-native NBT_SDK_DIR=/absolute/path/to/sdk                 # NBT Evo: build/methanol
+   make check-native QNX_CPU=x86 NBT_SDK_DIR=/absolute/path/to/sdk     # original NBT: build-x86/methanol
+   ```
+   On Windows, one SDK archive step (the LVGL library) can exceed the command-line limit; rerun that `llvm-ar rcs` with a response file, then `make` again ([DEVELOPMENT.md](DEVELOPMENT.md)).
+
+## Tests
+
+A change is ready when all of these pass: `make test` (16,000 blend cases), `make test-ui` (every `RUN(...)` in `tests/test_fuel_menu.cpp`, including the screen-fit check: "Fit check: N labels in M renders" with no cut text), `tests/run_preference_store.sh`, the probe tests, `make test-package`, and `make check-native` for **both** CPUs. Run single fuel-menu tests with `build/test-fuel-menu --only=<name>`. For each finding, show the test fails on `cbcd8e2` and passes on the branch. GitHub CI runs only the portable suites.
+
+## Releasing 0.5.0-beta.2 (owner's machine)
+
+Only the owner signs. Their private key never leaves their PC, is never printed, uploaded or copied, and only the owner's go-ahead publishes.
+
+1. Merge the PR once all tests pass (GitHub CI green).
+2. Build both programs from `main` in fresh folders and run `check-native` for both.
+3. Package with NBT Manager **0.50.3**'s `tools/package.py`: `@release/package.args --version 0.5.0-beta.2 --sequence 38 --compress zstd --icon release/icon.png --name MEthanol --key <owner key> --output MEthanol-0.5.0-beta.2.nbt build/methanol`; for the original NBT add `--platform qnx6.5-x86`, output `MEthanol-0.5.0-beta.2-x86.nbt`, program `build-x86/methanol`.
+4. Verify each package independently against the protocol: framing, exact manifest (platform line per package), executable frame decodes to the build, assets are only `nbt/icon.png` and `nbt/name.txt`, the signature verifies with the owner's public key (SHA-256 fingerprint begins `b0f8f484c9eef21d`), sequence 38 above all earlier packages.
+5. Add a build record to [ON-CAR-VALIDATION.md](ON-CAR-VALIDATION.md) and the hashes to the changelog in a docs PR; tag `v0.5.0-beta.2` at that merge.
+6. Publish a pre-release with only the two `.nbt` files and `SHA256SUMS.txt`, then check the public downloads against the checksums.
+
+## Standing decisions from the owner
+
+- Native app for iDrive 6; no phone or desktop planner. App ID `methanol`; sequences always increase.
+- Keep the layout, BMW orange `#FF5500` default, configurable accents, US gallons by default with liters selectable.
+- No gear or speed lock. No confirmation on E%. E% is selectable and Manual keeps the last value. No permanent outline on the target button. Custom needs a press before editing. Everything is saved across restarts. Keep the main screen and the settings page simple.
+- The long-settle wait is 2 minutes.
+- The repository is a standalone app: no mentions of other repositories outside CREDITS.md.
+- Official catalog listing (NBTFoundry) comes after the owner says the app is ready; Evo first, x86 opt-in until tested on a real original NBT.
