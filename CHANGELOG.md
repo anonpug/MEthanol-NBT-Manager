@@ -4,6 +4,10 @@ Release history for MEthanol for iDrive 6, newest first. For package hashes, bui
 
 ## Unreleased (0.5.0-beta.2)
 
+New:
+
+- **Phone page (view only):** in the NBT Manager phone app, **MEthanol → Phone page** shows the current E%, fuel level, target, the dashboard's recipe, what your other target buttons would need, and how much has gone in during a fill. Nothing on it can change a plan. It adds one optional permission, listed as *phone screen* at install. Not yet tried on a car.
+
 Fixes from a second review, made after the 0.5.0-beta.1 review fixes were merged:
 
 - **First-run setup is saved:** confirming Tank size and Max blend without changing them said "Saved." but wrote nothing, so every launch asked again (also after a damaged save).
