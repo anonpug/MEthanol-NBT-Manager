@@ -93,7 +93,7 @@ Only the owner signs. Their private key never leaves their PC, is never printed,
 
 ## Standing decisions from the owner
 
-- Native app for iDrive 6; no phone or desktop planner. App ID `methanol`; sequences always increase.
+- Native app for iDrive 6; no phone or desktop planner. The page in NBT Manager's phone app (owner's request, 2026-12-21) is view only: readings and recipes, no controls. App ID `methanol`; sequences always increase.
 - Keep the layout, BMW orange `#FF5500` default, configurable accents, US gallons by default with liters selectable.
 - No gear or speed lock. No confirmation on E%. E% is selectable and Manual keeps the last value. No permanent outline on the target button. Custom needs a press before editing. Everything is saved across restarts. Keep the main screen and the settings page simple.
 - The long-settle wait is 2 minutes, but 5 for a reading 4 points or more off the blend expected, and never for the old blend after a fill that should have changed it (the owner's in-car readings swing to E55-60 on an E40 fill, 2026-12-21).

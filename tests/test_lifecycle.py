@@ -73,7 +73,7 @@ class Launch:
 
 
 @contextmanager
-def launch(binary, *, mode="check", reject_ready=False, options=None, display=None, controller=None):
+def launch(binary, *, mode="check", reject_ready=False, options=None, display=None, controller=None, page_fd=None):
     env = {k: v for k, v in os.environ.items() if not k.startswith("NBT_") and k != "DISPLAY"}
     env.update(NBT_LAUNCH=mode, NBT_SETTING_DEBUG_LOG="on")
     env.update(options or {})
@@ -89,6 +89,9 @@ def launch(binary, *, mode="check", reject_ready=False, options=None, display=No
         if controller is not None:
             inherited += (controller.fileno(),)
             env["NBT_CONTROLLER_FD"] = str(controller.fileno())
+        if page_fd is not None:  # the phone page's file, as NBT Manager passes it
+            inherited += (page_fd,)
+            env["NBT_COMPANION_FD"] = str(page_fd)
         start = time.monotonic()
         child = subprocess.Popen([str(binary), "--ready-fd", str(ready_fd),
                                   "--lease-fd", str(lease.fileno())], env=env,
@@ -113,11 +116,11 @@ def source_description():
     fields = list(zip(lines[::2], lines[1::2]))
     for name, expected in (("--app", "methanol"), ("--compat", "nbt_6.5_armv7"),
                            ("--bridge", "1.24"), ("--bridge-uses", "show,controller"),
-                           ("--bridge-optional", "status,live-settings,car-data,diag"),
+                           ("--bridge-optional", "status,live-settings,car-data,diag,companion"),
                            ("--bridge-cds", "sensors.fuel"), ("--bridge-diag", "12:mhd-monitor")):
         require([v for k, v in fields if k == name] == [expected], f"unexpected {name}")
     require(all(k in {"--app", "--compat", "--bridge", "--bridge-uses", "--bridge-optional",
-                      "--bridge-cds", "--bridge-diag", "--setting", "--text"} for k, _ in fields),
+                      "--bridge-cds", "--bridge-diag", "--setting", "--text", "--icon", "--name"} for k, _ in fields),
             "unexpected capability, key, binary or package action")
     settings = [v for k, v in fields if k == "--setting"]
     require(sorted(settings) == sorted(["accent|Accent color|orange|orange,blue,green,lavender,rose",
@@ -236,6 +239,37 @@ def controller_cases(binary, display=None):
     print("PASS: isolated real SDK controller BACK tap and hold; clean exit and lease release", flush=True)
 
 
+def phone_page_case(binary, display):
+    # The page NBT Manager's phone app reads: a sequence line, then widgets.
+    # A user launch writes it; a health check has no page even if one is offered.
+    with tempfile.TemporaryDirectory() as scratch:
+        events = Path(scratch) / "events"
+        events.touch()
+        options = {"NBT_SURFACE": "1291", "NBT_BRIDGE_CAPS": "show,controller,companion",
+                   "NBT_COMPANION_EVENTS": str(events), "XDG_CACHE_HOME": scratch}
+        for mode in ("user", "check"):
+            path = Path(scratch) / mode
+            with path.open("w+b") as source:
+                fd = fcntl.fcntl(source.fileno(), fcntl.F_DUPFD_CLOEXEC, 11)
+            with (os.fdopen(fd, "w+b") as page,
+                  launch(binary, mode=mode, display=display if mode == "user" else None, options=options,
+                         page_fd=page.fileno()) as app):
+                require(fd == 11, "NBT Manager's page descriptor, 11, is in use")
+                app.ready()
+                if mode == "check":
+                    time.sleep(1.5)
+                    require(not path.read_bytes() and "phone page" not in app.output(), "health check wrote a phone page")
+                else:
+                    until(lambda: path.read_text().endswith("\n"), "no phone page written")
+                    sequence, *widgets = path.read_text().splitlines()
+                    require(sequence.isdecimal() and widgets[0] == "title\tMEthanol", "malformed phone page")
+                    require(any(w.startswith("text\tEthanol in tank: --") for w in widgets), "no ethanol line")
+                    require({w.split("\t")[0] for w in widgets} <= {"title", "text", "progress"},
+                            "the phone page must stay read only")
+                app.stop()
+    print("PASS: read-only phone page written by a user launch, none in a health check", flush=True)
+
+
 def visible_case(binary):
     # Called only as the child of xvfb-run, never on the caller's own display.
     with tempfile.TemporaryDirectory() as scratch, x11_pixel() as pixel:
@@ -260,6 +294,7 @@ def visible_case(binary):
             app.stop()
     print("PASS: isolated X11/Mesa user surface, startup snapshot, malformed and live setting,"
           " unchanged locked preset, real SHOW and clean exit", flush=True)
+    phone_page_case(binary, os.environ["DISPLAY"])
     controller_cases(binary, os.environ["DISPLAY"])
 
 

@@ -149,6 +149,35 @@ template <class T> void present(T&, long) {}
 template <class T> auto present_page(T& ui, int) -> decltype(ui.settings_presented(), void()) { ui.settings_presented(); }
 template <class T> void present_page(T&, long) {}
 
+// The phone's row starting with `start`, or NULL.
+static const char* phone_row(const methanol::PhonePage& page, const char* start) {
+  for (unsigned i = 0; i < page.count; ++i)
+    if (!strncmp(page.rows[i].text, start, strlen(start))) return page.rows[i].text;
+  return NULL;
+}
+// The phone page never says more than the dashboard: it has a recipe only
+// while the dashboard does, with the same amounts and readings. Checked at
+// every dashboard frame of every test here.
+static void phone_matches(FuelMenu& ui, const methanol::Dashboard& d) {
+  const uint64_t key = ui.key_now();
+  const double target = ui.model().prefs().target;
+  methanol::PhonePage page;
+  ui.phone_page(page);
+  assert(ui.key_now() == key && ui.model().prefs().target == target);  // it only reads
+  assert(page.count < methanol::PhonePage::Max);
+  for (unsigned i = 0; i < page.count; ++i) assert(page.rows[i].text[0] && strlen(page.rows[i].text) < methanol::PhonePage::TextBytes - 1);
+  const char* const e = phone_row(page, "Ethanol in tank: ");
+  assert(e && !strncmp(e + 17, d.ethanol, strlen(d.ethanol)));
+  const char* const flex = phone_row(page, "Flex fuel (");
+  const char* const gas = phone_row(page, "Gasoline (");
+  if (same(d.flex, "--")) assert(!flex && !gas);
+  else if (flex) assert(gas && strstr(flex, d.flex) && strstr(gas, d.gas));
+  else assert(phone_row(page, "Already within tolerance"));
+  // Other blends only from readings a plan may use now: not while one is
+  // held, and not during a wait.
+  if (d.fuel_active || (d.info && !strncmp(d.info, "Last plan", 9))) assert(!phone_row(page, "Other blends"));
+}
+
 struct Dial {
   FakeFeed feed;
   FuelMenu ui;
@@ -201,7 +230,7 @@ struct Dial {
   void turn(int clicks) { for (int i = 0; i < (clicks < 0 ? -clicks : clicks); ++i) key(clicks < 0 ? kNavPrev : kNavNext); }
   methanol::Dashboard dashboard() {
     methanol::Dashboard d("--", "--", "--", "--", "--", "--", "--", 0, -1, true);
-    ui.update_dashboard(d); present(ui, 0); return d;
+    ui.update_dashboard(d); present(ui, 0); phone_matches(ui, d); return d;
   }
   // main.cpp builds the dashboard after each event but paints once per batch.
   methanol::Dashboard built_not_shown() {
@@ -5815,6 +5844,46 @@ void review_history_small_amounts() {
   assert(FuelMenu::amount_decimals(7.3) == 1);
 }
 
+// The phone page: readings, the recipe, the other target buttons' recipes,
+// and none of them while the dashboard hides its own.
+void phone_page_follows_the_dashboard() {
+  FakeEngine engine; Dial d(&engine);
+  methanol::PhonePage page;
+  d.dashboard(); d.ui.phone_page(page);
+  assert(same(page.rows[0].text, "MEthanol") && page.rows[0].kind == methanol::PhonePage::Kind::Title);
+  assert(phone_row(page, "Ethanol in tank: -- (Waiting for engine)"));
+  assert(phone_row(page, "Fuel in tank: -- (Waiting for car)"));
+  assert(phone_row(page, "No recipe now") && !phone_row(page, "Other blends"));
+
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  partial(d, 30, 20); now += 1000; engine.set(10);
+  d.dashboard(); d.ui.phone_page(page);
+  assert(same(phone_row(page, "Ethanol"), "Ethanol in tank: E10, from the engine"));
+  assert(same(phone_row(page, "Fuel in"), "Fuel in tank: 5.28 gal of 15.85 gal, from the car"));
+  assert(page.rows[1].kind == methanol::PhonePage::Kind::Bar && page.rows[1].percent == 10);
+  assert(page.rows[2].kind == methanol::PhonePage::Kind::Bar && page.rows[2].percent == 33);
+  assert(same(phone_row(page, "Target"), "Target: E30, partial fill"));
+  assert(phone_row(page, "Add for E30") && phone_row(page, "Total: 5.28 gal"));
+  // The other buttons (E40, E50, E60) in place of E30; each is what picking it gives.
+  assert(phone_row(page, "Other blends") && !phone_row(page, "E30"));
+  const std::string e40 = phone_row(page, "E40");
+  assert(phone_row(page, "E60: Target out of reach"));
+  partial(d, 40, 20); now += 1000; engine.set(10);
+  const methanol::Dashboard at40 = d.dashboard();
+  assert(e40 == std::string("E40: ") + at40.flex + " flex + " + at40.gas + " gasoline");
+
+  // Held: the held amounts and what went in, no other recipes.
+  press_fuel(d); assert(d.ui.plan_held());
+  now += 2000; d.feed.set(2, 30); engine.set(10); d.dashboard(); d.ui.phone_page(page);
+  assert(phone_row(page, "Fueling: add for E40") && phone_row(page, "Added so far: 2.64 gal of 5.28 gal"));
+  assert(!phone_row(page, "Other blends"));
+  // Done and measured: no recipe until the new blend is known.
+  now += 2000; d.feed.set(3, 40); engine.set(10); d.dashboard();
+  press_fuel(d); settle(d, &engine); d.dashboard(); d.ui.phone_page(page);
+  assert(phone_row(page, "No recipe now") && !phone_row(page, "Other blends"));
+  assert(same(phone_row(page, "Ethanol"), "Ethanol in tank: E10, from the engine, not settled yet"));
+}
+
 // F2: after a rise nobody logged, switching Fuel level to Manual doesn't
 // bring the old Manual E back; with the level unchanged it stays (control).
 void review_f2_manual_level_after_rise() {
@@ -6081,6 +6150,7 @@ int main(int argc, char** argv) {
   RUN(review_f7_failure_then_busy_drops_old_reading);
   RUN(review_f6_batch_turns_then_select);
   RUN(review_history_small_amounts);
+  RUN(phone_page_follows_the_dashboard);
   RUN(review_f2_manual_level_after_rise);
   RUN(review_f10_cancel_before_level_settles);
   RUN(review_f4_provisional_low_kept_through_restart);

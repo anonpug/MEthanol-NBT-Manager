@@ -283,6 +283,7 @@ int main(int argc, char** argv) {
         if (settings_visible) draw_settings();
         else { preview.update_dashboard(dashboard); needs_frame = true; }
       }
+      preview.update_phone();
     }
 #endif
     // A heartbeat, debug setting or ignored knob movement is not a frame.
