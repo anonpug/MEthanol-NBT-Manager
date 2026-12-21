@@ -56,6 +56,8 @@ jobs:
           git -C sdk remote add origin https://github.com/NBTFoundry/sdk
           git -C sdk fetch -q --depth 1 origin "$NBT_SDK_REF"
           git -C sdk checkout -q FETCH_HEAD
+          # The SDK's submodules are listed with SSH URLs; CI has no SSH key.
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
           git -C sdk submodule update -q --init --recursive --depth 1
           test "$(git -C sdk rev-parse HEAD)" = "$NBT_SDK_REF"
 
