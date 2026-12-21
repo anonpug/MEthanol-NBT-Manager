@@ -5701,6 +5701,13 @@ void review_f6_batch_turns_then_select() {
   assert(d.value("Target blend") != before);
 }
 
+// Follow-up: History keeps very small amounts (0.01 gal is not 0.0).
+void review_history_small_amounts() {
+  assert(FuelMenu::amount_decimals(0.01) == 2 && FuelMenu::amount_decimals(0.04) == 2);
+  assert(FuelMenu::amount_decimals(0.0) == 1 && FuelMenu::amount_decimals(0.05) == 1);
+  assert(FuelMenu::amount_decimals(7.3) == 1);
+}
+
 int main(int argc, char** argv) {
   if (argc > 1 && !strncmp(argv[1], "--only=", 7)) only = argv[1] + 7;
   else if (argc > 1) out_dir = argv[1];
@@ -5710,6 +5717,7 @@ int main(int argc, char** argv) {
   RUN(review_beta16_saved_hold_without_low);
   RUN(review_f7_failure_then_busy_drops_old_reading);
   RUN(review_f6_batch_turns_then_select);
+  RUN(review_history_small_amounts);
   RUN(defaults_and_pages);
   RUN(every_page_fits_each_screen);
   RUN(car_fuel_level_stays_current);

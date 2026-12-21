@@ -2727,6 +2727,11 @@ class FuelMenu {
     for (unsigned i = 0; i < Workspace::Buttons; ++i) number_row(names[i], Button + i, x_.buttons[i]);
   }
 
+  // History's amounts: one decimal, or two for an amount that would show as
+  // 0.0 but isn't zero (a top-up of a few hundredths; review follow-up).
+ public:
+  static int amount_decimals(double x) { return x > 0 && llround(x * 10.) == 0 ? 2 : 1; }
+ private:
   // Fills, newest first, with the engine's reading once a drive checked them.
   void history_page() {
     const me_prefs& p = model_.prefs();
@@ -2735,8 +2740,9 @@ class FuelMenu {
     const double unit = model_.gallons() ? Workspace::LitersPerUsGallon : 1;
     for (unsigned i = 0; i < p.history_count && i < ME_HISTORY_COUNT; ++i) {
       const me_fill_record& r = p.history[i];
-      snprintf(hist_label_, sizeof hist_label_, "E%.0f plan:  %.1f flex + %.1f gas %s", r.predicted_mp / 1000.,
-               r.flex_ml / 1000. / unit, r.gas_ml / 1000. / unit, model_.gallons() ? "gal" : "L");
+      const double hf = r.flex_ml / 1000. / unit, hg = r.gas_ml / 1000. / unit;
+      snprintf(hist_label_, sizeof hist_label_, "E%.0f plan:  %.*f flex + %.*f gas %s", r.predicted_mp / 1000.,
+               amount_decimals(hf), hf, amount_decimals(hg), hg, model_.gallons() ? "gal" : "L");
       // The label is the plan; the value is what was measured, kept apart:
       // a fill not matched to its plan shows the total the car measured.
       const double got = x_.observed[i];
