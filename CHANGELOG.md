@@ -2,9 +2,9 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
-## Unreleased
+## [0.4.0-beta.14](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.14)
 
-Fixes from the 0.4.0-beta.13 review (B13-01 to B13-03). Not yet built or tested on the car.
+Package sequence: **33**. Package SHA-256 `1103f24c36e47f844e4c36c03bb6a7a1cf4f1581a2314bd896a93193ffaf0d89`. Fixes from the 0.4.0-beta.13 review (B13-01 to B13-03). Not yet tested on the car.
 
 - **Delayed fuel-level messages after NBT Manager restarts its feed:** a level that contradicts the one in use now counts only once messages agreeing with it have stood for 10 seconds. Before, a second delayed message at the same old level counted as confirmation, so two stale messages could plan a fill bigger than the tank's free space. A genuine new level still counts after 10 seconds, whatever gaps its sequence numbers have.
 - **A refill while the app was closed:** the app now saves the lowest settled fuel level it tracks. After a restart, a level above it (even exactly back at an earlier fill's level) is recognized as a refill: an earlier fill's History check ends instead of being verified with the new tank's blend, and no pump estimate is made from it. Settings from beta.13 don't have this level, so a pending check from beta.13 ends at the first level after updating.
