@@ -5004,6 +5004,29 @@ void b12_08_beta11_records() {
     drive(d, engine, 30, 36000);
     press_fuel(d); assert(!d.ui.plan_held());
   }
+  {  // a rise seen while a small plan was held (Rose, no HeldRise) is kept
+    MemoryStore store; FakeEngine engine;
+    {
+      Dial d(&engine); d.ui.use_store(&store);
+      d.feed.set(1, 1); engine.set(10); now += 1000;
+      manual_ethanol_e10(d);
+      partial(d, 30, 0.5);
+      now += 1000; d.dashboard();
+      press_fuel(d); assert(d.ui.plan_held());
+      now += 2000; d.feed.set(2, 10); d.dashboard();
+      for (int i = 0; i < 8; ++i) { now += 3000; d.dashboard(); }
+      d.feed.set(3, 1);
+      for (int i = 0; i < 3; ++i) { now += 2000; d.dashboard(); }
+    }
+    relabel(store, "MEWB", methanol::Workspace::FillMemo::All11 & ~methanol::Workspace::FillMemo::HeldRise);
+    Dial d(&engine); d.ui.use_store(&store);
+    d.feed.set(1, 1); now += 1000; d.dashboard();
+    now += 1500; d.dashboard();
+    press_fuel(d); assert(!d.ui.plan_held());
+    settle(d); now += 4000; d.dashboard();
+    now += 1000; d.feed.set(2, 10); settle(d); now += 4000; d.dashboard();
+    d.open(FuelMenu::Tank); assert(!same(d.value("Ethanol in tank"), "E30"));
+  }
   {  // a Manual value carried through needs entering
     MemoryStore store;
     {

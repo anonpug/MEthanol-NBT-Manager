@@ -2,6 +2,22 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## Unreleased
+
+Fixes from the 0.4.0-beta.12 review (B12-01 to B12-19). Not yet built or tested on the car.
+
+- **Fuel level after NBT Manager restarts its feed:** a level that contradicts the current one (0.5 L or more apart) counts only once it has stayed 10 seconds or a newer message confirms it, so an old level can't come back as the next sample. Levels that agree count at once, even with gaps in the sequence numbers, so a restarted feed no longer holds up History.
+- **Fuel used, then a refill nobody planned:**
+  - A refill after fuel was used stops History's check of the earlier fill, even after the new recipe is ready and also after an app restart. If the level dropped 2 L or more while the app was closed, the earlier fill's check ends, since a refill in between can't be ruled out.
+  - After **Fill done**, if fuel is used before the fill shows on the gauge, a later rise is no longer taken as that fill. **No fuel** still works while the level stays low.
+  - After switching Fuel level to Manual, History's check waits for a typed-in level. A typed-in level follows the same rules as the car's: 2 L or more below the fill ends **Pumped as shown?**, and a rise from the lowest level since is a refill of its own.
+  - With Manual ethanol and the car's fuel level, a settled rise of 1 L or more without **Start fill** means the tank's blend may have changed: Ethanol in tank needs entering again, starting from the last value. (A refill while the app is closed isn't detected.)
+- **Matching, to the milliliter:** the 0.2 L settling band and the fill's ±10% / 2 L match are compared to the milliliter, so the same fill matches whatever the level's decimals.
+- **Messages:** **Done fueling** no longer says *Tank updated* while the blend is still unknown; it asks **Pumped as shown?** or says it is waiting for the new ethanol reading. *Fuel added since* clears once the wait for ethanol ends.
+- **Pump estimates:** an estimate is applied only after it was on screen, for the station shown. None is offered when flex is less than a quarter of the fill, because the gasoline pump's blend then can't be told apart. Editing a station's pumps also clears an estimate set aside by a mistaken **Start**/**Done**.
+- **Settings:** saved to a new file, `methanol-settings-v12.bin` (record `MEWC`). Settings from 0.4.0-beta.11 or beta.12 are read once and treated like beta.10's, so a Manual ethanol value needs entering once. Rolling back to beta.12 keeps beta.12's own settings.
+- **Developer:** the native preflight finds the module note as Manager does (a PT_NOTE segment), not as text anywhere. The README's checklist link points to the current release. The Plan screenshot is refreshed, and docs/DEVELOPMENT.md describes how to regenerate the README screenshots.
+
 ## [0.4.0-beta.12](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.12)
 
 Package sequence: **31**. Package SHA-256 `7ab86c6f2cfdb5259d069c0503f6edca07bc4e968b3c4d9d4aa6ff6beea42e2d`. Fixes from the 0.4.0-beta.11 review (B11-01 to B11-15). Settings format unchanged from 0.4.0-beta.11. Not yet tested on the car.
