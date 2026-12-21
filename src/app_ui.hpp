@@ -65,7 +65,7 @@ class ManagerSettingsStore : public SettingsStore {
 };
 
 #if defined(ME_ENGINE_DIAG)
-// MHD's active ethanol from the engine computer, through NBT Manager's
+// The engine computer's ethanol (MHD's, else its own), through NBT Manager's
 // diagnostics channel (native build only: SDK modules have no such channel).
 // Requests can take up to 2 s, so they run on their own thread; the planner
 // only takes the latest reading. The engine is asked every 2 s while the
@@ -109,10 +109,33 @@ class EngineEthanolFeed : public EthanolFeed {
     pthread_join(thread_, NULL);
     running_ = false;
   }
+  // One request; the time it was sent and how it ended are kept for the
+  // reading's age and the log.
+  struct Ask {
+    nbt::app::Diag& diag;
+    nbt::app::Diag::Status last;
+    size_t size;
+    uint64_t sent;
+    engine::Status operator()(const uint8_t* request, size_t n, uint8_t* answer, size_t capacity, size_t* got) {
+      if (last == nbt::app::Diag::kCancelled) return engine::Status::NoAnswer;  // closing: ask nothing more
+      sent = nbt::app::monotonic_ms();
+      last = diag.request(engine::kEngine, request, n, answer, capacity, got);
+      size = *got;
+      switch (last) {
+        case nbt::app::Diag::kOk: return engine::Status::Ok;
+        case nbt::app::Diag::kRefused: return engine::Status::NotAllowed;
+        case nbt::app::Diag::kNoChannel: return engine::Status::NoChannel;
+        case nbt::app::Diag::kBusy: return engine::Status::Busy;  // another tester (MHD's logger) has the gateway
+        default: return engine::Status::NoAnswer;
+      }
+    }
+  };
   static void* run(void* self) { static_cast<EngineEthanolFeed*>(self)->loop(); return NULL; }
   void loop() {
     uint64_t tried = 0, sequence = 0, failures = 0;
     engine::Status logged = engine::Status::None;
+    engine::Source logged_source = engine::Source::Mhd;
+    engine::Reader reader;
     for (;;) {
       pthread_mutex_lock(&mu_);
       const bool quit = quit_;
@@ -122,28 +145,22 @@ class EngineEthanolFeed : public EthanolFeed {
       const uint64_t now = nbt::app::monotonic_ms();
       if (asked && now - asked < 10000 && (!tried || now - tried >= engine::kPollMs)) {
         tried = now;
-        uint8_t answer[64];
-        size_t size = 0;
-        const nbt::app::Diag::Status st =
-            diag_.request(engine::kEngine, engine::kRequest, sizeof engine::kRequest, answer, sizeof answer, &size);
-        if (st == nbt::app::Diag::kCancelled) return;
         engine::Reading r;
+        Ask ask = {diag_, nbt::app::Diag::kOk, 0, now};
+        r.status = reader.read(ask, now, &r.percent);
+        if (ask.last == nbt::app::Diag::kCancelled) return;
+        r.source = reader.source();
         r.sequence = ++sequence;
         // Aged from when it was asked, not when the answer came: an answer
         // held up (the app suspended mid-request) is as old as its question,
         // so it can't pass for a fresh reading after a resume (review F12).
-        r.at = tried;
-        if (st == nbt::app::Diag::kOk) r.status = engine::parse(answer, size <= sizeof answer ? size : 0, &r.percent);
-        else if (st == nbt::app::Diag::kRefused) r.status = engine::Status::NotAllowed;
-        else if (st == nbt::app::Diag::kNoChannel) r.status = engine::Status::NoChannel;
-        else if (st == nbt::app::Diag::kBusy) r.status = engine::Status::Busy;  // another tester (MHD's logger) has the gateway
-        else r.status = engine::Status::NoAnswer;
+        r.at = ask.sent;
         if (engine::breaks_run(r.status)) ++failures;
         r.failures = failures;
-        if (r.status != logged) {  // each change once, for on-car diagnosis
-          logged = r.status;
-          nbt::app::log_info("engine ethanol: status %d (diag %d via %d, %u bytes)", int(r.status), int(st),
-                             int(diag_.last_via()), unsigned(size));
+        if (r.status != logged || r.source != logged_source) {  // each change once, for on-car diagnosis
+          logged = r.status; logged_source = r.source;
+          nbt::app::log_info("engine ethanol: status %d, source %d (diag %d via %d, %u bytes)", int(r.status),
+                             int(r.source), int(ask.last), int(diag_.last_via()), unsigned(ask.size));
         }
         if (r.status == engine::Status::Ok) nbt::app::log_debug("engine ethanol E%u", r.percent);
         pthread_mutex_lock(&mu_);

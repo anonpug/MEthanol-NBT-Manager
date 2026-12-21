@@ -43,6 +43,15 @@ test: $(test_bins) test-package
 	@set -e; for suite in $(test_bins); do "$$suite"; done
 	@echo "All MEthanol portable test suites passed"
 
+# The same portable, screen and settings-file tests with memory-error and
+# undefined-behavior detection, in their own build directory. Any finding fails.
+asan_flags := -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all
+.PHONY: test-asan
+test-asan:
+	$(MAKE) BUILD_DIR=$(call q,$(BUILD_DIR)-asan) CFLAGS=$(call q,$(asan_flags)) \
+		CXXFLAGS=$(call q,$(asan_flags)) LDFLAGS=$(call q,$(asan_flags)) test test-ui
+	SANITIZE=$(call q,$(asan_flags)) sh tests/run_preference_store.sh
+
 # The declaration and ABI reader tests need neither an SDK nor a compiler.
 test-package: tests/test_package_contract.py tools/check_package.py release/package.args src/theme.hpp
 	$(PYTHON) -B $<

@@ -42,7 +42,7 @@ MEthanol opens in **NBT Manager → App Manager**, not in BMW’s **My Vehicle**
 
 1. Download the `.nbt` package for your head unit (`MEthanol-<version>.nbt` for NBT Evo, `MEthanol-<version>-x86.nbt` for the original NBT) from the [current release](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.5.0-beta.1), not the source ZIP. The published package is signed with the maintainer’s key and only installs on cars that already trust that key. For a car that doesn’t, [build and sign your own package](docs/DEVELOPMENT.md#package-for-your-car).
 2. With the car parked, open **More → Downloads** in the [paired NBT Manager phone app](https://github.com/NBTFoundry/mobile-app), select the `.nbt` file, and approve the install on iDrive.
-3. Open **MEthanol** from **App Manager**. Enable car data and MHD engine diagnostics if you want automatic readings. You can enter either value by hand instead.
+3. Open **MEthanol** from **App Manager**. Enable car data and engine data if you want automatic readings. You can enter either value by hand instead.
 
 **Beta: use while parked.** Check your tank size, pump labels, and planned blend before adding fuel. Settings are saved in a file of their own for each settings format, so going back to an older build and changing settings there no longer erases them ([details](docs/preference-storage.md)). [Vehicle testing for this release](docs/ON-CAR-VALIDATION.md#all-head-units-050-beta1-sequence-37) is still open.
 
@@ -61,7 +61,7 @@ It's view only: targets and fills are still set on iDrive. MEthanol has to be ru
 
 ## Features at a glance
 
-- **Live readings or manual entry.** The car supplies fuel level. A supported MHD flex-fuel tune supplies its active E%, which is not an independent fuel test. Manual entry works without MHD.
+- **Live readings or manual entry.** The car supplies fuel level. A supported MHD flex-fuel tune supplies its active E%, which is not an independent fuel test. Without MHD, the app looks for the engine's own ethanol value and says that it isn't MHD's; few engines are expected to give one, so check it against a known fill before relying on it. Manual entry works on every car.
 - **Saved setup.** Keep up to three pump profiles and four custom target buttons. US gallons and BMW Orange are the defaults; switch to liters or choose a different accent.
 - **Fill progress and recent history.** See progress when iDrive reports the level rising. History keeps up to eight fills and can compare a planned blend with the engine’s reading. Pump suggestions are estimates; each applies only to the station that fill used, and only while its pump values are unchanged. They hold only if the pumps gave the planned amounts, because the car's fuel level measures the total, not the split. Verify the pump value before applying one.
 - **Target limit.** `Max blend (tune)` caps the target you can select and the blend a plan ends at, including one the tolerance setting would move above it.

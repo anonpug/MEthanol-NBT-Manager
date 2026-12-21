@@ -14,6 +14,19 @@ The tests cover blend math with distinct and in-place inputs, fill modes, profil
 
 Run `bash tests/run_preference_store.sh` for storage tests, including simulated write, sync, and rename failures.
 
+`make test-asan NBT_SDK_DIR=/absolute/path/to/sdk` runs the portable, screen and storage tests again with memory-error and undefined-behavior detection (GCC's AddressSanitizer and UBSan), in `build-asan`. It takes about four minutes; any finding fails it.
+
+## Check a package with NBT Manager's own checker
+
+`tools/verify_package.sh` packages a built program with NBT Manager's `tools/package.py` and reads it back with its `nbt-verify`, using a throwaway key it makes and deletes. It needs NBT Manager's checkout (0.50.3) with `make "$PWD/build/nbt-verify"` run in it, `zstd` and `openssl`:
+
+```sh
+tools/verify_package.sh /path/to/manager /path/to/manager/build/nbt-verify build/methanol
+tools/verify_package.sh /path/to/manager /path/to/manager/build/nbt-verify build-x86/methanol qnx6.5-x86
+```
+
+To check a finished, signed release instead, set `PACKAGE` to the `.nbt` file and `PUBLIC_KEY` to the public key it is signed for. The private key is never needed.
+
 ## Build the car program
 
 Keep the checkout, `BUILD_DIR`, the SDK and the toolchain in folders whose paths have no spaces: `make` splits paths at spaces, so the SDK-based targets stop with a message naming the path instead of building.

@@ -2,7 +2,8 @@
 # Unsigned description for Manager's tools/package.py (one argument per line).
 # Fuel planner, a native QNX program (no runner) since 0.3.0. Reads iDrive's
 # sensors.fuel (fuel level) and, through the diagnostics channel, only the
-# engine computer's MHD monitor block (2C 88 01) for the tune's ethanol.
+# engine computer: MHD's monitor block (2C 88 01) for the tune's ethanol and,
+# without MHD, its own ethanol value (22 550D or OBD 01 52, class read).
 # `companion` is its read-only page in the phone app (src/phone_page.hpp).
 # mhd-monitor needs bridge 1.24: NBT Manager 0.45.0 or later.
 --app
@@ -18,7 +19,7 @@ status,live-settings,car-data,diag,companion
 --bridge-cds
 sensors.fuel
 --bridge-diag
-12:mhd-monitor
+12:read+mhd-monitor
 --setting
 accent|Accent color|orange|orange,blue,green,lavender,rose
 --setting
@@ -28,7 +29,7 @@ MEthanol ethanol blend planner. Pump values are entered by hand.
 --text
 Reads the fuel level from the car (sensors.fuel) when car data is allowed.
 --text
-Reads the tune's ethanol from the engine (MHD monitor, read only) when allowed.
+Reads the ethanol from the engine (MHD's value, else the engine's own; read only) when allowed.
 --text
 Shows the readings and recipes in the phone app (view only) when allowed.
 # The icon and name shown in App Manager (paths from the repository root).

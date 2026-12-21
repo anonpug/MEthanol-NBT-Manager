@@ -14,11 +14,12 @@ import struct
 import sys
 
 # car-data is optional and limited to the fuel level (iDrive sensors.fuel);
-# diag is optional and limited to the engine's MHD monitor block (2C 88 01).
+# diag is optional and limited to reading the engine: MHD's monitor block
+# (2C 88 01) and, without MHD, the engine's own ethanol value (class read).
 # companion is optional: the read-only page in the phone app.
 # The vehicle payload is a native QNX program, so no runner.
 EXPECTED = {"app": "methanol", "compat": "nbt_6.5_armv7", "bridge": "1.24", "bridge-cds": "sensors.fuel",
-            "bridge-diag": "12:mhd-monitor",
+            "bridge-diag": "12:read+mhd-monitor",
             # The approved branding, so a package built from this file alone (the
             # catalog's @release/package.args) carries the icon and name too.
             "icon": "release/icon.png", "name": "MEthanol"}
