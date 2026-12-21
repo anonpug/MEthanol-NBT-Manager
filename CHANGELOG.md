@@ -2,6 +2,18 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## Unreleased
+
+Fixes from the 0.4.0-beta.13 review (B13-01 to B13-03). Not yet built or tested on the car.
+
+- **Delayed fuel-level messages after NBT Manager restarts its feed:** a level that contradicts the one in use now counts only once messages agreeing with it have stood for 10 seconds. Before, a second delayed message at the same old level counted as confirmation, so two stale messages could plan a fill bigger than the tank's free space. A genuine new level still counts after 10 seconds, whatever gaps its sequence numbers have.
+- **A refill while the app was closed:** the app now saves the lowest settled fuel level it tracks. After a restart, a level above it (even exactly back at an earlier fill's level) is recognized as a refill: an earlier fill's History check ends instead of being verified with the new tank's blend, and no pump estimate is made from it. Settings from beta.13 don't have this level, so a pending check from beta.13 ends at the first level after updating.
+- **Manual ethanol after an unplanned refill:**
+  - While a rise of 1 L or more is still settling, **Start fill** waits (*Fuel level rose: wait for it to settle.*) instead of planning with the old Manual value. Once settled, Ethanol in tank needs entering again, as in beta.13.
+  - After a restart, a level 1 L or more above the saved one is treated the same way. Settings from beta.13 have no saved level, so with Manual ethanol, Ethanol in tank needs entering once after updating.
+  - Ordinary fuel use and brief higher readings still leave the Manual value in use. Auto ethanol is unchanged.
+- **Settings:** saved to a new file, `methanol-settings-v13.bin` (record `MEWD`, the same layout with the saved level in its last word). beta.13's file is read once and never written, so rolling back keeps beta.13's own settings.
+
 ## [0.4.0-beta.13](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.13)
 
 Package sequence: **32**. Package SHA-256 `f8489749b516a03f039fe36a8200e2bac9cfe7543dfbe30293216360701b8ea6`. Fixes from the 0.4.0-beta.12 review (B12-01 to B12-19). Not yet tested on the car.
