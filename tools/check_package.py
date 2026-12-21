@@ -15,6 +15,7 @@ import sys
 
 # car-data is optional and limited to the fuel level (iDrive sensors.fuel);
 # diag is optional and limited to the engine's MHD monitor block (2C 88 01).
+# companion is optional: the read-only page in the phone app.
 # The vehicle payload is a native QNX program, so no runner.
 EXPECTED = {"app": "methanol", "compat": "nbt_6.5_armv7", "bridge": "1.24", "bridge-cds": "sensors.fuel",
             "bridge-diag": "12:mhd-monitor",
@@ -22,7 +23,7 @@ EXPECTED = {"app": "methanol", "compat": "nbt_6.5_armv7", "bridge": "1.24", "bri
             # catalog's @release/package.args) carries the icon and name too.
             "icon": "release/icon.png", "name": "MEthanol"}
 CAPS = {"bridge-uses": ("show", "controller"),
-        "bridge-optional": ("status", "live-settings", "car-data", "diag")}
+        "bridge-optional": ("status", "live-settings", "car-data", "diag", "companion")}
 SETTINGS = {"accent": ("orange", ("orange", "blue", "green", "lavender", "rose")),
             "debug_log": ("off", ("off", "on"))}
 REPEATED = {"setting", "property", "text"}

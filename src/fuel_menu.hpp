@@ -9,6 +9,7 @@
 #include "engine_ethanol.hpp"
 #include "workspace.hpp"
 #include "nbt/ui/nav.hpp"
+#include "phone_page.hpp"
 
 namespace methanol {
 
@@ -691,6 +692,37 @@ class FuelMenu {
     return true;
   }
 
+  // The recipe each other target button would give with the same fill, pumps
+  // and limits: the planner's own answer with only the target replaced, put
+  // back before returning.
+  void phone_blends(PhonePage& page, const me_view& current) {
+    const double target = model_.prefs().target;
+    bool titled = false;
+    for (unsigned i = 0; i < Workspace::Buttons; ++i) {
+      const unsigned t = x_.buttons[i];
+      bool listed = fabs(target - t) < 1e-9;
+      for (unsigned j = 0; j < i; ++j) listed = listed || x_.buttons[j] == t;
+      if (listed) continue;
+      if (!titled) { page.title("Other blends"); titled = true; }
+      if (t > x_.max_blend) { page.text("E%u: above Max blend E%u", t, x_.max_blend); continue; }
+      model_.state.prefs.target = t;
+      const me_view v = live_view();
+      char near[48] = "", f[32], g[32], total[32];
+      if (adjusted(v, model_.prefs())) snprintf(near, sizeof near, " (makes %s)", blend(v.input.target_pct, f));
+      if (v.phase == ME_READY) {
+        me_format_fuel_volumes(v.result.flex, v.result.gas, model_.prefs().units, f, g, total, sizeof f);
+        page.text("E%u%s: %s flex + %s gasoline", t, near, f, g);
+      } else if (v.phase == ME_ALREADY_IN_BAND) {
+        page.text("E%u: nothing to add", t);
+      } else {
+        const char *what = NULL, *detail = NULL;
+        no_plan_reason(v, current, &what, &detail);
+        page.text("E%u: %s", t, what);
+      }
+    }
+    model_.state.prefs.target = target;
+  }
+
   // The flex and gas amounts Start fill would hold, as the dashboard shows
   // them (0 = none): what a press is bound to besides its label.
   // The dashboard shows the pump question with its amounts: the wait's own
@@ -797,6 +829,71 @@ class FuelMenu {
       d.planned = planned_;
     }
     drawn_key_ = key_now();
+  }
+
+  // The phone app's page (phone_page.hpp): what the dashboard shows now, plus
+  // the recipes for its other target buttons. It follows update_dashboard()'s
+  // rules for when a recipe may be shown. It reads the state of the last
+  // refresh() and records nothing: what the phone shows never counts as seen
+  // on the car's screen.
+  void phone_page(PhonePage& page) {
+    page.count = 0;
+    const me_view current = me_get_readings(&model_.state, now_);
+    const me_prefs& p = model_.prefs();
+    char a[32], b[32], c[32];
+    page.title("MEthanol");
+    if (current.has_ethanol) {
+      page.bar(current.ethanol, "Ethanol in tank: %s, %s", percent(current.ethanol, a),
+               p.ethanol_manual ? "entered by hand" : e_wait_ && !after_fill_ ? "from the engine, not settled yet" : "from the engine");
+    } else page.text("Ethanol in tank: -- (%s)", p.ethanol_manual ? "not entered" : ethanol_short());
+    if (current.has_level) {
+      const char* const from = p.level_manual ? "entered by hand" : "from the car";
+      if (p.capacity > 0)
+        page.bar(current.remaining * 100. / p.capacity, "Fuel in tank: %s of %s, %s", volume(current.remaining, a),
+                 volume(p.capacity, b), from);
+      else page.text("Fuel in tank: %s, %s", volume(current.remaining, a), from);
+    } else page.text("Fuel in tank: -- (%s)", p.level_manual ? "not entered" : level_short());
+    page.text("Target: %s, %s", blend(p.target, a),
+              model_.mode() == Workspace::Mode::Minimum ? "minimum fill" :
+              model_.mode() == Workspace::Mode::Partial ? "partial fill" : "full tank");
+
+    const bool paused_now = paused();
+    const me_view live = live_view();
+    const bool conflict = live.phase == ME_TANK_CAPACITY_CONFLICT;
+    const bool last = last_shown() && !conflict;
+    const bool awaiting = !last && awaiting_level() && !conflict;
+    const me_view& v = last ? last_view_ : held_ && !paused_now ? held_view_ : live;
+    if (paused_now) {
+      page.title("Plan paused");
+      page.text("%s", paused_for_level() ? kPausedNoLevel : "Check Tank size.");
+      return;
+    }
+    if (awaiting || (!last && v.phase != ME_READY && v.phase != ME_ALREADY_IN_BAND)) {
+      const char *what = NULL, *detail = NULL, *footer = NULL;
+      if (awaiting) awaiting_reason(&what, &detail, &footer);
+      else no_plan_reason(v, current, &what, &detail);
+      page.title("No recipe now");
+      page.text("%s%s%s", what, detail ? ": " : "", detail ? detail : "");
+    } else {
+      page.title("%s %s", last ? "Last plan:" : held_ ? "Fueling: add for" : "Add for", blend(v.input.target_pct, a));
+      if (!last && !held_ && v.phase == ME_ALREADY_IN_BAND) page.text("Already within tolerance: nothing to add.");
+      else {
+        me_format_fuel_volumes(v.result.flex, v.result.gas, p.units, a, b, c, sizeof a);
+        char pump[32];
+        page.text("Flex fuel (%s): %s", blend(v.input.flex_pct, pump), a);
+        page.text("Gasoline (%s): %s", blend(v.input.gas_pct, pump), b);
+        page.text("Total: %s", c);
+      }
+      if (last) page.text("%s", kLastPlan);
+      if (held_ && !p.level_manual && current.has_level) {
+        const double planned = v.result.flex + v.result.gas, added = current.remaining - v.remaining;
+        if (planned > 0 && added >= 0.1)
+          page.bar(added * 100. / planned, "Added so far: %s of %s", volume(added, a), volume(planned, b));
+      }
+    }
+    if (!held_ && !last && !awaiting && !conflict && current.has_ethanol && current.has_level) phone_blends(page, current);
+    if (p.history_count && p.history[0].status == ME_FILL_VERIFIED)
+      page.text("Last checked fill: planned E%.0f, engine E%.0f", p.history[0].predicted_mp / 1000., p.history[0].measured_mp / 1000.);
   }
 
   Level level() const {
