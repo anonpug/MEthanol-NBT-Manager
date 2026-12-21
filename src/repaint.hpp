@@ -27,4 +27,28 @@ bool repaint_frame(Window& window, Page& page, uint64_t now, Pixels layout) {
                                        static_cast<int>(window.frame().height), window.frame().stride, layout);
 }
 
+// On the original NBT a display can refuse a frame for a moment (its window
+// hidden for the reversing camera, say). The app keeps running and posts the
+// frame again a few times a second, and gives up only when kTries in a row,
+// each at least kGapMs after the last, were refused. A paused app's time
+// doesn't count: only tries do.
+class RefusedFrames {
+ public:
+  static const uint64_t kGapMs = 250;
+  static const unsigned kTries = 40;  // about 10 s
+  // After a refused frame: false once it's time to give up.
+  bool wait(uint64_t now) {
+    if (!tries_ || now - last_ >= kGapMs) { ++tries_; last_ = now; }
+    return tries_ < kTries;
+  }
+  bool due(uint64_t now) const { return tries_ && now - last_ >= kGapMs; }
+  bool waiting() const { return tries_ != 0; }
+  bool first() const { return tries_ == 1; }
+  void shown() { tries_ = 0; }
+
+ private:
+  unsigned tries_ = 0;
+  uint64_t last_ = 0;
+};
+
 }  // namespace methanol

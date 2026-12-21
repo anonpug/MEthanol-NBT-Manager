@@ -175,6 +175,7 @@ int main(int argc, char** argv) {
   // The car's fuel level can change with no input (while fueling).
   uint64_t live_checked = 0;
 #endif
+  methanol::RefusedFrames refused;
   for (;;) {
     const uint64_t now = nbt::app::monotonic_ms();
     bool changed = false;
@@ -286,17 +287,21 @@ int main(int argc, char** argv) {
 #endif
     // A heartbeat, debug setting or ignored knob movement is not a frame.
     // Multiple edits/SHOW in a single batch cost at most one full repaint.
-    if (needs_frame || show_requested) {
+    if (needs_frame || show_requested || refused.due(now)) {
       if (lifecycle.stopping()) break;
-      if (!repaint(window, page, now)) {
+      if (repaint(window, page, now)) {
+        refused.shown();
+        if (!settings_visible) preview.frame_presented();  // the fueling button a press now means
+        else preview.settings_presented();               // a warning on a settings page now seen
+      } else if (!window.video().cpu_only() || !refused.wait(now)) {
         nbt::app::log_info("dashboard repaint failed (%dx%d); stopping", window.width(), window.height());
         return 1;
+      } else if (refused.first()) {
+        nbt::app::log_info("the display refused a frame; trying again");
       }
-      if (!settings_visible) preview.frame_presented();  // the fueling button a press now means
-      else preview.settings_presented();               // a warning on a settings page now seen
     }
     needs_frame = false;
-    if (show_requested) nbt::app::log_debug("SHOW: dashboard repainted");
+    if (show_requested && !refused.waiting()) nbt::app::log_debug("SHOW: dashboard repainted");
     if (!wait_for_work(window, false)) return 1;
   }
 

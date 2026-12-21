@@ -92,8 +92,8 @@ int me_confirm(me_state *s,unsigned active,unsigned pump,unsigned tank,uint64_t 
 static int fresh(const me_sample *x,uint64_t now,uint64_t opened,unsigned max_age){
  return x->valid && x->at>=opened && x->at<=now && now-x->at<max_age && range(x->value,0,100);
 }
-/* Strict, bounded decoder for the documented sensors.fuel object. Unknown
- * fields, duplicate fields, error responses and non-JSON values fail closed. */
+/* Strict, bounded decoder for the documented sensors.fuel object. Duplicate
+ * fields, a missing tanklevel, error responses and non-JSON values fail closed. */
 static const char *skip_ws(const char *p){while(*p==' '||*p=='\t'||*p=='\r'||*p=='\n')++p;return p;}
 static int token(const char **p,const char *s){size_t n=strlen(s);*p=skip_ws(*p);if(strncmp(*p,s,n))return 0;*p+=n;return 1;}
 /* iDrive declares reserve as a signed int (%d); the volumes are unsigned. */
@@ -105,18 +105,29 @@ static int fuel_number(const char **p,double *value,int signed_ok){
  if(*b=='.'){++b;if(*b<'0'||*b>'9')return 0;while(*b>='0'&&*b<='9')++b;}
  n=strtod(a,&end);if(end!=b||!range(n<0?-n:n,0,100000))return 0;*p=b;*value=n;return 1;
 }
+/* A field this app doesn't use: "name": number. */
+static int other_field(const char **p){
+ const char *a=skip_ws(*p),*b;double v;
+ if(*a!='"')return 0;
+ for(b=a+1;(*b>='a'&&*b<='z')||(*b>='A'&&*b<='Z')||(*b>='0'&&*b<='9')||*b=='_';++b){}
+ if(b==a+1||*b!='"')return 0;
+ *p=b+1;return token(p,":")&&fuel_number(p,&v,1);
+}
+/* tanklevel is required, once; range and reserve are checked when present.
+ * The registered format comes from one iDrive build, so a build that leaves
+ * one of those out, or adds a number of its own, still gives its level. */
 int me_parse_fuel_liters(const char *payload,double *liters){
  const char *p=payload;unsigned i,seen=0,bit;double v,l=0;
  if(!p||!liters)return 0;
  for(i=0;i<256 && p[i];++i){}
  if(i==256||!token(&p,"{")||!token(&p,"\"fuel\"")||!token(&p,":")||!token(&p,"{"))return 0;
- for(i=0;i<3;i++){
-  if(token(&p,"\"tanklevel\""))bit=1;else if(token(&p,"\"range\""))bit=2;else if(token(&p,"\"reserve\""))bit=4;else return 0;
+ do{
+  if(token(&p,"\"tanklevel\""))bit=1;else if(token(&p,"\"range\""))bit=2;else if(token(&p,"\"reserve\""))bit=4;else bit=0;
+  if(!bit){if(!other_field(&p))return 0;continue;}
   if((seen&bit)||!token(&p,":")||!fuel_number(&p,&v,bit==4))return 0;
   seen|=bit;if(bit==1)l=v;
-  if(i<2&&!token(&p,","))return 0;
- }
- if(!token(&p,"}")||!token(&p,"}")||*skip_ws(p)||!range(l,0,200))return 0;
+ }while(token(&p,","));
+ if(!(seen&1)||!token(&p,"}")||!token(&p,"}")||*skip_ws(p)||!range(l,0,200))return 0;
  *liters=l;return 1;
 }
 /* iDrive and the collector have separate lifetimes. Never refresh the
