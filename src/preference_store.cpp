@@ -268,6 +268,30 @@ int create_stage(const Directory& folder, char (&stage)[StageBytes]) {
   return -1;
 }
 
+// Copies kName to kDamagedName through a stage file; 0 or an errno value.
+int keep_damaged(const Directory& folder) {
+  const int in = folder.open_file(kName, O_RDONLY);
+  if (in < 0) return errno ? errno : EIO;
+  char stage[StageBytes];
+  const int out = create_stage(folder, stage);
+  if (out < 0) { const int failure = errno ? errno : EIO; (void)close(in); return failure; }
+  int failure = 0;
+  unsigned char block[512];
+  for (;;) {
+    const ssize_t n = read(in, block, sizeof(block));
+    if (n < 0 && errno == EINTR) continue;
+    if (n < 0 || static_cast<size_t>(n) > sizeof(block)) { failure = n < 0 && errno ? errno : EIO; break; }
+    if (!n) break;
+    if (!write_all(out, block, static_cast<size_t>(n))) { failure = errno ? errno : EIO; break; }
+  }
+  if (!failure && interrupted_sync(out)) failure = errno ? errno : EIO;
+  if (close(out) && !failure) failure = errno ? errno : EIO;
+  (void)close(in);
+  if (!failure && folder.replace(stage, kDamagedName)) failure = errno ? errno : EIO;
+  if (failure) folder.remove_stage(stage);
+  return failure;
+}
+
 }  // namespace
 
 Result load(Launch launch, Workspace& startup) {
@@ -332,9 +356,12 @@ Result save(Launch launch, const Workspace& current) {
   if (!folder.attach()) return result(Status::InvalidDirectory);
   const Result entry = gated_result(folder);
   if (entry.status != Status::Ok && entry.status != Status::Missing) return entry;
-  // The damaged file this launch found: kept aside, never written over.
+  // The damaged file this launch found: a copy is kept aside before the new
+  // record replaces it. kName itself stays until then, so a save that fails
+  // (or power lost) never lets the next launch fall back to an older file.
   if (damaged && entry.status == Status::Ok) {
-    if (folder.replace(kName, kDamagedName)) return result(Status::IoError, errno);
+    const int failure = keep_damaged(folder);
+    if (failure) return result(Status::IoError, failure);
     damaged = false;
   }
   char stage[StageBytes];

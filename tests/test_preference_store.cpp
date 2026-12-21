@@ -245,6 +245,17 @@ int main() {
     snprintf(damaged, sizeof damaged, "%s/methanol-settings-v13.damaged", dir);
     output(file, encoded, sizeof(encoded));
     assert(load(Launch::UserApp, startup).status == Status::InvalidPreferences);
+    // A save that fails leaves the damaged file where it is: the next launch
+    // still finds it, never an older version's file instead.
+    const Fault failing[] = {NoSpace, SyncBefore, RenameFailed};
+    for (Fault inject : failing) {
+      record(inject);
+      const Result failure = save(Launch::UserApp, preferences);
+      watching = false;
+      assert(failure.status == Status::IoError);
+      no_staged_entries(dir);
+      assert(load(Launch::UserApp, startup).status == Status::InvalidPreferences);
+    }
     assert(save(Launch::UserApp, preferences).status == Status::Ok);
     unsigned char kept[sizeof(encoded)];
     const int fd = open(damaged, O_RDONLY);
