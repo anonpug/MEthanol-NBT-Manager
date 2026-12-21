@@ -258,10 +258,10 @@ void car_fuel_level_stays_current() {
   assert(d.ui.level() == FuelMenu::Level::Unreadable && same(d.value("Fuel in tank"), "Unreadable"));
   assert(same(d.dashboard().remaining, "--"));
   // More fuel than the tank holds: say so instead of planning with it.
-  d.feed.set(3, 70); now += 100; d.draw();
+  d.feed.set(6, 70); now += 100; d.draw();
   assert(d.ui.level() == FuelMenu::Level::TooHigh && same(d.value("Fuel in tank"), "Above tank size"));
   d.press("Tank size"); d.turn(4); d.key(kNavSelect);  // 15.90 -> 16.30 gal = 61.7 L
-  d.feed.set(4, 61); now += 100; d.draw();
+  d.feed.set(7, 61); now += 100; d.draw();
   assert(d.ui.level() == FuelMenu::Level::Ready && same(d.value("Fuel in tank"), "16.11 gal"));
   {
     Dial off; off.feed.on = false; off.feed.set(1, 30);
@@ -1550,7 +1550,7 @@ void engine_ethanol_settings() {
     d.press("Ethanol source");
     // B15-07: kept across a restart while Auto was on, it is where the editor starts.
     assert(!same(d.value("Ethanol in tank"), "E25"));
-    d.press("Ethanol in tank"); d.key(kNavSelect);
+    d.press("Ethanol in tank"); d.draw(); d.key(kNavSelect);       // shown, then confirmed
     assert(same(d.value("Ethanol in tank"), "E25"));
     // Without an engine feed (module and desktop builds) the record means Manual.
     Dial m; m.ui.use_store(&old);

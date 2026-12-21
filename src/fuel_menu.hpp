@@ -3267,7 +3267,12 @@ class FuelMenu {
         // An entry settles Manual; Auto still owes the engine's new blend.
         if (ok && (e_wait_ || after_fill_ || level_unsure_) && !stale_wait_) auto_pending_ = true;
         if (ok) { e_wait_ = false; mismatch_ = false; ask_split_ = false; manual_stale_ = false; stale_wait_ = false; }  // the blend, entered after the fill
-        if (ok) { unlogged_low_ = -1; low_restored_ = false; }  // watched from the level it was entered at
+        if (ok) {  // watched from the level it was entered at (saved with it)
+          const me_view lr = me_get_readings(&model_.state, now_);
+          unlogged_low_ = lr.has_level && !lr.capacity_conflict && !model_.prefs().level_manual && level_read_now()
+                              ? lr.remaining : -1;
+          low_restored_ = false;
+        }
         // Entered once the fill is over, it is that fill's blend from now on:
         // a later fill counts from it, never from a plan's estimate it replaced.
         if (ok && !after_fill_) fill_blend_ = value;
