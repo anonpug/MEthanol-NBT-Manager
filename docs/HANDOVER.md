@@ -5,7 +5,7 @@ This document lets another worker continue from the GitHub repository alone. It 
 ## Where things stand
 
 - **Released:** [0.5.0-beta.1](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.5.0-beta.1), sequence 37, tag at `dc621c7`. Two packages: NBT Evo (`qnx6.5-armv7le`) and original NBT (`qnx6.5-x86`). Not yet tested on a car.
-- **Work in progress:** branch `fix/050b1-review`, based on `dc621c7`. Every commit on it passes all host tests listed under [Tests](#tests); both car programs (`check-native`, ARM and x86) were last built and checked at `06f77b8`, which includes every source change except F6's one-line editor fix. Nothing on it is merged, signed or published.
+- **Work in progress:** branch `fix/050b1-review` (draft [PR #78](https://github.com/anonpug/MEthanol-NBT-Manager/pull/78)), based on `dc621c7`. Every commit on it passes all host tests listed under [Tests](#tests), and at `3cf8227` both car programs (ARM and x86) built and passed `check-native`. Nothing on it is merged, signed or published.
 - **Next release:** 0.5.0-beta.2, **sequence 38** (higher than every package so far). The owner asked for the review findings to be confirmed and fixed, then merged, built and published.
 
 ## The review being fixed
@@ -33,6 +33,15 @@ An external source review of `cbcd8e2` (PR #76) found the items below. "Confirme
 | F11 | Unlogged refill with the old E still reported plans at once | Open (document the limit; consider a hold) |
 | F12 | An engine reply queued during suspend is stamped fresh | **Fixed** (`src/app_ui.hpp`: a reading is dated from its request, `r.at = tried`). No automated test: the engine thread runs only on the car; the host tests use a fake feed. A threaded test with the SDK `Diag` and a mock channel would cover it |
 | Lower | History rounds very small fills to 0.0; CI has no native or screen-fit gate | History: **fixed** (two decimals when an amount would show 0.0; `review_history_small_amounts`). CI gate: open (needs the SDK and toolchain in CI) |
+
+### Suggested order for what's left
+
+1. **F10** and **F4** (fuel attribution across Cancel and restart), the same family as F1/F3/F5. Reuse the pattern there: end a check or mark Manual E stale through fields already saved, not new flags.
+2. **Gate 2 / F9** together: tell a fresh first run and a damaged or unreadable save apart from a normal load, and hold plans until Tank size (and Max blend) is confirmed. Keep the damaged file instead of overwriting it.
+3. **F8**: add the late, error and adjusted messages as scenes in `every_page_fits_each_screen`, then shorten or wrap whatever is cut, putting the instruction first.
+4. **F11**: document the limit in the README; optionally hold plans after a large unlogged rise in Auto until the engine's E% moves.
+5. **CI**: a separate job with the pinned SDK and toolchain for `test-ui` and both `check-native` targets.
+6. Release 0.5.0-beta.2 as below.
 
 ### Notes for the open items
 
