@@ -5044,6 +5044,92 @@ void b12_08_beta11_records() {
   }
 }
 
+// ---- 0.4.0-beta.13 review: failure and control cases per finding ----
+// B13-01: neither one nor two stale levels after a feed restart authorize a recipe;
+// a genuine recovery with gaps in its numbers still counts.
+void b13_01_stale_levels_after_restart() {
+  for (int stale = 1; stale <= 2; ++stale) {
+    FakeEngine engine; Dial d(&engine);
+    d.feed.set(21, 20); engine.set(10); now += 1000; d.dashboard();
+    now += 1000; d.feed.set(22, 20); engine.set(10); d.dashboard();
+    for (uint64_t s = 23; s <= 42; ++s) { now += 1000; d.feed.set(s, 50); engine.set(10); d.dashboard(); }
+    for (uint64_t s = 1; s <= 20; ++s) { now += 1000; d.feed.set(s, 50); engine.set(10); d.dashboard(); }
+    press_fuel(d); assert(!d.ui.plan_held());
+    for (int k = 0; k < stale; ++k) { now += 1000; d.feed.set(21 + k, 20); engine.set(10); d.dashboard(); }
+    press_fuel(d); assert(!d.ui.plan_held());
+    d.open(FuelMenu::Tank); assert(same(d.value("Fuel in tank"), "13.21 gal"));
+  }
+  {  // control: a genuine new level, numbers with gaps, counts once it has held
+    FakeEngine engine; Dial d(&engine);
+    d.feed.set(500, 50); engine.set(10); now += 1000; d.dashboard();
+    for (uint64_t s = 1; s <= 30; s += 2) { now += 1000; d.feed.set(s, 50); engine.set(10); d.dashboard(); }
+    for (uint64_t s = 31; s <= 61; s += 2) { now += 1000; d.feed.set(s, 30); engine.set(10); d.dashboard(); }
+    d.open(FuelMenu::Tank); assert(same(d.value("Fuel in tank"), "7.93 gal"));
+  }
+}
+// B13-02: a refill made while the app was closed never verifies the earlier
+// fill, below, at or above its level; with no refill the check carries on.
+static void b13_02_run(int to, unsigned e, bool restart, bool expect_verified) {
+  MemoryStore store; FakeEngine engine;
+  Dial d(&engine); d.ui.use_store(&store);
+  auto_partial_done(d, engine);
+  now += 1000; d.feed.set(2, 40); engine.set(10); settle(d, &engine);
+  if (to != 40 || !expect_verified) { engine.fail(kNoE); now += 1000; d.feed.set(3, 12); quiet(d, 135); }
+  if (!restart) {
+    now += 1000; d.feed.set(4, to); engine.set(e); settle(d, &engine);
+    drive(d, engine, e, 200000);
+    assert(verified(d) == expect_verified);
+    return;
+  }
+  FakeEngine e2; Dial r(&e2); r.ui.use_store(&store);
+  now += 1000; r.feed.set(1, to); e2.set(e); r.dashboard();
+  drive(r, e2, e, 200000);
+  assert(verified(r) == expect_verified);
+  if (!expect_verified) assert(r.ui.extras().suggest_flex < 0);
+}
+void b13_02_restart_refill_to_peak() {
+  b13_02_run(40, 16, true, false);    // back to the fill's level
+  b13_02_run(35, 17, true, false);    // below it
+  b13_02_run(45, 15, true, false);    // above it
+  b13_02_run(40, 16, false, false);   // control: the same without a restart
+  b13_02_run(40, 30, true, true);     // control: restart, nothing used or added
+}
+// B13-03: Manual ethanol isn't used after a refill nobody logged, early or
+// after a restart; ordinary use and brief noise leave it in use.
+void b13_03_unlogged_refill_early_and_restart() {
+  {  // early: the 40 L reading not settled yet
+    FakeEngine engine; Dial d(&engine);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    manual_ethanol_e10(d); quiet(d, 30);
+    partial(d, 30, 20);
+    now += 1000; d.feed.set(2, 40); d.dashboard(); now += 1000; d.dashboard();
+    press_fuel(d); assert(!d.ui.plan_held());
+  }
+  {  // restart: closed at 20 L, relaunched at 40 L
+    MemoryStore store; FakeEngine engine;
+    {
+      Dial d(&engine); d.ui.use_store(&store);
+      d.feed.set(1, 20); engine.set(10); now += 1000;
+      manual_ethanol_e10(d); quiet(d, 30);
+      partial(d, 30, 20); now += 1000; d.dashboard();
+    }
+    Dial r(&engine); r.ui.use_store(&store);
+    now += 1000; r.feed.set(1, 40); r.dashboard();
+    for (int i = 0; i < 10; ++i) { now += 3000; r.dashboard(); }      // 30 s at 40 L
+    press_fuel(r); assert(!r.ui.plan_held());
+    r.open(FuelMenu::Tank); assert(!same(r.value("Ethanol in tank"), "E10"));
+  }
+  {  // control: fuel used, and a brief higher reading, keep E10 in use
+    FakeEngine engine; Dial d(&engine);
+    d.feed.set(1, 30); engine.set(10); now += 1000;
+    manual_ethanol_e10(d); quiet(d, 30);
+    now += 1000; d.feed.set(2, 20); quiet(d, 30);                      // driven
+    now += 1000; d.feed.set_l(3, 20.6); d.dashboard(); now += 1000; d.feed.set(4, 20); quiet(d, 30);
+    partial(d, 30, 20); now += 1000; d.dashboard();
+    press_fuel(d); assert(d.ui.plan_held());
+  }
+}
+
 int main(int argc, char** argv) {
   if (argc > 1 && !strncmp(argv[1], "--only=", 7)) only = argv[1] + 7;
   else if (argc > 1) out_dir = argv[1];
@@ -5284,6 +5370,9 @@ int main(int argc, char** argv) {
   RUN(b12_18_small_flex_share);
   RUN(b12_19_edited_estimate_stays_gone);
   RUN(b12_08_beta11_records);
+  RUN(b13_01_stale_levels_after_restart);
+  RUN(b13_02_restart_refill_to_peak);
+  RUN(b13_03_unlogged_refill_early_and_restart);
   if (only) {
     if (!ran) { fprintf(stderr, "no test named %s\n", only); return 2; }
     return 0;
