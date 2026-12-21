@@ -4662,8 +4662,9 @@ void b11_07_done_waits_for_tiny_fill() {
   partial(d, 30, 9);
   now += 1000; d.dashboard();
   d.open(FuelMenu::Plan); d.press("Done fueling: update tank");
-  assert(d.ui.model().prefs().history_count == 1);
   assert(d.ui.notice() && strstr(d.ui.notice(), "still settling"));
+  now += 1000; d.feed.set(2, 10); settle(d); now += 4000; d.dashboard();  // the rise is the first fill's
+  assert(d.ui.model().prefs().history_count == 1);
 }
 // B11-08: a refill after fuel was used isn't credited to the earlier fill.
 void b11_08_refill_not_credited_to_check() {
