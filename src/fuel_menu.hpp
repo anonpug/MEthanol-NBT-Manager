@@ -1343,7 +1343,11 @@ class FuelMenu {
   // What the wait after Fill done needs next, for the ADD FUEL panel and footer.
   void awaiting_reason(const char** what, const char** detail, const char** footer) const {
     const me_prefs& p = model_.prefs();
-    if (after_fill_) {
+    // A level that can't be confirmed comes first: whatever is waited for,
+    // it waits on a level the app can trust (or one entered by hand).
+    if (reviewing()) {
+      *what = "Checking fuel level"; *detail = "Reading not confirmed"; *footer = kReviewing;
+    } else if (after_fill_) {
       *what = p.level_manual ? "Enter fuel in tank" : "Waiting for fuel";
       *detail = p.level_manual ? "After the fill: Tank page" : "Or press No fuel";
       *footer = p.level_manual ? kEnterLevel : kAwaitingLevel;
@@ -1351,8 +1355,6 @@ class FuelMenu {
       *what = "Waiting for fuel"; *detail = "Or press No fuel"; *footer = kAwaitingLevel;
     } else if (rise_seen_) {
       *what = "Waiting for fuel"; *detail = "Level still settling"; *footer = kRiseSettling;
-    } else if (reviewing()) {
-      *what = "Checking fuel level"; *detail = "Reading not confirmed"; *footer = kReviewing;
     } else if (unlogged_rise()) {
       *what = "Fuel level rose"; *detail = "Level still settling"; *footer = kUnloggedRise;
     } else if (asking_split()) {
