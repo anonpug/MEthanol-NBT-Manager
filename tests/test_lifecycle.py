@@ -117,7 +117,7 @@ def source_description():
     for name, expected in (("--app", "methanol"), ("--compat", "nbt_6.5_armv7"),
                            ("--bridge", "1.24"), ("--bridge-uses", "show,controller"),
                            ("--bridge-optional", "status,live-settings,car-data,diag,companion"),
-                           ("--bridge-cds", "sensors.fuel"), ("--bridge-diag", "12:mhd-monitor")):
+                           ("--bridge-cds", "sensors.fuel"), ("--bridge-diag", "12:read+mhd-monitor")):
         require([v for k, v in fields if k == name] == [expected], f"unexpected {name}")
     require(all(k in {"--app", "--compat", "--bridge", "--bridge-uses", "--bridge-optional",
                       "--bridge-cds", "--bridge-diag", "--setting", "--text", "--icon", "--name"} for k, _ in fields),
