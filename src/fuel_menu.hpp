@@ -64,7 +64,7 @@ class FuelMenu {
     now_ = clock_();
     me_context(&model_.state, 1, 1, 0, now_);
     me_prefs p = model_.prefs();
-    // Ethanol from the engine (MHD) unless Manual is picked; Manual only
+    // Ethanol from the engine (MHD's, else its own) unless Manual is picked; Manual only
     // where nothing can read the engine (the desktop and module builds).
     p.ethanol_manual = engine_ ? 0 : 1;
     p.level_manual = 0;    // fuel level from the car unless Manual is picked
@@ -845,6 +845,7 @@ class FuelMenu {
   // The engine's latest reading, the last frame handed to the planner, and
   // the hand-entered ethanol kept for Manual while Auto is in use.
   engine::Reading engine_seen_;
+  engine::Source ok_source_ = engine::Source::Mhd;  // of the last good reading
   uint64_t engine_frame_ = 0;
   bool has_fallback_ = false;
   // A fill went in since Manual's value was entered (and nothing confirmed
@@ -1998,7 +1999,7 @@ class FuelMenu {
     // failure in between, even one this refresh never saw, ends it.
     if (engine_seen_.status == engine::Status::Busy && last_ok_e_.valid && engine_seen_.failures == last_ok_fails_)
       e = last_ok_e_;
-    if (ok) { last_ok_e_ = e; last_ok_fails_ = engine_seen_.failures; }
+    if (ok) { ok_source_ = engine_seen_.source; last_ok_e_ = e; last_ok_fails_ = engine_seen_.failures; }
     const me_sample none = {0., now_, 0u};  // no OBD fuel level: the car's own is separate
     me_samples(&model_.state, now_, now_, e, none);
   }
@@ -3115,11 +3116,14 @@ class FuelMenu {
       default: return "Waiting for the car's fuel level. Or use Manual.";
     }
   }
+  // The reading in use isn't MHD's: the tune's blend may differ from it.
+  // After a busy answer the last good one is still in use.
+  bool own_value() const { return ok_source_ != engine::Source::Mhd; }
   const char* ethanol_short() const {
     switch (ethanol()) {
       case Ethanol::NoAccess: return "No engine data";
       case Ethanol::NotAllowed: return "Update NBT Manager";
-      case Ethanol::NoMhd: return "No MHD reading";
+      case Ethanol::NoMhd: return "No engine reading";
       case Ethanol::NoAnswer: return "No answer";
       case Ethanol::Unreadable: return "Unreadable";
       default: return "Waiting for engine";
@@ -3129,10 +3133,12 @@ class FuelMenu {
   const char* ethanol_help() const {
     switch (ethanol()) {
       case Ethanol::Manual: return NULL;
-      case Ethanol::Ready: return "Ethanol in tank updates from the engine (MHD).";
+      case Ethanol::Ready:
+        return own_value() ? "The engine's own ethanol value, not MHD's. Check it." :
+                             "Ethanol in tank updates from the engine (MHD).";
       case Ethanol::NoAccess: return "Engine data is off for this app. Or use Manual.";
       case Ethanol::NotAllowed: return "Reading MHD ethanol needs NBT Manager 0.45 or later.";
-      case Ethanol::NoMhd: return "The engine has no MHD ethanol reading. Use Manual.";
+      case Ethanol::NoMhd: return "The engine gives no ethanol reading. Use Manual.";
       case Ethanol::NoAnswer: return "No engine answer (ignition off?). Or use Manual.";
       case Ethanol::Unreadable: return "Could not read the engine's ethanol. Use Manual.";
       default: return "Waiting for the engine's ethanol reading.";
@@ -3204,7 +3210,7 @@ class FuelMenu {
         case Ethanol::Manual: *what = "Enter ethanol"; *detail = "On the Tank page"; return;
         case Ethanol::NoAccess: *what = "Engine data off"; *detail = "Allow it in NBT Manager"; return;
         case Ethanol::NotAllowed: *what = "Ethanol refused"; *detail = "Update NBT Manager"; return;
-        case Ethanol::NoMhd: *what = "No MHD ethanol"; *detail = "Set Manual on Tank page"; return;
+        case Ethanol::NoMhd: *what = "No engine ethanol"; *detail = "Set Manual on Tank page"; return;
         case Ethanol::Unreadable: *what = "Ethanol unreadable"; *detail = "Set Manual on Tank page"; return;
         default: *what = "Waiting for ethanol"; *detail = "Turn the ignition on"; return;
       }
@@ -3224,7 +3230,7 @@ class FuelMenu {
           case Ethanol::Manual: return "Enter ethanol in tank (Tank page)";
           case Ethanol::NoAccess: return "Engine data not allowed in NBT Manager";
           case Ethanol::NotAllowed: return "Engine data needs NBT Manager 0.45 or later";
-          case Ethanol::NoMhd: return "No MHD ethanol: use Manual (Tank page)";
+          case Ethanol::NoMhd: return "No engine ethanol: use Manual (Tank page)";
           case Ethanol::Unreadable: return "Engine ethanol unreadable: use Manual";
           default: return "Waiting for engine ethanol";
         }
@@ -3234,6 +3240,7 @@ class FuelMenu {
     }
     // Where the readings come from, whether or not a plan is ready.
     const bool e = ethanol() == Ethanol::Ready, l = level() == Level::Ready;
+    if (e && own_value()) return "Engine's own ethanol, not MHD's: check it";
     return e && l ? "Ethanol from engine, fuel level from car" : e ? "Ethanol from engine" :
            l ? "Fuel level from car" : "Manual fuel inputs";
   }

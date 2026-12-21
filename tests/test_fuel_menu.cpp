@@ -9,6 +9,8 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <algorithm>
+#include <map>
 #include <string>
 #include <vector>
 #include "fuel_menu.hpp"
@@ -572,6 +574,101 @@ void engine_answers() {
   assert(parse(busy, 3, &pct) == Status::Busy && parse(pending, 3, &pct) == Status::Busy);
   assert(parse(refused, 2, &pct) == Status::Unreadable);
   assert(kRequest[0] == 0x2C && kRequest[1] == 0x88 && kRequest[2] == 0x01 && kEngine == 0x12);
+}
+
+// Answers for each request, as an engine computer gives them.
+struct FakeEcu {
+  typedef std::vector<unsigned char> Bytes;
+  std::map<Bytes, Bytes> answers;                              // none: no answer
+  std::map<Bytes, methanol::engine::Status> failures;
+  std::vector<Bytes> asked;
+  methanol::engine::Status operator()(const uint8_t* q, size_t n, uint8_t* a, size_t cap, size_t* size) {
+    const Bytes request(q, q + n);
+    asked.push_back(request);
+    if (failures.count(request)) return failures[request];
+    if (!answers.count(request)) return methanol::engine::Status::NoAnswer;
+    const Bytes& r = answers[request];
+    assert(r.size() <= cap);
+    std::copy(r.begin(), r.end(), a); *size = r.size();
+    return methanol::engine::Status::Ok;
+  }
+};
+
+// Without MHD, the engine's own ethanol value: BMW's, then OBD's if listed.
+void engine_without_mhd() {
+  using namespace methanol::engine;
+  typedef FakeEcu::Bytes B;
+  const B mhd = {0x2C, 0x88, 0x01}, bmw = {0x22, 0x55, 0x0D}, list = {0x01, 0x40}, obd = {0x01, 0x52};
+  B good(38, 0); good[0] = 0x6C; good[1] = 0x88; good[17] = 40;
+  const B listed = {0x41, 0x40, 0, 0, 0x40, 0}, unlisted = {0x41, 0x40, 0xFE, 0xD0, 0x84, 0x11};
+  unsigned pct = 0;
+  {  // MHD answers: nothing else is ever asked, not even after a later refusal.
+    Reader r; FakeEcu ecu; ecu.answers = {{mhd, good}, {bmw, {0x62, 0x55, 0x0D, 26}}};
+    assert(r.read(ecu, 1000, &pct) == Status::Ok && pct == 40 && r.source() == Source::Mhd);
+    ecu.answers[mhd] = {0x7F, 0x2C, 0x31};
+    assert(r.read(ecu, 3000, &pct) == Status::NoMhd && ecu.asked == std::vector<B>({mhd, mhd}));
+  }
+  {  // BMW's value: 26/255 is E10. Then only that one is asked.
+    Reader r; FakeEcu ecu; ecu.answers = {{mhd, {0x7F, 0x2C, 0x12}}, {bmw, {0x62, 0x55, 0x0D, 26}}};
+    assert(r.read(ecu, 1000, &pct) == Status::Ok && pct == 10 && r.source() == Source::Bmw);
+    assert(r.read(ecu, 3000, &pct) == Status::Ok && ecu.asked == std::vector<B>({mhd, bmw, bmw}));
+    ecu.answers[bmw] = {0x7F, 0x22, 0x21};
+    assert(r.read(ecu, 5000, &pct) == Status::Busy && r.source() == Source::Bmw);
+    ecu.answers.erase(bmw);
+    assert(r.read(ecu, 7000, &pct) == Status::NoAnswer && r.source() == Source::Bmw);
+    ecu.answers[bmw] = {0x7F, 0x22, 0x31};  // no longer given: MHD first again
+    assert(r.read(ecu, 9000, &pct) == Status::NoMhd && r.source() == Source::Mhd);
+    ecu.asked.clear(); r.read(ecu, 11000, &pct);
+    assert(ecu.asked[0] == mhd);
+  }
+  {  // OBD's, only when the engine lists it.
+    Reader r; FakeEcu ecu;
+    ecu.answers = {{mhd, {0x7F, 0x2C, 0x12}}, {bmw, {0x7F, 0x22, 0x31}}, {list, listed}, {obd, {0x41, 0x52, 0x6B}}};
+    assert(r.read(ecu, 1000, &pct) == Status::Ok && pct == 42 && r.source() == Source::Obd);
+    // This project's 340i: refuses BMW's, doesn't list OBD's. Looked for once a minute.
+    Reader n; FakeEcu none; none.answers = {{mhd, {0x7F, 0x2C, 0x12}}, {bmw, {0x7F, 0x22, 0x31}}, {list, unlisted}};
+    assert(n.read(none, 1000, &pct) == Status::NoMhd && none.asked == std::vector<B>({mhd, bmw, list}));
+    assert(n.read(none, 60999, &pct) == Status::NoMhd && none.asked.size() == 4);
+    assert(n.read(none, 61000, &pct) == Status::NoMhd && none.asked.size() == 7);
+  }
+  for (unsigned char raw : {0, 255}) {  // what an engine without a sensor may say: no reading
+    Reader r; FakeEcu ecu;
+    ecu.answers = {{mhd, {0x7F, 0x2C, 0x12}}, {bmw, {0x62, 0x55, 0x0D, raw}}, {list, listed}, {obd, {0x41, 0x52, raw}}};
+    assert(r.read(ecu, 1000, &pct) == Status::NoMhd && r.source() == Source::Mhd);
+  }
+  {  // Malformed answers are no reading.
+    Reader r; FakeEcu ecu;
+    ecu.answers = {{mhd, {0x7F, 0x2C, 0x12}}, {bmw, {0x62, 0x55, 0x0E, 26}}, {list, {0x41, 0x40, 0, 0, 0x40}}};
+    assert(r.read(ecu, 1000, &pct) == Status::NoMhd && ecu.asked.size() == 3);
+    ecu.answers[bmw] = {0x62, 0x55, 0x0D, 26, 0}; ecu.answers[list] = listed; ecu.answers[obd] = {0x41, 0x52};
+    assert(r.read(ecu, 61000, &pct) == Status::NoMhd);
+  }
+  {  // No answer, busy, or a refusal that can pass doesn't mean "no MHD".
+    Reader r; FakeEcu ecu; ecu.answers[bmw] = {0x62, 0x55, 0x0D, 26};
+    assert(r.read(ecu, 1000, &pct) == Status::NoAnswer);
+    ecu.answers[mhd] = {0x7F, 0x2C, 0x21}; assert(r.read(ecu, 3000, &pct) == Status::Busy);
+    ecu.answers[mhd] = {0x7F, 0x2C, 0x22}; assert(r.read(ecu, 5000, &pct) == Status::NoMhd);
+    ecu.failures[mhd] = Status::NotAllowed; assert(r.read(ecu, 7000, &pct) == Status::NotAllowed);
+    assert(ecu.asked == std::vector<B>({mhd, mhd, mhd, mhd}));
+  }
+  {  // The fallback itself went unanswered: looked for again after 10 s.
+    Reader r; FakeEcu ecu; ecu.answers[mhd] = {0x7F, 0x2C, 0x12};
+    assert(r.read(ecu, 1000, &pct) == Status::NoMhd && ecu.asked.size() == 3);
+    ecu.answers[bmw] = {0x62, 0x55, 0x0D, 26};
+    assert(r.read(ecu, 10999, &pct) == Status::NoMhd && r.read(ecu, 11000, &pct) == Status::Ok);
+  }
+}
+
+// A value that isn't MHD's says so, on the Tank page and the dashboard.
+void engine_own_value_is_named() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 30); engine.r.source = methanol::engine::Source::Bmw; engine.set(10); now += 1000;
+  assert(same(d.dashboard().ethanol, "E10") && same(d.dashboard().footer, "Engine's own ethanol, not MHD's: check it"));
+  d.capture_dashboard("dashboard-engine-own");
+  d.open(FuelMenu::Tank); d.capture("tank-engine-own");
+  assert(d.ui.ethanol() == FuelMenu::Ethanol::Ready && same(d.value("Ethanol in tank"), "E10"));
+  engine.r.source = methanol::engine::Source::Mhd; now += 1000; engine.set(10);
+  assert(same(d.dashboard().footer, "Ethanol from engine, fuel level from car"));
 }
 
 // The engine thread can store an answer just after the menu read its clock.
@@ -1353,7 +1450,7 @@ void engine_help_matches_the_answer() {
   const struct { Status s; const char* what; const char* detail; const char* footer; } cases[] = {
     {Status::NoChannel, "Engine data off", "Allow it in NBT Manager", "Engine data not allowed in NBT Manager"},
     {Status::NotAllowed, "Ethanol refused", "Update NBT Manager", "Engine data needs NBT Manager 0.45 or later"},
-    {Status::NoMhd, "No MHD ethanol", "Set Manual on Tank page", "No MHD ethanol: use Manual (Tank page)"},
+    {Status::NoMhd, "No engine ethanol", "Set Manual on Tank page", "No engine ethanol: use Manual (Tank page)"},
     {Status::Unreadable, "Ethanol unreadable", "Set Manual on Tank page", "Engine ethanol unreadable: use Manual"},
     {Status::NoAnswer, "Waiting for ethanol", "Turn the ignition on", "Waiting for engine ethanol"},
   };
@@ -1540,7 +1637,7 @@ void engine_ethanol() {
   assert(d.ui.ethanol() == FuelMenu::Ethanol::Waiting);
   // Why there is no value.
   const struct { methanol::engine::Status st; FuelMenu::Ethanol e; const char* shown; } why[] = {
-    {methanol::engine::Status::NoMhd, FuelMenu::Ethanol::NoMhd, "No MHD reading"},
+    {methanol::engine::Status::NoMhd, FuelMenu::Ethanol::NoMhd, "No engine reading"},
     {methanol::engine::Status::NotAllowed, FuelMenu::Ethanol::NotAllowed, "Update NBT Manager"},
     {methanol::engine::Status::NoChannel, FuelMenu::Ethanol::NoAccess, "No engine data"},
     {methanol::engine::Status::NoAnswer, FuelMenu::Ethanol::NoAnswer, "No answer"},
@@ -1766,8 +1863,8 @@ void review_f8_messages_fit_each_screen() {
       "Blend check: planned E100, engine E100",
       // errors
       "Engine data not allowed in NBT Manager", "Engine data needs NBT Manager 0.45 or later",
-      "No MHD ethanol: use Manual (Tank page)", "Engine ethanol unreadable: use Manual",
-      "Ethanol from engine, fuel level from car"};
+      "No engine ethanol: use Manual (Tank page)", "Engine ethanol unreadable: use Manual",
+      "Ethanol from engine, fuel level from car", "Engine's own ethanol, not MHD's: check it"};
   for (const char* m : footer) {
     methanol::Dashboard d("--", "--", "--", "--", "--", "--", "--", 0, -1, true); d.footer = m;
     Custom custom = {methanol::draw_dashboard, NULL, &d, 1};
@@ -6100,7 +6197,7 @@ int main(int argc, char** argv) {
   RUN(pumps_and_colors);
   RUN(live_redraw_key);
   RUN(settings_are_kept);
-  RUN(engine_answers);
+  RUN(engine_answers); RUN(engine_without_mhd); RUN(engine_own_value_is_named);
   RUN(engine_answer_after_clock);
   RUN(hold_plan_while_fueling);
   RUN(dashboard_fueling_button);

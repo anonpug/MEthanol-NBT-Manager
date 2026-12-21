@@ -18,6 +18,12 @@ Fixes from a second review, made after the 0.5.0-beta.1 review fixes were merged
 - **Original NBT:** the program now exports `kdMain`, which the unit's display library may ask for when the app starts. If the display refuses a frame, the app tries again for about 10 seconds instead of closing at the first one. Neither has been seen on a car.
 - **Fuel level:** a reading without `range` or `reserve`, or with an extra number, is now used as long as `tanklevel` is valid.
 - New [compatibility page](docs/COMPATIBILITY.md): supported cars, what was checked off the car, and what only a car can show.
+
+Added since:
+
+- **Ethanol from engines without MHD:** when the engine computer doesn't know MHD's request, the app asks for BMW's own ethanol value and then the standard OBD one, if the engine lists it. The dashboard and the Tank page say the value isn't MHD's. An answer of 0% or 100% is ignored, because an engine without an ethanol sensor can give either. Not yet seen working on a car: the 340i used for testing has neither value. With MHD nothing changes.
+- **Permission:** the package now also asks to read engine data (`12:read+mhd-monitor`), still read only.
+- **Checks:** the tests also run with memory-error detection, and each build is packaged with a throwaway key and read back by NBT Manager's own checker.
 - Settings format unchanged (`methanol-settings-v13.bin`).
 
 ## [0.5.0-beta.1](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.5.0-beta.1)
