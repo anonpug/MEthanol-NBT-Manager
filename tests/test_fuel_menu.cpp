@@ -5682,6 +5682,25 @@ void review_f7_failure_then_busy_drops_old_reading() {
   now += 2000; e2.busy(); assert(same(c.dashboard().ethanol, "E25"));
 }
 
+// F6: a batch of turns and Select can't save a value never on screen; once
+// the turned value is shown, the press saves it (the control).
+void review_f6_batch_turns_then_select() {
+  Dial d;
+  d.feed.set(1, 20); now += 1000;
+  d.open(FuelMenu::Plan);
+  const std::string before = d.value("Target blend");
+  d.press("Target blend");                               // the editor is on screen
+  for (int i = 0; i < 8; ++i) { now += 20; d.ui.edit(NavEvent{kNavNext, 0, 0}); }
+  now += 20; d.ui.edit(NavEvent{kNavSelect, 0, 0});        // same batch: not saved
+  d.draw(); present_page(d.ui, 0);
+  d.key(kNavBack);
+  assert(d.value("Target blend") == before);
+  d.press("Target blend");
+  for (int i = 0; i < 8; ++i) d.key(kNavNext, 20);        // each turn shown
+  d.key(kNavSelect);
+  assert(d.value("Target blend") != before);
+}
+
 int main(int argc, char** argv) {
   if (argc > 1 && !strncmp(argv[1], "--only=", 7)) only = argv[1] + 7;
   else if (argc > 1) out_dir = argv[1];
@@ -5690,6 +5709,7 @@ int main(int argc, char** argv) {
   RUN(review_held_round_trip_ends_previous_check);
   RUN(review_beta16_saved_hold_without_low);
   RUN(review_f7_failure_then_busy_drops_old_reading);
+  RUN(review_f6_batch_turns_then_select);
   RUN(defaults_and_pages);
   RUN(every_page_fits_each_screen);
   RUN(car_fuel_level_stays_current);

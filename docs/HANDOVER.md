@@ -5,7 +5,7 @@ This document lets another worker continue from the GitHub repository alone. It 
 ## Where things stand
 
 - **Released:** [0.5.0-beta.1](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.5.0-beta.1), sequence 37, tag at `dc621c7`. Two packages: NBT Evo (`qnx6.5-armv7le`) and original NBT (`qnx6.5-x86`). Not yet tested on a car.
-- **Work in progress:** branch `fix/050b1-review`, based on `dc621c7`. Every commit on it builds and passes all tests listed under [Tests](#tests). Nothing on it is merged, signed or published.
+- **Work in progress:** branch `fix/050b1-review`, based on `dc621c7`. Every commit on it passes all host tests listed under [Tests](#tests); both car programs (`check-native`, ARM and x86) were last built and checked at `06f77b8`, which includes every source change except F6's one-line editor fix. Nothing on it is merged, signed or published.
 - **Next release:** 0.5.0-beta.2, **sequence 38** (higher than every package so far). The owner asked for the review findings to be confirmed and fixed, then merged, built and published.
 
 ## The review being fixed
@@ -25,7 +25,7 @@ An external source review of `cbcd8e2` (PR #76) found the items below. "Confirme
 | Gate 6 | Catalog packaging uses `@release/package.args`, which lacks `--icon`/`--name`, and `check_package.py` refuses them | **Fixed** (declared in `release/package.args`, required exactly by the checker; test `test_branding_is_declared_exactly`). Paths are from the repository root: when packaging from elsewhere, pass `--icon` with a full path after the `@` file, as later options win |
 | F2 | Switching Fuel level to Manual after a rise reused stale Manual E | Open |
 | F4 | A provisional low is lost on restart | Open |
-| F6 | A batch of turns plus Select saves a value never shown | Open |
+| F6 | A batch of turns plus Select saves a value never shown | **Fixed and confirmed** (each turn clears the editor's "shown" mark; `review_f6_batch_turns_then_select`, with turn-show-press as the control) |
 | F7 | A hard engine failure then Busy revives the old Auto E | **Fixed and confirmed** (Busy reuses the last good reading only if the failure count is unchanged; `review_f7_failure_then_busy_drops_old_reading`, with Busy alone as the control) |
 | F8 | Some messages are cut at 800×480 and 1280×480 | Open |
 | F9 | A corrupt or unreadable save loads defaults and allows plans | Open |

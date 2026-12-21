@@ -355,8 +355,10 @@ class FuelMenu {
     using namespace nbt::ui;
     if (adjust_ == None) return false;
     switch (event.key) {
-      case kNavPrev: case kNavUp: case kNavLeft: step(-1); guess_ = false; break;
-      case kNavNext: case kNavDown: case kNavRight: step(1); guess_ = false; break;
+      // A turned value is saved only once a frame showing it is on screen: a
+      // batch of turns and a press can't save a value never seen (review F6).
+      case kNavPrev: case kNavUp: case kNavLeft: step(-1); guess_ = false; edit_shown_ = false; break;
+      case kNavNext: case kNavDown: case kNavRight: step(1); guess_ = false; edit_shown_ = false; break;
       case kNavSelect: {
         // A starting guess (no reading or entry to start from) is never
         // taken as a measurement: it has to be turned to first.
