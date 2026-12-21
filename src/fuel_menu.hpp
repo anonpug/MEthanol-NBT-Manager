@@ -1390,7 +1390,14 @@ class FuelMenu {
   // below the tracked low (never above it, so a refill of 1 L or more is
   // never hidden), so slow use alone saves once per kLowStep, not per sample.
   double saved_low() const {
-    const double low = !model_.prefs().ethanol_manual ? closed_low_ : unlogged_low_ >= 0 ? unlogged_low_ : first_low_;
+    const me_prefs& p = model_.prefs();
+    double low = !p.ethanol_manual ? closed_low_ : unlogged_low_ >= 0 ? unlogged_low_ : first_low_;
+    // Manual ethanol just entered: the save it makes already carries the
+    // current reading (the next refresh would only save it again).
+    if (p.ethanol_manual && !p.level_manual && unlogged_low_ < 0 && model_.state.manual_ethanol_set && !unlogged_blocked()) {
+      const me_view r = me_get_readings(&model_.state, now_);
+      if (level_usable(r) && level_read_now() && (low < 0 || r.remaining < low)) low = r.remaining;
+    }
     if (low < 0) { saved_low_ = -1; return -1; }
     if (saved_low_ < 0 || low < saved_low_ || low - saved_low_ > kLowStep)
       saved_low_ = low > kLowStep ? low - kLowStep : 0;
