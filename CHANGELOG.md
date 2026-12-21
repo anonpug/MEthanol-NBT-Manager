@@ -2,6 +2,21 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## Unreleased
+
+Fixes from the 0.4.0-beta.11 review (B11-01 to B11-15). Not yet built or tested on the car.
+
+- After NBT Manager restarts its fuel feed, a message that jumps back into the old feed's sequence numbers must stay in place 10 seconds before it counts, even if the app no longer remembers it.
+- If fuel is used (the level settles 2 L lower) while **Pumped as shown?** is still unanswered, the question ends and Ethanol in tank has to be entered: a later refill can't be told from that fill.
+- After fuel was used, a refill without a plan stops History's check of the earlier fill: its blend and station are no longer credited with the new fuel's reading.
+- A mistaken **Start**/**Done** followed by **No fuel** brings back the earlier fill's pumps and split, so more fuel settling is still checked against the right plan.
+- Settings from 0.4.0-beta.10: a verified fill stays closed, a pending ethanol wait uses the stricter 2-minute rule, a rise seen while a small plan was held is kept, and a Manual ethanol value has to be entered once.
+- A new **Done fueling** waits, as **Start fill** does, while a sub-liter fill's level is still being watched; the *still settling* message clears when that wait ends.
+- Every fuel-level threshold (0.5 L, 1 L, 2 L) is compared to the milliliter, whatever the decimals the car reports.
+- A value in an editor is saved only after the editor has been on screen: two quick presses can't save a value you never saw.
+- Display redraws when its save line changes (a retry that worked), also after leaving and coming back.
+- Building with a space in the build folder's path now stops at once with a clear message for every target.
+
 ## [0.4.0-beta.11](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.11)
 
 Package sequence: **30**. Package SHA-256 `388f19fa71ba05a599cea8da9637e413ccf328b8a062965efa003c4c82968f01`. Fixes from the 0.4.0-beta.10 review (B10-01 to B10-19).
@@ -10,7 +25,7 @@ Package sequence: **30**. Package SHA-256 `388f19fa71ba05a599cea8da9637e413ccf32
   - a steady reading within 1 point of the plan's blend counts after **30 seconds**;
   - a steady reading that has moved away from the blend before the fill (by half the planned change, 1 to 5 points) also counts after 30 seconds, as a fill that didn't go to plan;
   - any other steady reading (still near the old blend, or settings carried over from an older build with a blend pending) counts after **2 minutes**;
-  - History's check of a matching fill is separate: it needs 2 minutes of steady readings after that wait ends, and the car's fuel level read just now and settled.
+  - History's check of a matching fill counts the same steady run of readings, not a second wait after the 30 seconds: it verifies once that run has held for 2 minutes (so about 1½ minutes after the new recipe appears), with the car's fuel level read just now and settled.
 - Settings move to `methanol-settings-v11.bin` (record `MEWB`). 0.4.0-beta.10's file (`methanol-settings-v10.bin`) and older ones are read once and never written, so rolling back keeps each build's own settings.
 - An old fuel-level message from before NBT Manager started over stays recognized however many new ones arrive, so it can't make a stale level count at once.
 - A restart keeps the stricter wait for settings from an older build, and a rise seen while a small plan was held.
