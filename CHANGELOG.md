@@ -2,9 +2,9 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
-## Unreleased
+## [0.4.0-beta.16](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.16)
 
-Fixes from the 0.4.0-beta.15 review (B15-01 to B15-11). Not yet built or tested on the car.
+Package sequence: **35**. Package SHA-256 `4c13e2753cc496d1178f76c0b10daf84a14aa7e2ff27b6562c009e46cd518af7`. Fixes from the 0.4.0-beta.15 review (B15-01 to B15-11). Not yet tested on the car.
 
 - **Fuel level in doubt (B15-01, B15-02):** when the car's fuel feed sends a level that contradicts the one in use in a way that can't be placed (an old message seen again, a sequence number that doesn't fit, a jump after NBT Manager started over, a reading after a gap), the app now shows *Checking fuel level* in place of the pump amounts, and **Start fill** waits. Neither the old level nor the new one is planned with until at least three new messages with rising numbers agree on it over 10 seconds. One message reread, or two old ones, never counts. If the car sends only one new value and then nothing (parked), the app keeps waiting; switching Fuel level to Manual and entering it works meanwhile.
 - **Manual ethanol and fuel nobody logged (B15-03, B15-07, B15-08, B15-09):**
