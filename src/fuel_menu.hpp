@@ -1599,6 +1599,7 @@ class FuelMenu {
         else jump_since_ = 0;
       } else jump_since_ = 0;
     } else if (changed) jump_since_ = 0;
+    if (changed) {
       replay_since_ = 0;
       car_seen_ = true; car_seq_ = sequence;
       // New content at a lower sequence that has run on kReplayMs is Manager
