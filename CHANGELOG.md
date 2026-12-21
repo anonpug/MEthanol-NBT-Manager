@@ -2,9 +2,9 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
-## Unreleased: 0.5.0-beta.1
+## [0.5.0-beta.1](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.5.0-beta.1)
 
-Planned package sequence: **37**. Two packages from one source and one app ID (`methanol`): the NBT Evo's, as before, and a new one for the original NBT. Not yet tested on the car.
+Package sequence: **37**. NBT Evo package SHA-256 `7aabc2d82c0e112ee249482d65bb187082e77cf50c0ad3bd7237e76ed93c7ad2`; original NBT package SHA-256 `a4850b662007b2e1b9fa98bfbf3365766b06aa4068e8685164dadaf3272f70fe`. Two packages from one source and one app ID (`methanol`): the NBT Evo's, as before, and a new one for the original NBT. Not yet tested on the car.
 
 - **The original NBT (Intel x86):** a second package, signed for the `qnx6.5-x86` platform. It's the same native program with the same features, including the live engine ethanol reading, built with `QNX_CPU=x86`. Its program needs only the unit's C, maths and socket libraries, because the original NBT opens its graphics libraries at run time and draws on the CPU. It hasn't been run on a real original NBT yet: whether the screen shows, and whether the engine reading works there, still need a parked test on such a car.
 - **Fuel settings without OPTION:** on the original NBT, OPTION and MENU go to iDrive. There the dashboard says **CUSTOM: FUEL SETTINGS** and the page list says **BACK: dashboard**. **Custom** already opened the settings and BACK already left them. The NBT Evo keeps OPTION.
