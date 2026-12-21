@@ -2,9 +2,9 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
-## Unreleased
+## [0.4.0-beta.11](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.11)
 
-Fixes from the 0.4.0-beta.10 review (B10-01 to B10-19). Not yet built or tested on the car.
+Package sequence: **30**. Package SHA-256 `388f19fa71ba05a599cea8da9637e413ccf328b8a062965efa003c4c82968f01`. Fixes from the 0.4.0-beta.10 review (B10-01 to B10-19).
 
 - **How long the app waits for the engine's blend after a fill (Auto ethanol), stated exactly** (unchanged by this release):
   - a steady reading within 1 point of the plan's blend counts after **30 seconds**;
