@@ -237,8 +237,21 @@ def check_native(data, cpu="armle-v7"):
     if not needed or not needed <= libraries:
         raise ValueError("imports libraries the car may not have: " + ", ".join(sorted(needed - libraries))
                          if needed else "imports no libraries")
-    if cpu == "x86" and not any(t == 4 for t, _ in entries):  # DT_HASH
+    tables = [v for t, v in entries if t == 4]  # DT_HASH
+    if cpu == "x86" and not tables:
         raise ValueError("expected a DT_HASH symbol table for the original NBT's loader")
+    if cpu == "x86":  # libKD, opened at run time, refers to the program's kdMain
+        symtab = [v for t, v in entries if t == 6]  # DT_SYMTAB
+        if len(symtab) != 1:
+            raise ValueError("dynamic table without its symbol table")
+        count = struct.unpack_from("<I", data, at(tables[0], 8) + 4)[0]  # nchain: the symbols
+        symbols = at(symtab[0], 16 * count)
+        for i in range(count):
+            name, _, _, _, _, section = struct.unpack_from("<IIIBBH", data, symbols + 16 * i)
+            if section and names[name:name + 7] == b"kdMain\0":
+                break
+        else:
+            raise ValueError("expected kdMain exported for the original NBT's display library")
 
 
 def check_program(path, cpu="armle-v7"):
