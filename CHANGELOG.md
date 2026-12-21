@@ -2,6 +2,15 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## Unreleased
+
+Fixes from the 0.4.0-beta.16 review (B16-01 to B16-03). Not yet built or tested on the car.
+
+- **A fuel level that can't be confirmed (B16-01):** when the car's fuel feed sends a level that contradicts the one in use and can't be placed (an old message seen again, a number that doesn't fit, a jump after NBT Manager started over), it is no longer accepted after a number of messages or a length of time: neither proves which run of NBT Manager sent it, and three replayed old readings could pass that test. It stays *Checking fuel level* (pump amounts hidden, **Start fill** waits) until the car's level agrees with the one in use again, or you set Fuel level to Manual and enter it. On the car, NBT Manager replaces its fuel value in place and clears it when it starts over, so this is not expected in normal use; if it shows while parked, setting Fuel level to Manual gets you going. While a fill waits, the dashboard now says *Checking fuel level* rather than *Waiting for fuel*.
+- **Restart during a held plan (B16-02):** the lowest level while a plan is held is now saved, so after a restart, **Cancel** still ends an earlier fill's History check when fuel was used and added while the plan was held.
+- **A brief low reading (B16-03):** with Manual ethanol, a lower fuel reading counts only once the next one doesn't bounce back above it, or it has held for 20 seconds. A one-second dip no longer asks for Ethanol in tank; a real fall followed by a refill still does. The message now says *Fuel level rose without Start fill* instead of claiming fuel was added.
+- Settings format unchanged from beta.14 to beta.16 (`methanol-settings-v13.bin`); its saved level now also holds a held plan's low while a History check waits (Auto ethanol).
+
 ## [0.4.0-beta.16](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.16)
 
 Package sequence: **35**. Package SHA-256 `4c13e2753cc496d1178f76c0b10daf84a14aa7e2ff27b6562c009e46cd518af7`. Fixes from the 0.4.0-beta.15 review (B15-01 to B15-11). Not yet tested on the car.
