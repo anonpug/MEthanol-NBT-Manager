@@ -36,7 +36,11 @@ the plan was held). 0.4.0-beta.13 sealed it as `MEWC`, with the same flags. Sinc
 it is sealed as `MEWD`, which only this build writes: its last word (reserved
 and zero before) holds the lowest settled fuel level the planner tracks
 (milliliters + 1, 0 = none): since Manual ethanol was entered, or since a
-checked fill closed. A `MEWC` record loads with that word unknown, so a
+checked fill closed. Since 0.4.0-beta.15 it is saved in 0.25 L steps, never
+above the tracked level, so slow fuel use doesn't rewrite the file on every
+reading. A `MEWD` record with Manual ethanol, the car's level and no saved
+level (closed before the first level settled) makes its Manual value need
+entering. A `MEWC` record loads with that word unknown, so a
 Manual ethanol value it saved needs entering, and an earlier fill's pending
 check ends at the first level after the restart. A `MEWB` or `MEWA` record loads with the
 same words but may still carry state an older build left (beta.11 re-saved

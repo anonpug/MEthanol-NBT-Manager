@@ -2,6 +2,16 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## Unreleased
+
+Fixes from the 0.4.0-beta.14 review (B14-01 to B14-04). Not yet built or tested on the car.
+
+- **One stale fuel-level message left in the feed:** after NBT Manager restarts its feed, rereading the same message no longer counts as time. A level that contradicts the one in use counts only once *new* messages agreeing with it have spanned 10 seconds. Before, one old message that stayed in the feed for 10 seconds could plan more fuel than the tank had room for. A real new level still counts once its messages have spanned 10 seconds.
+- **Closing the app before the first fuel level settled (Manual ethanol):** if the app was closed within about 20 seconds of Manual ethanol being entered, no settled level was saved to compare a refill with, so after a restart Ethanol in tank now needs entering again (its last value is where the editor starts).
+- **Pump amounts while the level is rising (Manual ethanol):** the dashboard and Plan page now show *Fuel level rose* in place of the pump amounts while a rise of 1 L or more is still settling, the same condition that makes **Start fill** wait. A brief higher reading brings the plan back without entering ethanol again.
+- **Fewer saves while driving:** the saved fuel level now moves in 0.25 L steps and is always kept at or below the tracked level, so slow fuel use saves the settings about once per 0.25 L instead of on almost every reading, and a refill of 1 L or more after a restart is still caught.
+- Settings format unchanged from beta.14 (`methanol-settings-v13.bin`), so rolling back to beta.14 keeps your settings.
+
 ## [0.4.0-beta.14](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.14)
 
 Package sequence: **33**. Package SHA-256 `1103f24c36e47f844e4c36c03bb6a7a1cf4f1581a2314bd896a93193ffaf0d89`. Fixes from the 0.4.0-beta.13 review (B13-01 to B13-03). Not yet tested on the car.

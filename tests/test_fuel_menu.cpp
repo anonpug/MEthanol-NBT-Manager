@@ -5186,7 +5186,7 @@ void b14_03_dashboard_hides_amounts_during_rise() {
   now += 1000; assert(shows(d.dashboard(), "3.25"));                   // this harness's plan: 3.25 + 2.03 gal
   now += 1000; d.feed.set(2, 40); d.dashboard(); now += 1000;
   const methanol::Dashboard during = d.dashboard();
-  assert(!shows(during, "3.25") && !shows(during, "2.03"));
+  assert(!shows(during, "gal"));   // beta.14 showed 4.88 + 0.40 gal: the 40 L plan with the old E10
   now += 1000; d.feed.set(3, 20); quiet(d, 30);                        // it was a blip
   assert(shows(d.dashboard(), "3.25"));
   d.open(FuelMenu::Tank); assert(same(d.value("Ethanol in tank"), "E10"));
