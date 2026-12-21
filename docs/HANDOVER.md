@@ -18,35 +18,31 @@ An external source review of `cbcd8e2` (PR #76) found the items below. "Confirme
 | F1 | Cancel after a refill that stays below the held start reused old Manual E | **Fixed and confirmed** (`review_held_refill_invalidates_manual`) |
 | F3 | Refill then drawdown during a hold let an earlier History row verify | **Fixed and confirmed** (`review_held_round_trip_ends_previous_check`) |
 | F5 | A beta.16 held plan saved without its low let an earlier row verify | **Fixed and confirmed** (`review_beta16_saved_hold_without_low`, a real beta.16 record) |
-| Gate 2 | First run assumes 60 L and the default Max blend | Open (see notes) |
+| Gate 2 | First run assumes 60 L and the default Max blend | **Fixed** with F9: no plan, and nothing saved, until Tank size and Max blend are each entered once (`review_g2_f9_unconfirmed_setup_holds_plans`). A file with settings loads as before, with no prompt |
 | Gate 3 | community-apps doesn't accept or forward the x86 inputs | Not this repo: NBTFoundry's `community-apps`. Ship Evo only to the catalog until they accept x86 |
-| Gate 4 | Fit test's "last row" wraps back to the first | **Fixed** (`every_page_fits_each_screen` visits every focus position until it wraps, asserting it moves and ends; no cut labels found). F8's late, error and adjusted messages still need their own scenes |
+| Gate 4 | Fit test's "last row" wraps back to the first | **Fixed** (`every_page_fits_each_screen` visits every focus position until it wraps, asserting it moves and ends; no cut labels found). F8's messages have their own test (see F8) |
 | Gate 5 | README tells everyone to use OPTION; original-NBT steps and Manager version need their own section | **Fixed** (README: separate NBT Evo and original NBT lines; Manager 0.50.3+ for the original NBT) |
 | Gate 6 | Catalog packaging uses `@release/package.args`, which lacks `--icon`/`--name`, and `check_package.py` refuses them | **Fixed** (declared in `release/package.args`, required exactly by the checker; test `test_branding_is_declared_exactly`). Paths are from the repository root: when packaging from elsewhere, pass `--icon` with a full path after the `@` file, as later options win |
 | F2 | Switching Fuel level to Manual after a rise reused stale Manual E | **Fixed and confirmed** for a rise showing at the switch (`review_f2_manual_level_after_rise`, unchanged level as control). Not covered: a rise that arrives only after the level is already Manual (the watch is paused then) |
-| F4 | A provisional low is lost on restart | Open |
+| F4 | A provisional low is lost on restart | **Fixed and confirmed**: the saved low includes a lower reading not yet confirmed (Manual ethanol), with no format change (`review_f4_provisional_low_kept_through_restart`, reopening 0.2 L above as control) |
 | F6 | A batch of turns plus Select saves a value never shown | **Fixed and confirmed** (each turn clears the editor's "shown" mark; `review_f6_batch_turns_then_select`, with turn-show-press as the control) |
 | F7 | A hard engine failure then Busy revives the old Auto E | **Fixed and confirmed** (Busy reuses the last good reading only if the failure count is unchanged; `review_f7_failure_then_busy_drops_old_reading`, with Busy alone as the control) |
-| F8 | Some messages are cut at 800×480 and 1280×480 | Open |
-| F9 | A corrupt or unreadable save loads defaults and allows plans | Open |
+| F8 | Some messages are cut at 800×480 and 1280×480 | **Fixed and confirmed**: 13 footer messages were cut (the longest at 76 characters); they are shortened with the instruction first. `review_f8_messages_fit_each_screen` renders every footer message at 800×480, 1280×480 and 1440×540, plus the car-level and engine error states and an adjusted plan on the Tank, Plan and dashboard screens. A new footer message belongs in its list |
+| F9 | A corrupt or unreadable save loads defaults and allows plans | **Fixed** with gate 2 (same test, damaged and unreadable cases). The store moves an undecodable `methanol-settings-v13.bin` to `methanol-settings-v13.damaged` before its first save over it (`tests/test_preference_store.cpp`) |
 | F10 | Cancel before the first level loses a current save's evidence | **Fixed and confirmed**: Cancel with a level read but not yet settled ends the earlier fill's check; a missing level still takes the existing doubt path (B6-14 unchanged). `review_f10_cancel_before_level_settles`, with a 31 s wait as control |
 | F11 | Unlogged refill with the old E still reported plans at once | **Documented** (README, Plan a fill step 4). Not done: an optional hold in Auto after a large unlogged rise until the engine E% moves |
 | F12 | An engine reply queued during suspend is stamped fresh | **Fixed** (`src/app_ui.hpp`: a reading is dated from its request, `r.at = tried`). No automated test: the engine thread runs only on the car; the host tests use a fake feed. A threaded test with the SDK `Diag` and a mock channel would cover it |
-| Lower | History rounds very small fills to 0.0; CI has no native or screen-fit gate | History: **fixed** (two decimals when an amount would show 0.0; `review_history_small_amounts`). CI gate: open (needs the SDK and toolchain in CI) |
+| Lower | History rounds very small fills to 0.0; CI has no native or screen-fit gate | History: **fixed** (two decimals when an amount would show 0.0; `review_history_small_amounts`). CI gate: **added** (`sdk` job in `.github/workflows/test.yml`: pinned SDK and toolchain, `test-ui`, both `check-native`) |
 
 ### Finished (as of 2026-12-21)
 
-Gates 1, 4, 5, 6 and findings F1, F2, F3, F5, F6, F7, F10, F12, History small amounts: fixed, each with a test that fails on `cbcd8e2` and passes here (gate 1 and F12 as noted in the table). F11: documented in the README.
+Gates 1, 2, 4, 5, 6 and findings F1 to F10 and F12, History small amounts, and the CI gate: fixed, each with a test (F4, F8 and the earlier ones fail on `cbcd8e2` and pass here; the gate 2/F9 test uses the new `setup_pending()` and so doesn't build on `cbcd8e2`, where a fresh store plans at once). F11: documented in the README. At this commit both car programs built and passed `check-native`.
 
 ### Still to finish
 
-1. **F4**: keep a provisional low through a restart (likely needs care with the saved format; see the first note below). Test: Manual E10 at 30 L, report 29.9 → 29.8 → 29.7 L, close at once, reopen at 30.7 L: the old E10 must not plan.
-2. **Gate 2 / F9** together: tell a fresh first run and a damaged or unreadable save apart from a normal load, and hold plans until Tank size (and Max blend) is confirmed. Keep the damaged file instead of overwriting it.
-3. **F8**: add the late, error and adjusted messages as scenes in `every_page_fits_each_screen`, then shorten or wrap whatever is cut, putting the instruction first.
-4. **F11 (optional)**: hold plans in Auto after a large unlogged rise until the engine's E% moves.
-5. **CI**: a separate job with the pinned SDK and toolchain for `test-ui` and both `check-native` targets.
-6. **Gate 3** is in NBTFoundry's `community-apps` repository, not this one.
-7. Release 0.5.0-beta.2 (sequence 38) as below, once the owner says so.
+1. **F11 (optional)**: hold plans in Auto after a large unlogged rise until the engine's E% moves. Not done: it adds a wait the owner hasn't asked for.
+2. **Gate 3** is in NBTFoundry's `community-apps` repository, not this one.
+3. Release 0.5.0-beta.2 (sequence 38) as below, once the owner says so. Add its changelog entry then (gate 2/F9 adds a one-time confirmation on a first run or a damaged save; several footer messages are reworded).
 
 ### Notes for the open items
 
@@ -82,7 +78,7 @@ Paths must not contain spaces.
 
 ## Tests
 
-A change is ready when all of these pass: `make test` (16,000 blend cases), `make test-ui` (every `RUN(...)` in `tests/test_fuel_menu.cpp`, including the screen-fit check: "Fit check: N labels in M renders" with no cut text), `tests/run_preference_store.sh`, the probe tests, `make test-package`, and `make check-native` for **both** CPUs. Run single fuel-menu tests with `build/test-fuel-menu --only=<name>`. For each finding, show the test fails on `cbcd8e2` and passes on the branch. GitHub CI runs only the portable suites.
+A change is ready when all of these pass: `make test` (16,000 blend cases), `make test-ui` (every `RUN(...)` in `tests/test_fuel_menu.cpp`, including the screen-fit check: "Fit check: N labels in M renders" with no cut text), `tests/run_preference_store.sh`, the probe tests, `make test-package`, and `make check-native` for **both** CPUs. Run single fuel-menu tests with `build/test-fuel-menu --only=<name>`. For each finding, show the test fails on `cbcd8e2` and passes on the branch. GitHub CI runs the portable suites and, in its `sdk` job, `test-ui` and both `check-native` targets.
 
 ## Releasing 0.5.0-beta.2 (owner's machine)
 
