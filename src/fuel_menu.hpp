@@ -1412,6 +1412,16 @@ class FuelMenu {
     if (!held_) hold_low_ = -1;
     else {
       const me_view hr = me_get_readings(&model_.state, now_);
+      // A settled rise above the held low is fuel going in, even if the level
+      // later falls back or stays below where the plan started (review F1,
+      // F3): the blend in the tank is no longer the one entered or measured,
+      // and an earlier fill's check can't be told apart from it. Kept across
+      // a restart: Rose is saved, and the check ends in the History now.
+      if (level_usable(hr) && level_read_now() && hold_low_ >= 0 && level_settled() &&
+          moved_by(hr.remaining - hold_low_)) {
+        rose_ = true;
+        retire_check();
+      }
       if (level_usable(hr) && level_read_now() && (hold_low_ < 0 || hr.remaining < hold_low_)) hold_low_ = hr.remaining;
     }
     check_tick();
@@ -1560,6 +1570,10 @@ class FuelMenu {
         if (m.flags & F::Held) hold_low_ = m.low;  // the held plan's low (Cancel compares with it)
       }
     }
+    // A held plan saved without its low (0.4.0-beta.16 and earlier left it
+    // out): whether fuel went in while it was held is unknown, so an earlier
+    // fill's check ends now, unverified; History and settings stay (review F5).
+    if ((m.flags & F::Held) && !(m.v13 && m.low >= 0)) retire_check();
     // The fill's reference, whatever else is restored (zero when not saved).
     fill_ref_ = m.fill_ref; fill_added_ = m.fill_added; fill_blend_ = m.fill_blend; e_ref_ = m.e_ref;
     me_view v = {};

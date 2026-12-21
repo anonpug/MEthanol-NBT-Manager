@@ -3,6 +3,7 @@
  * dashboard as user launches without opening a screen or accepting input. */
 #include <string.h>
 
+#include "repaint.hpp"
 #include "core/methanol_mix.h"
 #include "dashboard.hpp"
 #include "theme.hpp"
@@ -42,14 +43,9 @@ bool planner_selfcheck() {
          close_to(result.gas + result.flex, 20.0) && close_to(lhs, 800.0);
 }
 
-// Both app pages are static, custom canvases that draw outside the SDK body.
-// Only call this for a real change; invalidation then makes the result
-// unambiguous (Window::show returns false for an unchanged page too).
+// True only for a frame the display took (src/repaint.hpp).
 bool repaint(nbt::ui::Window& window, nbt::ui::Page& page, uint64_t now) {
-  window.renderer().invalidate();
-  if (window.has_window()) return window.show(page, now);
-  nbt::ui::Area changed = {};
-  return window.renderer().render(page, window.frame(), &changed) && !changed.empty();
+  return methanol::repaint_frame<nbt::ui::Area>(window, page, now, nbt::app::kPixelsXrgb8888);
 }
 
 #if !defined(__arm__) && !defined(__QNXNTO__)

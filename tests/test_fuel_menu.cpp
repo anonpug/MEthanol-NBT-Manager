@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 #include "fuel_menu.hpp"
+#include "repaint.hpp"
 #include "fixtures/beta2_records.h"
 
 namespace {
@@ -5557,9 +5558,113 @@ void b16_03_downward_blip() {
   }
 }
 
+// ---- 0.5.0-beta.1 review: one test per finding ----
+
+// Gate 1: on the original NBT the SDK's Window::show ignores the display's
+// answer. A frame the display refused (first post, later post) is not shown.
+namespace fake_display {
+struct Area { int x1, y1, x2, y2; bool empty() const { return x2 <= x1; } };
+struct Frame { unsigned char* pixels; size_t width, height, stride; };
+struct Renderer {
+  int invalidated = 0;
+  void invalidate() { ++invalidated; }
+  template <class P> bool render(P&, Frame&, Area* a) { a->x2 = 1; return true; }
+};
+struct Video {
+  bool cpu = true, accept = true; int posts = 0;
+  bool cpu_only() const { return cpu; }
+  bool present_pixels(const void*, int, int, size_t, int) { ++posts; return accept; }
+};
+struct Window {
+  Renderer r; Video v; unsigned char px[4] = {0}; Frame f = {px, 1, 1, 4};
+  bool open = true, shows = true;
+  Renderer& renderer() { return r; }
+  Video& video() { return v; }
+  Frame& frame() { return f; }
+  bool has_window() const { return open; }
+  template <class P> bool show(P&, uint64_t) { if (shows && v.cpu) v.posts++; return shows; }  // SDK: answer ignored
+};
+}  // namespace fake_display
+
+void review_g1_refused_frame_is_not_shown() {
+  using fake_display::Window;
+  int page = 0;
+  Window w; w.v.accept = false;                       // the first post is refused
+  assert(!methanol::repaint_frame<fake_display::Area>(w, page, 0, 0));  // no READY for it
+  w.v.accept = true;
+  assert(methanol::repaint_frame<fake_display::Area>(w, page, 1, 0));   // a later frame that shows counts
+  w.v.accept = false;                                 // a later post is refused
+  assert(!methanol::repaint_frame<fake_display::Area>(w, page, 2, 0));  // no "shown" receipt
+  Window gpu; gpu.v.cpu = false; gpu.v.accept = false; // NBT Evo: Window::show's own answer
+  assert(methanol::repaint_frame<fake_display::Area>(gpu, page, 0, 0) && gpu.v.posts == 0);
+  gpu.shows = false;
+  assert(!methanol::repaint_frame<fake_display::Area>(gpu, page, 0, 0));
+  Window off; off.open = false;                       // a health check: drawing is the result
+  assert(methanol::repaint_frame<fake_display::Area>(off, page, 0, 0) && off.v.posts == 0);
+}
+
+// Independent synthetic regressions for cbcd8e2; these express expected behavior.
+// Use --only=<name> to run each scenario separately. No vehicle or network.
+void review_held_refill_invalidates_manual() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  manual_ethanol_e10(d); quiet(d,30); partial(d,30,20);
+  now += 1000; d.dashboard(); press_fuel(d); assert(d.ui.plan_held());
+  now += 1000; d.feed.set(2,5); quiet(d,45); // fuel used since hold
+  now += 1000; d.feed.set(3,15); quiet(d,45); // +10 L; below the held 20 L
+  d.open(FuelMenu::Plan); d.press("Cancel held plan");
+  d.dashboard(); press_fuel(d);
+  assert(!d.ui.plan_held()); // require a new ethanol value; don't reuse E10
+}
+
+void review_held_round_trip_ends_previous_check() {
+  FakeEngine engine; Dial d(&engine);
+  auto_partial_done(d,engine);
+  now += 1000; d.feed.set(2,40); engine.set(30); settle(d,&engine);
+  now += 1000; d.feed.set(3,35); drive(d,engine,30,36000);
+  press_fuel(d); assert(d.ui.plan_held());
+  now += 1000; d.feed.set(4,12); drive(d,engine,30,60000);
+  now += 1000; d.feed.set(5,24); drive(d,engine,20,60000);
+  now += 1000; d.feed.set(6,12); drive(d,engine,20,60000);
+  d.open(FuelMenu::Plan); d.press("Cancel held plan");
+  drive(d,engine,20,185000);
+  assert(!verified(d) && d.ui.extras().suggest_flex < 0);
+}
+
+// Actual beta.16 (138c288) encoder output. Held second plan, 35->12->35 L
+// while the prior +20 L check was pending; old MEWD did not save its held low.
+void review_beta16_saved_hold_without_low() {
+  MemoryStore store; FakeEngine e;
+  static const char fixture[] =
+      "4d4557440055ff0000000000000000004d45503260ea00003075000010270000f8240100204e0000"
+      "00000000000000010000000000000000000000000c1e000014300000307500000000000002000000"
+      "00000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      "00000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      "00000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      "000000000000000000000000000000000000000000000000000000000000000000000000fe5804f8"
+      "10000000204e0000204e00003075000010270000b8880000d8d6000030750000307500000a180000"
+      "16360000000000001e28323c6400010210270000f824010000000000000000000000000000000000"
+      "204e00001027000010270000f8240100143000000c1e000030750000000000010000000000000000"
+      "00000000000000000000000000000000000000000000000000000000214e00000000000000000000"
+      "00000000000000000000000000000000000000006470178001000000000000000000000000000000"
+      "000000000000000000000000000000000c33b61c"
+      ;
+  load_record(store, fixture);
+  Dial r(&e); r.ui.use_store(&store);
+  now += 1000; r.feed.set(1,35); e.set(30); r.dashboard();
+  assert(r.ui.plan_held());
+  r.open(FuelMenu::Plan); r.press("Cancel held plan");
+  drive(r,e,17,185000);
+  assert(!verified(r) && r.ui.extras().suggest_flex < 0);
+}
+
 int main(int argc, char** argv) {
   if (argc > 1 && !strncmp(argv[1], "--only=", 7)) only = argv[1] + 7;
   else if (argc > 1) out_dir = argv[1];
+  RUN(review_g1_refused_frame_is_not_shown);
+  RUN(review_held_refill_invalidates_manual);
+  RUN(review_held_round_trip_ends_previous_check);
+  RUN(review_beta16_saved_hold_without_low);
   RUN(defaults_and_pages);
   RUN(every_page_fits_each_screen);
   RUN(car_fuel_level_stays_current);
