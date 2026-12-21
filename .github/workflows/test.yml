@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: MPL-2.0
 # Portable tests need gcc/g++ and python3 only. The SDK job fetches the pinned
 # NBTFoundry SDK and its toolchain (checked against the SDK's pinned SHA-256)
-# for the screen and fit tests and both car programs' preflight. Neither job
-# signs, packages or installs anything.
+# for the screen and fit tests and both car programs' preflight, then has NBT
+# Manager's own packager and checker (pinned) read each program back from a
+# package signed with a throwaway key. The memory job repeats the tests with
+# AddressSanitizer and UBSan. No job uses the owner's key, keeps a package or
+# installs anything.
 name: Tests
 
 on:
@@ -45,6 +48,7 @@ jobs:
     timeout-minutes: 30
     env:
       NBT_SDK_REF: c3399906da518ff4d2f926921561b990761aa5e0
+      NBT_MANAGER_REF: 9407108545656f9f26b2f560cba42b0e5738f604  # 0.50.3
     steps:
       - uses: actions/checkout@v4
         with:
@@ -75,3 +79,50 @@ jobs:
       - name: Original NBT program (x86)
         working-directory: app
         run: make check-native QNX_CPU=x86 NBT_SDK_DIR="$GITHUB_WORKSPACE/sdk"
+
+      - name: Fetch NBT Manager and build its package checker
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libssl-dev zlib1g-dev zstd
+          git init -q manager
+          git -C manager remote add origin https://github.com/NBTFoundry/manager
+          git -C manager fetch -q --depth 1 origin "$NBT_MANAGER_REF"
+          git -C manager checkout -q FETCH_HEAD
+          git -C manager submodule update -q --init --depth 1 third_party/zstd
+          test "$(git -C manager rev-parse HEAD)" = "$NBT_MANAGER_REF"
+          make -C manager -j"$(nproc)" "$GITHUB_WORKSPACE/manager/build/nbt-verify"
+
+      - name: NBT Manager accepts both packages (throwaway key)
+        working-directory: app
+        run: |
+          verify="$GITHUB_WORKSPACE/manager/build/nbt-verify"
+          tools/verify_package.sh ../manager "$verify" build/methanol
+          tools/verify_package.sh ../manager "$verify" build-x86/methanol qnx6.5-x86
+
+  memory:
+    name: All tests with memory-error detection
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NBT_SDK_REF: c3399906da518ff4d2f926921561b990761aa5e0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: app
+
+      - name: Fetch the pinned SDK
+        run: |
+          git init -q sdk
+          git -C sdk remote add origin https://github.com/NBTFoundry/sdk
+          git -C sdk fetch -q --depth 1 origin "$NBT_SDK_REF"
+          git -C sdk checkout -q FETCH_HEAD
+          # The SDK's submodules are listed with SSH URLs; CI has no SSH key.
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          git -C sdk submodule update -q --init --recursive --depth 1
+          test "$(git -C sdk rev-parse HEAD)" = "$NBT_SDK_REF"
+
+      - name: Install the pinned toolchain
+        run: make -C sdk toolchain
+
+      - name: make test-asan
+        working-directory: app
+        run: make test-asan NBT_SDK_DIR="$GITHUB_WORKSPACE/sdk"
