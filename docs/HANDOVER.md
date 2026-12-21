@@ -20,7 +20,7 @@ An external source review of `cbcd8e2` (PR #76) found the items below. "Confirme
 | F5 | A beta.16 held plan saved without its low let an earlier row verify | **Fixed and confirmed** (`review_beta16_saved_hold_without_low`, a real beta.16 record) |
 | Gate 2 | First run assumes 60 L and the default Max blend | Open (see notes) |
 | Gate 3 | community-apps doesn't accept or forward the x86 inputs | Not this repo: NBTFoundry's `community-apps`. Ship Evo only to the catalog until they accept x86 |
-| Gate 4 | Fit test's "last row" wraps back to the first | Open |
+| Gate 4 | Fit test's "last row" wraps back to the first | **Fixed** (`every_page_fits_each_screen` visits every focus position until it wraps, asserting it moves and ends; no cut labels found). F8's late, error and adjusted messages still need their own scenes |
 | Gate 5 | README tells everyone to use OPTION; original-NBT steps and Manager version need their own section | **Fixed** (README: separate NBT Evo and original NBT lines; Manager 0.50.3+ for the original NBT) |
 | Gate 6 | Catalog packaging uses `@release/package.args`, which lacks `--icon`/`--name`, and `check_package.py` refuses them | **Fixed** (declared in `release/package.args`, required exactly by the checker; test `test_branding_is_declared_exactly`). Paths are from the repository root: when packaging from elsewhere, pass `--icon` with a full path after the `@` file, as later options win |
 | F2 | Switching Fuel level to Manual after a rise reused stale Manual E | Open |

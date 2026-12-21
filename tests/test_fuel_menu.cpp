@@ -1705,8 +1705,16 @@ void every_page_fits_each_screen() {
     d.ui.open(); d.draw(); d.capture(liters ? "fit-page-list-l" : "fit-page-list");
     for (int i = 0; i < 5; ++i) {
       d.open(pages[i]); d.capture(names[i][0]);
-      for (size_t n = 0; n < d.page.item_count(); ++n) d.key(kNavNext);
-      d.capture(names[i][1]);
+      // Every focus position, until the focus wraps back to where it began
+      // (review gate 4: item_count() steps wrap to the start, not the end).
+      const size_t start = d.page.focus;
+      size_t visited = 1, last = start;
+      for (d.key(kNavNext); d.page.focus != start; d.key(kNavNext)) {
+        assert(d.page.focus != last && ++visited <= d.page.item_count());  // it moves, and ends
+        last = d.page.focus;
+        d.capture(names[i][1]);
+      }
+      assert(visited > 1 || d.page.item_count() <= 1);
     }
     d.open(FuelMenu::Plan); d.press("Target blend"); d.capture("fit-editing");
     d.key(kNavBack);
