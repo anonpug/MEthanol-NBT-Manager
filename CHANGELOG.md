@@ -2,9 +2,9 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
-## Unreleased
+## [0.4.0-beta.15](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.15)
 
-Fixes from the 0.4.0-beta.14 review (B14-01 to B14-04). Not yet built or tested on the car.
+Package sequence: **34**. Package SHA-256 `d2f05854abab0678458186ddca09f3fa13e6aa12073837e1adabbc4f925ffba5`. Fixes from the 0.4.0-beta.14 review (B14-01 to B14-04). Not yet tested on the car.
 
 - **One stale fuel-level message left in the feed:** after NBT Manager restarts its feed, rereading the same message no longer counts as time. A level that contradicts the one in use counts only once *new* messages agreeing with it have spanned 10 seconds. Before, one old message that stayed in the feed for 10 seconds could plan more fuel than the tank had room for. A real new level still counts once its messages have spanned 10 seconds.
 - **Closing the app before the first fuel level settled (Manual ethanol):** until a level settles, the lowest reading so far is saved as the level a restart compares with, so a refill made while the app was closed is caught even if the app closed within about 20 seconds of Manual ethanol being entered. If no level was read at all before closing, Ethanol in tank needs entering again after a restart (its last value is where the editor starts). Restarting during a held plan or a fill check is unchanged.
