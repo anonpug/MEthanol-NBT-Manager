@@ -5130,6 +5130,93 @@ void b13_03_unlogged_refill_early_and_restart() {
   }
 }
 
+// ---- 0.4.0-beta.14 review: failure and control cases per finding ----
+static bool shows(const methanol::Dashboard& dash, const char* amount) {
+  return std::string(dash.flex).find(amount) != std::string::npos || std::string(dash.gas).find(amount) != std::string::npos;
+}
+// B14-01: one stale message left in the feed, reread for 35 s, never counts.
+void b14_01_one_stale_snapshot_reread() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(21, 20); engine.set(10); now += 1000; d.dashboard();
+  now += 1000; d.feed.set(22, 20); engine.set(10); d.dashboard();
+  for (uint64_t s = 23; s <= 42; ++s) { now += 1000; d.feed.set(s, 50); engine.set(10); d.dashboard(); }
+  for (uint64_t s = 1; s <= 20; ++s) { now += 1000; d.feed.set(s, 50); engine.set(10); d.dashboard(); }
+  now += 1000; d.feed.set(21, 20); engine.set(10); d.dashboard();
+  for (int i = 0; i < 35; ++i) { now += 1000; engine.set(10); d.dashboard(); }   // the same message, reread
+  press_fuel(d); assert(!d.ui.plan_held());
+  d.open(FuelMenu::Tank); assert(same(d.value("Fuel in tank"), "13.21 gal"));
+}
+// B14-02: closed with Manual E10 before the first level settled, refilled while
+// closed: E10 isn't used. Control: a settled baseline, no refill, keeps E10.
+void b14_02_close_before_first_settle() {
+  {
+    MemoryStore store; FakeEngine engine;
+    {
+      Dial d(&engine); d.ui.use_store(&store);
+      d.feed.set(1, 20); engine.set(10); now += 1000;
+      manual_ethanol_e10(d); partial(d, 30, 20); now += 1000; d.dashboard();   // closed within the settle
+      methanol::Workspace saved; assert(!store.bytes.empty() && saved.decode(store.bytes.data(), unsigned(store.bytes.size())));
+      assert(!memcmp(store.bytes.data(), "MEWD", 4) && saved.fill_memo().v13 && saved.fill_memo().low < 0);
+    }
+    Dial r(&engine); r.ui.use_store(&store);
+    now += 1000; r.feed.set(1, 40); r.dashboard(); quiet(r, 30);
+    partial(r, 30, 20); now += 1000; r.dashboard();
+    press_fuel(r); assert(!r.ui.plan_held());
+    r.open(FuelMenu::Tank); assert(!same(r.value("Ethanol in tank"), "E10"));
+  }
+  {
+    MemoryStore store; FakeEngine engine;
+    {
+      Dial d(&engine); d.ui.use_store(&store);
+      d.feed.set(1, 20); engine.set(10); now += 1000;
+      manual_ethanol_e10(d); quiet(d, 30); partial(d, 30, 20); now += 1000; d.dashboard();
+    }
+    Dial r(&engine); r.ui.use_store(&store);
+    now += 1000; r.feed.set(1, 20); r.dashboard(); quiet(r, 30);
+    partial(r, 30, 20); now += 1000; r.dashboard();
+    press_fuel(r); assert(r.ui.plan_held());
+  }
+}
+// B14-03: while a rise is unsettled the dashboard shows no pump amounts; a
+// brief blip brings the plan back without entering E% again.
+void b14_03_dashboard_hides_amounts_during_rise() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  manual_ethanol_e10(d); quiet(d, 30); partial(d, 30, 20);
+  now += 1000; assert(shows(d.dashboard(), "3.25"));                   // this harness's plan: 3.25 + 2.03 gal
+  now += 1000; d.feed.set(2, 40); d.dashboard(); now += 1000;
+  const methanol::Dashboard during = d.dashboard();
+  assert(!shows(during, "3.25") && !shows(during, "2.03"));
+  now += 1000; d.feed.set(3, 20); quiet(d, 30);                        // it was a blip
+  assert(shows(d.dashboard(), "3.25"));
+  d.open(FuelMenu::Tank); assert(same(d.value("Ethanol in tank"), "E10"));
+}
+// B14-04: slow use alone doesn't save every sample; a 1 L refill after a
+// restart is still caught.
+void b14_04_slow_use_saves_rarely() {
+  MemoryStore store; FakeEngine engine;
+  double level = 30;
+  {
+    Dial d(&engine); d.ui.use_store(&store);
+    d.feed.set(1, 30); engine.set(10); now += 1000;
+    manual_ethanol_e10(d); quiet(d, 30);
+    const int before = store.saves;
+    for (uint64_t s = 2; s <= 61; ++s) { level -= .005; now += 1000; d.feed.set_l(s, level); d.dashboard(); }
+    assert(store.saves - before <= 3);
+  }
+  {  // control: restarted with nothing added, E10 is still used
+    MemoryStore copy = store;
+    Dial r(&engine); r.ui.use_store(&copy);
+    now += 1000; r.feed.set_l(1, level); r.dashboard(); quiet(r, 30);
+    partial(r, 30, 20); now += 1000; r.dashboard();
+    press_fuel(r); assert(r.ui.plan_held());
+  }
+  Dial r(&engine); r.ui.use_store(&store);
+  now += 1000; r.feed.set_l(1, level + 1.5); r.dashboard(); quiet(r, 30);
+  partial(r, 30, 20); now += 1000; r.dashboard();
+  press_fuel(r); assert(!r.ui.plan_held());
+}
+
 int main(int argc, char** argv) {
   if (argc > 1 && !strncmp(argv[1], "--only=", 7)) only = argv[1] + 7;
   else if (argc > 1) out_dir = argv[1];
@@ -5373,6 +5460,10 @@ int main(int argc, char** argv) {
   RUN(b13_01_stale_levels_after_restart);
   RUN(b13_02_restart_refill_to_peak);
   RUN(b13_03_unlogged_refill_early_and_restart);
+  RUN(b14_01_one_stale_snapshot_reread);
+  RUN(b14_02_close_before_first_settle);
+  RUN(b14_03_dashboard_hides_amounts_during_rise);
+  RUN(b14_04_slow_use_saves_rarely);
   if (only) {
     if (!ran) { fprintf(stderr, "no test named %s\n", only); return 2; }
     return 0;
