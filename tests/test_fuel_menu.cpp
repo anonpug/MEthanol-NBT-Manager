@@ -241,6 +241,10 @@ void car_fuel_level_stays_current() {
   d.feed.set(1, 25); now += 100; d.draw();
   assert(same(d.value("Fuel in tank"), "5.28 gal"));
   for (int i = 0; i < 11; ++i) { now += 1000; d.draw(); }
+  // B15-01: one message, however long it stands, is under review...
+  assert(same(d.value("Fuel in tank"), "5.28 gal"));
+  // ...until the new stream runs on.
+  for (uint64_t s = 2; s <= 4; ++s) { now += 5000; d.feed.set(s, 25); d.draw(); }
   assert(same(d.value("Fuel in tank"), "6.60 gal"));
   // The same text, the same sequence, read again and again: still one value.
   for (int i = 0; i < 40; ++i) { now += 25; d.draw(); }
@@ -250,14 +254,14 @@ void car_fuel_level_stays_current() {
   assert(same(d.value("Fuel in tank"), "6.60 gal"));
   d.capture("tank-auto");
   // An unusable value replaces the reading at once.
-  d.feed.seq = 2; d.feed.text = "{\"fuel\":{}}"; now += 100; d.draw();
+  d.feed.seq = 5; d.feed.text = "{\"fuel\":{}}"; now += 100; d.draw();
   assert(d.ui.level() == FuelMenu::Level::Unreadable && same(d.value("Fuel in tank"), "Unreadable"));
   assert(same(d.dashboard().remaining, "--"));
   // More fuel than the tank holds: say so instead of planning with it.
-  d.feed.set(3, 70); now += 100; d.draw();
+  d.feed.set(6, 70); now += 100; d.draw();
   assert(d.ui.level() == FuelMenu::Level::TooHigh && same(d.value("Fuel in tank"), "Above tank size"));
   d.press("Tank size"); d.turn(4); d.key(kNavSelect);  // 15.90 -> 16.30 gal = 61.7 L
-  d.feed.set(4, 61); now += 100; d.draw();
+  d.feed.set(7, 61); now += 100; d.draw();
   assert(d.ui.level() == FuelMenu::Level::Ready && same(d.value("Fuel in tank"), "16.11 gal"));
   {
     Dial off; off.feed.on = false; off.feed.set(1, 30);
@@ -4343,7 +4347,8 @@ void b10_07_no_verify_on_unsettled_level() {
   const me_prefs& p = d.ui.model().prefs();
   assert(d.ui.extras().suggest_flex < 0);
   assert(p.history_count && p.history[0].status != ME_FILL_VERIFIED);
-  assert(near_l(d.ui.extras().observed[0], 30));
+  // B15-01: the restarted feed's single 50 L message stays under review.
+  assert(near_l(d.ui.extras().observed[0], 20));
 }
 // B10-08: Select on a Plan row that wasn't on screen does nothing.
 void b10_08_offscreen_row_needs_a_frame() {
@@ -5231,6 +5236,170 @@ void b14_04_slow_use_saves_rarely() {
   press_fuel(r); assert(!r.ui.plan_held());
 }
 
+// ---- 0.4.0-beta.15 review: failure and control cases per finding ----
+static void old_then_new(Dial& d, FakeEngine& engine, unsigned a, unsigned b, uint64_t last_old, unsigned now_l) {
+  d.feed.set(21, a); engine.set(10); now += 1000; d.dashboard();
+  now += 1000; d.feed.set(22, a); engine.set(10); d.dashboard();
+  for (uint64_t s = 23; s <= last_old; ++s) { now += 1000; d.feed.set(s, b); engine.set(10); d.dashboard(); }
+  for (uint64_t s = 1; s <= 20; ++s) { now += 1000; d.feed.set(s, now_l); engine.set(10); d.dashboard(); }
+}
+static void sit(Dial& d, FakeEngine& engine, int seconds) { for (int i = 0; i < seconds; ++i) { now += 1000; engine.set(10); d.dashboard(); } }
+// B15-01: no old sample authorizes a fill: a remembered one reread, or two 11 s apart.
+void b15_01_old_samples_never_count() {
+  {
+    FakeEngine engine; Dial d(&engine);
+    old_then_new(d, engine, 20, 50, 28, 50);
+    now += 1000; d.feed.set(21, 20); sit(d, engine, 35);
+    press_fuel(d); assert(!d.ui.plan_held());
+    d.open(FuelMenu::Tank); assert(same(d.value("Fuel in tank"), "13.21 gal"));
+  }
+  {
+    FakeEngine engine; Dial d(&engine);
+    old_then_new(d, engine, 20, 50, 28, 50);
+    now += 1000; d.feed.set(21, 20); sit(d, engine, 11);
+    now += 1000; d.feed.set(22, 20); sit(d, engine, 20);
+    press_fuel(d); assert(!d.ui.plan_held());
+  }
+  {  // control: a new stream that runs on is taken
+    FakeEngine engine; Dial d(&engine);
+    old_then_new(d, engine, 20, 50, 28, 50);
+    for (uint64_t s = 21; s <= 33; ++s) { now += 1000; d.feed.set(s, 30); engine.set(10); d.dashboard(); }
+    d.open(FuelMenu::Tank); assert(same(d.value("Fuel in tank"), "7.93 gal"));
+  }
+}
+// B15-02: a level under review shows no recipe, and why.
+void b15_02_review_hides_recipe() {
+  FakeEngine engine; Dial d(&engine);
+  old_then_new(d, engine, 50, 20, 42, 20);
+  now += 1000; d.feed.set(21, 50); sit(d, engine, 35);
+  const methanol::Dashboard dash = d.dashboard();
+  assert(!shows(dash, "gal") && same(dash.reason, "Checking fuel level"));
+  press_fuel(d); assert(!d.ui.plan_held());
+  for (uint64_t s = 22; s <= 38; ++s) { now += 1000; d.feed.set(s, 50); engine.set(10); d.dashboard(); }
+  d.open(FuelMenu::Tank); assert(same(d.value("Fuel in tank"), "13.21 gal"));
+}
+// B15-03: a refill before the first level settled doesn't use the old Manual E.
+void b15_03_refill_before_first_settle() {
+  {
+    FakeEngine engine; Dial d(&engine);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    manual_ethanol_e10(d); partial(d, 30, 20); now += 1000; d.dashboard();
+    now += 1000; d.feed.set(2, 40); d.dashboard(); now += 1000;
+    assert(!shows(d.dashboard(), "gal"));
+    press_fuel(d); assert(!d.ui.plan_held());
+    quiet(d, 30); partial(d, 30, 20); now += 1000; d.dashboard();
+    press_fuel(d); assert(!d.ui.plan_held());
+  }
+  {  // control: a blip back to 20 L keeps E10
+    FakeEngine engine; Dial d(&engine);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    manual_ethanol_e10(d); partial(d, 30, 20); now += 1000; d.dashboard();
+    now += 1000; d.feed.set(2, 40); d.dashboard();
+    now += 1000; d.feed.set(3, 20); quiet(d, 30);
+    press_fuel(d); assert(d.ui.plan_held());
+  }
+}
+// B15-04: a restart doesn't credit a later refill to an unmeasured Done.
+void b15_04_restart_after_drop() {
+  MemoryStore store; FakeEngine engine;
+  {
+    Dial d(&engine); d.ui.use_store(&store);
+    auto_partial_done(d, engine);
+    now += 1000; d.feed.set(2, 5); engine.fail(kNoE); quiet(d, 135);
+  }
+  FakeEngine e2; Dial r(&e2); r.ui.use_store(&store);
+  now += 1000; r.feed.set(1, 5); e2.set(17); r.dashboard();
+  now += 1000; r.feed.set(2, 40); settle(r, &e2);
+  drive(r, e2, 17, 200000);
+  assert(!verified(r) && r.ui.extras().suggest_flex < 0);
+}
+// B15-05: Manual level picked while a check waits keeps waiting across a restart.
+void b15_05_manual_level_restart() {
+  MemoryStore store; FakeEngine engine;
+  {
+    Dial d(&engine); d.ui.use_store(&store);
+    auto_partial_done(d, engine);
+    now += 1000; d.feed.set(2, 40); engine.set(10); settle(d, &engine);
+    now += 1000; d.feed.set(3, 12); engine.fail(kNoE); quiet(d, 30);
+    d.open(FuelMenu::Tank); d.press("Fuel level");
+  }
+  FakeEngine e2; Dial r(&e2); r.ui.use_store(&store);
+  now += 1000; r.feed.set(1, 35); e2.set(17); r.dashboard();
+  drive(r, e2, 17, 200000);
+  assert(!verified(r) && r.ui.extras().suggest_flex < 0);
+}
+// B15-06: a refill caught only through the saved level says so.
+void b15_06_restart_band_is_said() {
+  MemoryStore store; FakeEngine engine;
+  {
+    Dial d(&engine); d.ui.use_store(&store);
+    d.feed.set_l(1, 30); engine.set(10); now += 1000;
+    manual_ethanol_e10(d); quiet(d, 30);
+  }
+  Dial r(&engine); r.ui.use_store(&store);
+  now += 1000; r.feed.set_l(1, 31.2); r.dashboard(); quiet(r, 30);
+  assert(std::string(r.dashboard().footer).find("while the app was closed") != std::string::npos);
+}
+// B15-07: Manual -> Auto -> Manual after a refill doesn't bring the old E10 back.
+void b15_07_source_round_trip() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  manual_ethanol_e10(d); quiet(d, 30);
+  d.open(FuelMenu::Tank); d.press("Ethanol source");                  // Auto
+  now += 1000; d.feed.set(2, 40); engine.set(30); settle(d, &engine); drive(d, engine, 30, 45000);
+  d.open(FuelMenu::Tank); d.press("Ethanol source");                  // Manual again
+  partial(d, 30, 20); now += 1000; d.dashboard();
+  press_fuel(d); assert(!d.ui.plan_held());
+}
+// B15-08: a 1 L refill after a fall that never settled is caught after a restart.
+void b15_08_exact_liter_after_unsettled_fall() {
+  MemoryStore store; FakeEngine engine;
+  double level = 30;
+  {
+    Dial d(&engine); d.ui.use_store(&store);
+    d.feed.set(1, 30); engine.set(10); now += 1000;
+    manual_ethanol_e10(d); quiet(d, 30);
+    for (uint64_t s = 2; s <= 61; ++s) { level -= .005; now += 1000; d.feed.set_l(s, level); d.dashboard(); }
+  }
+  Dial r(&engine); r.ui.use_store(&store);
+  now += 1000; r.feed.set_l(1, level + 1.0); r.dashboard(); quiet(r, 30);
+  partial(r, 30, 20); now += 1000; r.dashboard();
+  press_fuel(r); assert(!r.ui.plan_held());
+}
+// B15-09: an E% confirmed while the level settles is kept.
+void b15_09_entry_during_settle_kept() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  manual_ethanol_e10(d); quiet(d, 30);
+  now += 1000; d.feed.set(2, 40); d.dashboard();
+  d.open(FuelMenu::Tank); d.press("Ethanol in tank"); d.turn(20); d.draw(); d.key(kNavSelect);
+  assert(same(d.value("Ethanol in tank"), "E30"));
+  quiet(d, 30);
+  d.open(FuelMenu::Tank); assert(same(d.value("Ethanol in tank"), "E30"));
+}
+// B15-10: the rising-level message goes once the blip has passed.
+void b15_10_rise_notice_clears() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  manual_ethanol_e10(d); quiet(d, 30); partial(d, 30, 20);
+  now += 1000; d.feed.set(2, 40); d.dashboard(); press_fuel(d); assert(!d.ui.plan_held());
+  now += 1000; d.feed.set(3, 20); quiet(d, 30);
+  assert(shows(d.dashboard(), "3.25") && !same(d.dashboard().footer, "Fuel level rose: wait for it to settle."));
+}
+// B15-11: a drop and refill while a second plan was held, then Cancel, ends the earlier check.
+void b15_11_hold_cancel_after_refill() {
+  FakeEngine engine; Dial d(&engine);
+  auto_partial_done(d, engine);
+  now += 1000; d.feed.set(2, 40); engine.set(30); settle(d, &engine);
+  now += 1000; d.feed.set(3, 35); drive(d, engine, 30, 36000);
+  press_fuel(d); assert(d.ui.plan_held());
+  now += 1000; d.feed.set(4, 12); drive(d, engine, 30, 60000);
+  now += 1000; d.feed.set(5, 35); drive(d, engine, 30, 60000);
+  d.open(FuelMenu::Plan); d.press("Cancel held plan");
+  drive(d, engine, 17, 185000);
+  assert(!verified(d) && d.ui.extras().suggest_flex < 0);
+}
+
 int main(int argc, char** argv) {
   if (argc > 1 && !strncmp(argv[1], "--only=", 7)) only = argv[1] + 7;
   else if (argc > 1) out_dir = argv[1];
@@ -5478,6 +5647,17 @@ int main(int argc, char** argv) {
   RUN(b14_02_close_before_first_settle);
   RUN(b14_03_dashboard_hides_amounts_during_rise);
   RUN(b14_04_slow_use_saves_rarely);
+  RUN(b15_01_old_samples_never_count);
+  RUN(b15_02_review_hides_recipe);
+  RUN(b15_03_refill_before_first_settle);
+  RUN(b15_04_restart_after_drop);
+  RUN(b15_05_manual_level_restart);
+  RUN(b15_06_restart_band_is_said);
+  RUN(b15_07_source_round_trip);
+  RUN(b15_08_exact_liter_after_unsettled_fall);
+  RUN(b15_09_entry_during_settle_kept);
+  RUN(b15_10_rise_notice_clears);
+  RUN(b15_11_hold_cancel_after_refill);
   if (only) {
     if (!ran) { fprintf(stderr, "no test named %s\n", only); return 2; }
     return 0;
