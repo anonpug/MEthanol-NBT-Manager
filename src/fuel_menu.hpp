@@ -201,7 +201,9 @@ class FuelMenu {
   }
   // Every page's footer names the sources: a change there redraws it too.
   bool page_needs_live_redraw() const {
-    if (page_shows_live() || sources_name() != drawn_sources_ || notice_ != drawn_notice_) return true;
+    // Its notice or the save line (Display) changing too: a retry that worked.
+    if (page_shows_live() || sources_name() != drawn_sources_ || notice_ != drawn_notice_ ||
+        save_line() != drawn_save_line_) return true;
     return (screen_ == Pumps || screen_ == History) && results_key() != drawn_results_;
   }
   bool live_changed() {
@@ -242,6 +244,7 @@ class FuelMenu {
     painted_plan_ = drawn_plan_; painted_plan_amounts_ = drawn_plan_amounts_;
     painted_used_ = drawn_used_; memcpy(painted_actions_, drawn_actions_, sizeof painted_actions_);
     painted_first_ = drawn_first_; painted_end_ = drawn_end_;
+    if (adjust_ != None && drawn_adjust_ == adjust_) edit_shown_ = true;
     painted_press_ = -1; painted_amounts_ = 0; painted_split_ = 0;  // nor is the dashboard
     if (nofuel_armed_ && page_drew_warning_) nofuel_shown_ = true;
   }
@@ -321,6 +324,8 @@ class FuelMenu {
     drawn_results_ = results_key();
     drawn_sources_ = sources_name();
     drawn_notice_ = notice_;
+    drawn_save_line_ = save_line();
+    drawn_adjust_ = adjust_;
     page.focus = focus_;
     page.hint = NULL;
   }
@@ -335,6 +340,9 @@ class FuelMenu {
         // A starting guess (no reading or entry to start from) is never
         // taken as a measurement: it has to be turned to first.
         if (guess_) { notice_ = "Turn to set the value first."; break; }
+        // A second press in the batch that opened the editor saves a value
+        // never shown: it waits until a frame with the editor is on screen.
+        if (!edit_shown_) { notice_ = "Check the value, then press to save."; break; }
         const bool ok = set_number(adjust_, draft_);
         adjust_ = None;
         // "Saved." only when the settings on the head unit hold this value.
@@ -788,6 +796,8 @@ class FuelMenu {
   unsigned drawn_actions_[Rows] = {}, painted_actions_[Rows] = {};
   size_t drawn_used_ = 0, painted_used_ = 0;
   const char* drawn_notice_ = NULL;  // the notice the page was last built with
+  const char* drawn_save_line_ = NULL;  // the save line it was built with
+  unsigned drawn_adjust_ = 0;        // the editor open when the page was last built (None = 0)
   // The rows the renderer drew (a page scrolls): only those were on screen.
   size_t drawn_first_ = 0, drawn_end_ = 0, painted_first_ = 0, painted_end_ = 0;
   static bool fueling_row(unsigned id) {
@@ -966,6 +976,7 @@ class FuelMenu {
   double e_ref_ = 0;          // the blend the fill was planned on
   bool e_wait_ = false;       // waiting for a new blend (engine, or entered)
   bool guess_ = false;        // the editor starts from a guess, not a value
+  bool edit_shown_ = false;   // a frame showing the open editor was put on screen
   bool e_entered_ = false;    // Ethanol in tank entered by hand after the Fill done
   bool cancelled_ = false;    // the blend is unknown because fuel went in before a Cancel
   uint64_t e_wait_at_ = 0;    // when the wait for the engine's new blend began (0 = not waiting)
@@ -1704,7 +1715,10 @@ class FuelMenu {
     // if no fuel goes in (Start and Done by mistake), it carries on. A Fill
     // done whose fill is still unresolved keeps the one already set aside.
     // So does a finished check's station estimate (No fuel restores it).
-    if (x_.check == 2 || (x_.check == 0 && x_.suggest_flex >= 0)) set_check_aside();
+    // And an earlier fill still watched (after Yes, or measured short): its
+    // pumps and split are what more fuel settling is checked against.
+    if (x_.check == 2 || (x_.check == 0 && (x_.suggest_flex >= 0 || yes_watch_ || short_fill_ || fill_open_)))
+      set_check_aside();
     else if (x_.check != 1) x_.prev_valid = false;
     held_after_ = false;  // a held-again plan finished: that is the fill now
     // What the blend check after the drive needs: the tank before the fill
@@ -2500,10 +2514,13 @@ class FuelMenu {
   }
   void resume_prev_check() {
     const me_prefs& p = model_.prefs();
-    const bool waiting = x_.prev_valid && p.history_count && p.history[0].status == ME_FILL_MATCHED;
+    // (A Manual fill confirmed with Yes is matched but never checked: only
+    // its pumps and split come back.)
+    const bool waiting = x_.prev_valid && p.history_count && p.history[0].status == ME_FILL_MATCHED &&
+                         !(p.ethanol_manual && yes_watch_);
     // A finished check's estimate set aside: it is back as it was.
-    const bool finished = x_.prev_valid && x_.prev_suggest >= 0 && p.history_count &&
-                          p.history[0].status == ME_FILL_VERIFIED;
+    // So does one set aside for a fill still watched (no check underway).
+    const bool finished = x_.prev_valid && !waiting;
     x_.prev_valid = false;
     if (finished) {
       x_.check = 0; x_.check_station = x_.prev_station; x_.suggest_flex = x_.prev_suggest;
@@ -2840,7 +2857,7 @@ class FuelMenu {
   bool is_volume(unsigned id) const { return id == FillAmount || id == Remaining || id == Capacity; }
   void start_edit(unsigned id) {
     const me_prefs& p = model_.prefs();
-    guess_ = false;
+    guess_ = false; edit_shown_ = false;
     const me_view r = me_get_readings(&model_.state, now_);
     switch (id) {
       case Target: draft_ = p.target; break;
