@@ -2,6 +2,11 @@
 # Parts of this recipe are derived from other work; see CREDITS.md.
 .DEFAULT_GOAL := test
 .DELETE_ON_ERROR:
+# QNX_CPU=x86 builds the native program for the original NBT (Intel Atom),
+# in a folder of its own; the default, armle-v7, is the NBT Evo's.
+ifeq ($(QNX_CPU),x86)
+BUILD_DIR ?= build/x86
+endif
 BUILD_DIR ?= build
 NBT_SDK_DIR ?= ../sdk
 # make splits paths at spaces (in these rules and the SDK's): stop with a
@@ -78,8 +83,24 @@ sdk_key := $(shell $(check) sdk-key $(call q,$(NBT_SDK_DIR)) \
 ifeq ($(strip $(sdk_key)),)
 $(error Could not verify NBT build inputs; see the diagnostic above)
 endif
-override NBT_SDK_BUILD_DIR := $(abspath $(BUILD_DIR))/sdk/$(sdk_key)
+# One SDK build per CPU, even in one BUILD_DIR.
+override NBT_SDK_BUILD_DIR := $(abspath $(BUILD_DIR))/sdk/$(sdk_key)$(if $(filter x86,$(QNX_CPU)),-x86)
 include $(NBT_SDK_DIR)/nbt-sdk.mk
+ifeq ($(QNX_CPU),x86)
+# The original NBT: the toolchain's i686 QNX target. SDK v0.22.0 points
+# ordinary programs at the ARM target and gives its UI objects ARM NEON
+# flags, so its sub-make gets the x86 target and its own QNX_CFLAGS and
+# QNX_CXXFLAGS without them. Stop if the SDK's lines are not those any more.
+NBT_QNX := $(NBT_TOOLCHAIN)/i686-nbt/qnx
+-include $(NBT_QNX)/target.mk
+sdk_qnx_cflags := QNX_CFLAGS = $$(NBT_QNX_CFLAGS) -O2 -std=gnu99 $$(WARN) $$(INC) $$(NBT_QNX_SDK_INC)
+sdk_qnx_cxxflags := QNX_CXXFLAGS = $$(NBT_QNX_CXXFLAGS) -O2 -std=c++11 $$(WARN) -fno-exceptions -fno-rtti $$(INC) $$(NBT_QNX_SDK_INC)
+ifneq ($(shell grep -cFx -e $(call q,$(sdk_qnx_cflags)) -e $(call q,$(sdk_qnx_cxxflags)) $(NBT_SDK_DIR)/Makefile),2)
+$(error The SDK's QNX_CFLAGS or QNX_CXXFLAGS changed: check the x86 build's copy of them in this Makefile)
+endif
+NBT_SDK_MAKE += NBT_QNX=$(NBT_QNX) $(call q,$(subst QNX_CFLAGS = ,QNX_CFLAGS=,$(sdk_qnx_cflags))) \
+	$(call q,$(subst QNX_CXXFLAGS = ,QNX_CXXFLAGS=,$(sdk_qnx_cxxflags)))
+endif
 # The SDK's own build steps write inside BUILD_DIR: never before it is checked
 # and marked as this project's (also for a native build run on its own).
 nbt-sdk-mod nbt-sdk-host nbt-sdk-qnx: | prepare-build
@@ -200,6 +221,13 @@ $(module_image) $(module_image).map &: $(module_objs) $(NBT_SDK_MOD_DEPS) $(modu
 native_c = $(NBT_QNX_CFLAGS) $(APP_INC) $(CPPFLAGS) -O2 $(C_WARN) $(CFLAGS)
 native_cxx = $(NBT_QNX_CXXFLAGS) $(NBT_QNX_SDK_INC) $(APP_INC) -DME_ENGINE_DIAG=1 -DME_NATIVE_QNX=1 $(CPPFLAGS) -O2 $(CXX_WARN) $(CXXFLAGS)
 native_objs := $(addprefix $(BUILD_DIR)/,main-qnx.o mix-qnx.o state-qnx.o prefs-qnx.o)
+# The original NBT opens its graphics libraries at run time (src/x86_no_gles.c):
+# its program links none of them, so the loader finds all it needs.
+native_libs := $(NBT_SDK_QNX_LDLIBS)
+ifeq ($(QNX_CPU),x86)
+native_objs += $(BUILD_DIR)/no-gles-qnx.o
+native_libs := $(filter-out -lscreen -lEGL -lGLESv2,$(NBT_SDK_QNX_LDLIBS))
+endif
 native_image := $(BUILD_DIR)/methanol
 # The linked program keeps its symbol tables for reading crash addresses on
 # the PC; the car gets a copy without them (about 290 KB smaller unpacked,
@@ -214,12 +242,12 @@ check-native: test-package native
 	$(NBT_MOD_READELF) -h -d $(native_image)
 	@$(NBT_MOD_READELF) -h $(native_image) | grep -q 'EXEC' || { echo "not an executable"; exit 1; }
 	@! $(NBT_MOD_READELF) -n $(native_image) | grep -q 'NBT' || { echo "unexpected NBT module note"; exit 1; }
-	$(PYTHON) -B tools/check_package.py --native "$(native_image)"
+	$(PYTHON) -B tools/check_package.py --native --cpu $(QNX_CPU) "$(native_image)"
 
 $(native_stamp): FORCE | prepare-build
 	@$(check) stamp "$@" --value=$(call q,$(sdk_key)) \
 		--value=$(call q,$(native_c)) --value=$(call q,$(native_cxx)) \
-		--value=$(call q,$(NBT_MOD_LD) $(NBT_QNX_LDFLAGS) $(NBT_SDK_QNX_LDLIBS) $(NBT_QNX_LDLIBS))
+		--value=$(call q,$(NBT_MOD_LD) $(NBT_QNX_LDFLAGS) $(native_libs) $(NBT_QNX_LDLIBS))
 
 $(BUILD_DIR)/main-qnx.o: src/main.cpp $(native_stamp) | nbt-sdk-qnx
 	$(NBT_QNX_CXX) $(native_cxx) $(dep) -c $< -o $@
@@ -227,10 +255,12 @@ $(BUILD_DIR)/mix-qnx.o: src/core/methanol_mix.c $(native_stamp)
 	$(NBT_QNX_CC) $(native_c) $(dep) -c $< -o $@
 $(BUILD_DIR)/state-qnx.o: src/core/methanol_state.c $(native_stamp)
 	$(NBT_QNX_CC) $(native_c) $(dep) -c $< -o $@
+$(BUILD_DIR)/no-gles-qnx.o: src/x86_no_gles.c $(native_stamp)
+	$(NBT_QNX_CC) $(native_c) $(NBT_QNX_SDK_INC) $(dep) -c $< -o $@
 $(BUILD_DIR)/prefs-qnx.o: src/preference_store.cpp $(native_stamp)
 	$(NBT_QNX_CXX) $(native_cxx) -DME_PREFS_MANAGER_QNX6=1 $(dep) -c $< -o $@
 $(native_full): $(native_objs) $(NBT_SDK_UI_QNX_LIBS) $(native_stamp) | nbt-sdk-qnx
-	$(call nbt_qnx_link,$@,$(native_objs) $(NBT_SDK_UI_QNX_LIBS),$(NBT_SDK_QNX_LDLIBS))
+	$(call nbt_qnx_link,$@,$(native_objs) $(NBT_SDK_UI_QNX_LIBS),$(native_libs))
 $(native_image): $(native_full)
 	$(NBT_TOOLCHAIN)/bin/llvm-strip --strip-all -o $@ $<
 endif

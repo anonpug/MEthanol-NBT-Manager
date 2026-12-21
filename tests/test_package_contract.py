@@ -146,8 +146,11 @@ class PayloadTest(unittest.TestCase):
 CAR_LIBRARIES = ("libscreen.so.1", "libEGL.so.1", "libGLESv2.so.1", "libsocket.so.3", "libm.so.2", "libc.so.3")
 
 
+X86_LIBRARIES = ("libsocket.so.3", "libm.so.2", "libc.so.3")
+
+
 def native_elf(loader=b"/usr/lib/ldqnx.so.2", needed=CAR_LIBRARIES, flags=0x05000200, load=True,
-               elf_type=2, note=False):
+               elf_type=2, note=False, machine=40, hash_table=False):
     """A minimal native QNX executable: one segment, loader, dynamic table."""
     base, phnum = 0x100000, 3 + note
     interp_at = 52 + 32 * phnum
@@ -160,9 +163,11 @@ def native_elf(loader=b"/usr/lib/ldqnx.so.2", needed=CAR_LIBRARIES, flags=0x0500
     note_bytes = struct.pack("<III", 4, 12, 1) + b"NBT\0" + struct.pack("<III", 1, 1, 1) if note else b""
     dyn_at = (note_at + len(note_bytes) + 3) & ~3
     dyn = b"".join(struct.pack("<iI", 1, i) for i in index)
+    if hash_table:
+        dyn += struct.pack("<iI", 4, base)  # DT_HASH
     dyn += struct.pack("<iIiIiI", 5, base + strtab_at, 10, len(names), 0, 0)
     size = dyn_at + len(dyn)
-    head = struct.pack("<16sHHIIIIIHHHHHH", b"\x7fELF\x01\x01\x01" + bytes(9), elf_type, 40, 1, base, 52, 0,
+    head = struct.pack("<16sHHIIIIIHHHHHH", b"\x7fELF\x01\x01\x01" + bytes(9), elf_type, machine, 1, base, 52, 0,
                        flags, 52, 32, phnum, 40, 0, 0)
     phdrs = struct.pack("<8I", 1 if load else 6, 0, base, base, size, size, 5, 0x1000)
     phdrs += struct.pack("<8I", 3, interp_at, base + interp_at, base + interp_at, len(interp), len(interp), 4, 1)
@@ -175,11 +180,11 @@ def native_elf(loader=b"/usr/lib/ldqnx.so.2", needed=CAR_LIBRARIES, flags=0x0500
 
 class NativeProgramTest(unittest.TestCase):
     """The vehicle payload: an ARM executable without the module note."""
-    def program(self, data):
+    def program(self, data, cpu="armle-v7"):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "methanol"
             path.write_bytes(data)
-            check_program(path)
+            check_program(path, cpu)
 
     def test_accept_native_executable(self):
         self.program(native_elf())
@@ -198,6 +203,32 @@ class NativeProgramTest(unittest.TestCase):
                      native_elf(elf_type=3), native_elf(note=True), native_elf()[:-8]):
             with self.subTest(size=len(data)), self.assertRaises(ValueError):
                 self.program(data)
+
+
+    def test_accept_original_nbt_program(self):
+        """The original NBT's program: Intel 386, only libc, libm and libsocket, DT_HASH."""
+        x86 = dict(machine=3, flags=0, needed=X86_LIBRARIES, hash_table=True)
+        self.program(native_elf(**x86), "x86")
+        self.program(native_elf(**dict(x86, needed=("libc.so.3",))), "x86")
+        self.program(native_elf(hash_table=True), "armle-v7")  # ARM may carry DT_HASH too
+
+    def test_reject_wrong_cpu_or_original_nbt_imports(self):
+        x86 = dict(machine=3, flags=0, needed=X86_LIBRARIES, hash_table=True)
+        for data, cpu in (
+            (native_elf(), "x86"),                          # an ARM program labelled x86
+            (native_elf(**x86), "armle-v7"),                # an x86 program labelled ARM
+            (native_elf(**x86), None),                      # ... and by default
+            (native_elf(**dict(x86, needed=CAR_LIBRARIES)), "x86"),       # libraries it does not have
+            (native_elf(**dict(x86, needed=X86_LIBRARIES + ("libscreen.so.1",))), "x86"),
+            (native_elf(**dict(x86, needed=X86_LIBRARIES + ("libGLESv2.so.1",))), "x86"),
+            (native_elf(**dict(x86, hash_table=False)), "x86"),          # no table its loader reads
+            (native_elf(**dict(x86, flags=0x05000200)), "x86"),          # ARM ABI flags
+            (native_elf(**dict(x86, machine=62)), "x86"),                # x86-64
+            (native_elf(**dict(x86, note=True)), "x86"),                 # a module, not a program
+            (native_elf(**dict(x86, loader=b"/lib/ld-linux.so.2")), "x86"),
+        ):
+            with self.subTest(cpu=cpu, size=len(data)), self.assertRaises(ValueError):
+                self.program(data) if cpu is None else self.program(data, cpu)
 
 
 if __name__ == "__main__":

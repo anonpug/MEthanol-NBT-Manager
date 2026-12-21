@@ -41,6 +41,12 @@ QNX_LOADER = b"/usr/lib/ldqnx.so.2"
 # The head unit's own libraries a native program may import (screen, GLES 2
 # and its EGL, sockets for NBT Manager's channels, maths, C).
 NATIVE_LIBRARIES = {"libscreen.so.1", "libEGL.so.1", "libGLESv2.so.1", "libsocket.so.3", "libm.so.2", "libc.so.3"}
+# The original NBT (x86) has no libscreen.so.1 or libGLESv2.so.1 on its
+# loader's path and opens its own graphics libraries at run time: its program
+# imports only the C library, maths and sockets (src/x86_no_gles.c).
+X86_LIBRARIES = {"libsocket.so.3", "libm.so.2", "libc.so.3"}
+# Per QNX_CPU: ELF machine (EM_ARM, EM_386) and what each build's program may import.
+CPUS = {"armle-v7": (40, NATIVE_LIBRARIES), "x86": (3, X86_LIBRARIES)}
 
 
 def read_declaration(path):
@@ -159,17 +165,22 @@ def check_abi(prefix):
         raise ValueError("expected one NBT module ABI 1.1 note in Manager's first 64 KiB")
 
 
-def check_native(data):
-    """A native QNX 6.5 program: an ARM EABI5 soft-float executable with no
-    module note, so Manager runs it itself instead of handing it to nbt-runner.
-    It must name the QNX loader, load from its segments, and import only the
-    car's own libraries."""
+def check_native(data, cpu="armle-v7"):
+    """A native QNX 6.5 program for the head unit's CPU: an ARM EABI5
+    soft-float executable (the NBT Evo) or an Intel 386 one (the original NBT),
+    with no module note, so Manager runs it itself instead of handing it to
+    nbt-runner. It must name the QNX loader, load from its segments, and import
+    only that unit's own libraries; on x86 it also carries DT_HASH, the only
+    symbol table the original NBT's loader is known to read."""
+    machine_wanted, libraries = CPUS[cpu]
     if len(data) < ELF_HEADER.size:
         raise ValueError("not an ELF executable")
     ident, elf_type, machine, version, _, phoff, _, flags, _, phsize, phnum, *_ = ELF_HEADER.unpack_from(data)
-    if ident[:7] != b"\x7fELF\x01\x01\x01" or elf_type != 2 or machine != 40 or version != 1:
-        raise ValueError("expected a 32-bit little-endian ARM executable")
-    if flags >> 24 != 5 or flags & 0x400:
+    if ident[:7] != b"\x7fELF\x01\x01\x01" or elf_type != 2 or machine != machine_wanted or version != 1:
+        raise ValueError("expected a 32-bit little-endian " + ("Intel 386" if cpu == "x86" else "ARM") + " executable")
+    if cpu == "x86" and flags:
+        raise ValueError("unexpected ELF flags for an Intel 386 program")
+    if cpu != "x86" and (flags >> 24 != 5 or flags & 0x400):
         raise ValueError("expected the ARM EABI5 soft-float ABI")
     if (phoff < ELF_HEADER.size or phsize < PROGRAM_HEADER.size or not 1 <= phnum <= 64
             or phoff + phsize * phnum > len(data)):
@@ -220,19 +231,21 @@ def check_native(data):
             if v >= len(names):
                 raise ValueError("unreadable imported library name")
             needed.add(names[v:names.index(b"\0", v)].decode("ascii", "replace"))
-    if not needed or not needed <= NATIVE_LIBRARIES:
-        raise ValueError("imports libraries the car may not have: " + ", ".join(sorted(needed - NATIVE_LIBRARIES))
+    if not needed or not needed <= libraries:
+        raise ValueError("imports libraries the car may not have: " + ", ".join(sorted(needed - libraries))
                          if needed else "imports no libraries")
+    if cpu == "x86" and not any(t == 4 for t, _ in entries):  # DT_HASH
+        raise ValueError("expected a DT_HASH symbol table for the original NBT's loader")
 
 
-def check_program(path):
+def check_program(path, cpu="armle-v7"):
     if not path.is_file():
         raise ValueError("program must be a regular file")
     with path.open("rb") as source:
         if source.seek(0, 2) > MAX_PAYLOAD:
             raise ValueError("executable exceeds Manager's 64 MiB limit")
         source.seek(0)
-        check_native(source.read())
+        check_native(source.read(), cpu)
 
 
 def check_payload(path):
@@ -249,16 +262,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("payload", type=Path, help="the SDK-verified app module, or with --native the program")
     parser.add_argument("--native", action="store_true", help="check a native QNX program (the vehicle build)")
+    parser.add_argument("--cpu", choices=sorted(CPUS), default="armle-v7",
+                        help="with --native: the head unit's CPU, as QNX_CPU names it (x86: the original NBT)")
     parser.add_argument("--args", type=Path, default=Path("release/package.args"))
     params = parser.parse_args()
     for path, check in ((params.args, lambda path: check_declaration(read_declaration(path))),
-                        (params.payload, check_program if params.native else check_payload)):
+                        (params.payload, (lambda path: check_program(path, params.cpu)) if params.native
+                         else check_payload)):
         try:
             check(path)
         except (ValueError, OSError) as exc:
             sys.exit(f"Development preflight: {path}: {exc}")
     print("Development preflight passed: unsigned declaration and " +
-          ("native QNX program." if params.native else "NBT module ABI 1.1."))
+          (f"native QNX program ({params.cpu})." if params.native else "NBT module ABI 1.1."))
     print("No package was created or signed; not an installation or vehicle check.")
 
 
