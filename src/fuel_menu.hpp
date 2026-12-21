@@ -129,9 +129,13 @@ class FuelMenu {
         if (fresh.fill_memo().v13 && fresh.fill_memo().low < 0 && model_.prefs().ethanol_manual &&
             !model_.prefs().level_manual && model_.state.manual_ethanol_set && !unlogged_blocked())
           make_manual_stale();
-        // Auto picked: the kept Manual value's tank isn't saved, so after a
-        // restart it is only where the editor starts.
-        if (!model_.prefs().ethanol_manual && has_fallback_) manual_stale_ = true;
+        // Auto picked: the kept Manual value's tank is saved only while no
+        // fill is waiting or being checked; otherwise after a restart it is
+        // only where the editor starts.
+        if (!model_.prefs().ethanol_manual && has_fallback_ &&
+            (!fresh.fill_memo().v13 || fresh.fill_memo().low < 0 || x_.check == 1 || x_.check == 2 ||
+             (fresh.fill_memo().flags & Workspace::FillMemo::AfterFill)))
+          manual_stale_ = true;
         // Manual level picked while a check waits: it waits for an entry
         // again (that it had none isn't saved).
         if (model_.prefs().level_manual && (x_.check == 1 || x_.check == 2) && !after_fill_) level_unproven_ = true;
@@ -487,12 +491,6 @@ class FuelMenu {
       case EthanolSource: {
         // Keep a hand-entered value for when Manual is picked again.
         if (p.ethanol_manual && model_.state.manual_ethanol_set) keep_fallback(model_.state.manual_ethanol);
-        // Back to Manual: if the engine read a blend 3 points or more from the
-        // kept value meanwhile, that value is only where the editor starts.
-        if (!p.ethanol_manual && has_fallback_ && !manual_stale_) {
-          const me_view a = me_get_readings(&model_.state, now_);
-          if (a.has_ethanol && fabs(a.ethanol - fallback_) >= 3) manual_stale_ = true;
-        }
         p.ethanol_manual = !p.ethanol_manual;
         if (!model_.update_prefs(p)) { notice_ = "Ethanol source not changed."; return; }
         // To Auto: a wait only for an entry in Manual doesn't apply.
@@ -1429,10 +1427,14 @@ class FuelMenu {
     const me_prefs& p = model_.prefs();
     // After Fill done: the lowest level once fuel was used before the fill
     // was seen (so a restart doesn't take a later refill as that fill).
-    double low = after_fill_ ? drop_low_ : !p.ethanol_manual ? closed_low_ : unlogged_low_;
+    // Auto with a check waiting: that fill's low; otherwise the low since the
+    // Manual value (entered, or kept while Auto is on) was last confirmed.
+    const bool checking = x_.check == 1 || x_.check == 2;
+    double low = after_fill_ ? drop_low_ : (!p.ethanol_manual && checking) ? closed_low_ : unlogged_low_;
     // Manual ethanol just entered: the save it makes already carries the
     // current reading (the next refresh would only save it again).
-    if (p.ethanol_manual && !p.level_manual && unlogged_low_ < 0 && model_.state.manual_ethanol_set && !unlogged_blocked()) {
+    const bool has_value = p.ethanol_manual ? model_.state.manual_ethanol_set != 0 : (has_fallback_ && !manual_stale_ && !checking);
+    if (!after_fill_ && !p.level_manual && unlogged_low_ < 0 && has_value && !unlogged_blocked()) {
       const me_view r = me_get_readings(&model_.state, now_);
       if (level_usable(r) && level_read_now() && (low < 0 || r.remaining < low)) low = r.remaining;
     }
@@ -1547,7 +1549,7 @@ class FuelMenu {
     if (m.v13 && m.low >= 0) {
       saved_low_ = m.low;  // already a step below what was tracked: not lowered again
       if (m.flags & F::AfterFill) drop_low_ = m.low;
-      else if (model_.prefs().ethanol_manual) { unlogged_low_ = m.low; low_restored_ = true; }
+      else if (model_.prefs().ethanol_manual || !(x_.check == 1 || x_.check == 2)) { unlogged_low_ = m.low; low_restored_ = true; }
       else { closed_low_ = m.low; low_unknown_ = false; }
     }
     // The fill's reference, whatever else is restored (zero when not saved).
@@ -1721,6 +1723,9 @@ class FuelMenu {
           cand_l_ = l; cand_since_ = cand_new_ = now_ ? now_ : 1; cand_seq_ = sequence; cand_n_ = 1;
         } else if (sequence > cand_seq_) {
           ++cand_n_; cand_seq_ = sequence; cand_new_ = now_;
+        } else if (sequence < cand_seq_) {
+          // Numbers started over: count this stream from here.
+          cand_since_ = cand_new_ = now_ ? now_ : 1; cand_seq_ = sequence; cand_n_ = 1;
         }
         if (cand_n_ >= kReviewMsgs && cand_new_ - cand_since_ >= kReplayMs) {
           changed = true; replay = false; jump_since_ = 0; cand_n_ = 0; review_ = false;

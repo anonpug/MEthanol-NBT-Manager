@@ -241,6 +241,10 @@ void car_fuel_level_stays_current() {
   d.feed.set(1, 25); now += 100; d.draw();
   assert(same(d.value("Fuel in tank"), "5.28 gal"));
   for (int i = 0; i < 11; ++i) { now += 1000; d.draw(); }
+  // B15-01: one message, however long it stands, is under review...
+  assert(same(d.value("Fuel in tank"), "5.28 gal"));
+  // ...until the new stream runs on.
+  for (uint64_t s = 2; s <= 4; ++s) { now += 5000; d.feed.set(s, 25); d.draw(); }
   assert(same(d.value("Fuel in tank"), "6.60 gal"));
   // The same text, the same sequence, read again and again: still one value.
   for (int i = 0; i < 40; ++i) { now += 25; d.draw(); }
@@ -4343,7 +4347,8 @@ void b10_07_no_verify_on_unsettled_level() {
   const me_prefs& p = d.ui.model().prefs();
   assert(d.ui.extras().suggest_flex < 0);
   assert(p.history_count && p.history[0].status != ME_FILL_VERIFIED);
-  assert(near_l(d.ui.extras().observed[0], 30));
+  // B15-01: the restarted feed's single 50 L message stays under review.
+  assert(near_l(d.ui.extras().observed[0], 20));
 }
 // B10-08: Select on a Plan row that wasn't on screen does nothing.
 void b10_08_offscreen_row_needs_a_frame() {
