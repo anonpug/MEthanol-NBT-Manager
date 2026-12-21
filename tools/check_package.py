@@ -17,7 +17,10 @@ import sys
 # diag is optional and limited to the engine's MHD monitor block (2C 88 01).
 # The vehicle payload is a native QNX program, so no runner.
 EXPECTED = {"app": "methanol", "compat": "nbt_6.5_armv7", "bridge": "1.24", "bridge-cds": "sensors.fuel",
-            "bridge-diag": "12:mhd-monitor"}
+            "bridge-diag": "12:mhd-monitor",
+            # The approved branding, so a package built from this file alone (the
+            # catalog's @release/package.args) carries the icon and name too.
+            "icon": "release/icon.png", "name": "MEthanol"}
 CAPS = {"bridge-uses": ("show", "controller"),
         "bridge-optional": ("status", "live-settings", "car-data", "diag")}
 SETTINGS = {"accent": ("orange", ("orange", "blue", "green", "lavender", "rose")),

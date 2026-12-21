@@ -21,8 +21,8 @@ An external source review of `cbcd8e2` (PR #76) found the items below. "Confirme
 | Gate 2 | First run assumes 60 L and the default Max blend | Open (see notes) |
 | Gate 3 | community-apps doesn't accept or forward the x86 inputs | Not this repo: NBTFoundry's `community-apps`. Ship Evo only to the catalog until they accept x86 |
 | Gate 4 | Fit test's "last row" wraps back to the first | Open |
-| Gate 5 | README tells everyone to use OPTION; original-NBT steps and Manager version need their own section | Open |
-| Gate 6 | Catalog packaging uses `@release/package.args`, which lacks `--icon`/`--name`, and `check_package.py` refuses them | Open |
+| Gate 5 | README tells everyone to use OPTION; original-NBT steps and Manager version need their own section | **Fixed** (README: separate NBT Evo and original NBT lines; Manager 0.50.3+ for the original NBT) |
+| Gate 6 | Catalog packaging uses `@release/package.args`, which lacks `--icon`/`--name`, and `check_package.py` refuses them | **Fixed** (declared in `release/package.args`, required exactly by the checker; test `test_branding_is_declared_exactly`). Paths are from the repository root: when packaging from elsewhere, pass `--icon` with a full path after the `@` file, as later options win |
 | F2 | Switching Fuel level to Manual after a rise reused stale Manual E | Open |
 | F4 | A provisional low is lost on restart | Open |
 | F6 | A batch of turns plus Select saves a value never shown | Open |

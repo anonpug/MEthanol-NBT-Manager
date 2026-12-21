@@ -30,6 +30,19 @@ class DeclarationTest(unittest.TestCase):
         check_declaration(DECLARATION)
         check_declaration(DECLARATION + "\n# Info: Café\n--text=\n--property\nLicense|MPL-2.0\n")
 
+    def test_branding_is_declared_exactly(self):
+        """Review gate 6: the catalog packages from this file alone."""
+        args = declaration(DECLARATION)
+        self.assertEqual((args["icon"], args["name"]), (["release/icon.png"], ["MEthanol"]))
+        self.assertTrue((ROOT / "release/icon.png").is_file())
+        for old, new in (("--name\nMEthanol\n", "--name\nMethanol\n"), ("--name\nMEthanol\n", ""),
+                         ("--icon\nrelease/icon.png\n", "--icon\n/tmp/other.png\n"),
+                         ("--icon\nrelease/icon.png\n", "")):
+            with self.subTest(new=new), self.assertRaises(ValueError):
+                check_declaration(DECLARATION.replace(old, new))
+        with self.assertRaises(ValueError):
+            check_declaration(DECLARATION + "--name\nMEthanol\n")  # once only
+
     def test_release_accent_options_match_target_palette(self):
         theme = (ROOT / "src/theme.hpp").read_text(encoding="utf-8")
         palette = re.search(r"static const Accent palette\[\] = \{(.*?)\};", theme, re.S)

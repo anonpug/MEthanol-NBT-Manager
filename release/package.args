@@ -28,3 +28,8 @@ MEthanol ethanol blend planner. Pump values are entered by hand.
 Reads the fuel level from the car (sensors.fuel) when car data is allowed.
 --text
 Reads the tune's ethanol from the engine (MHD monitor, read only) when allowed.
+# The icon and name shown in App Manager (paths from the repository root).
+--icon
+release/icon.png
+--name
+MEthanol
