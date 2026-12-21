@@ -117,18 +117,18 @@ class FuelMenu {
         // such a value from an older record.
         // 0.4.0-beta.13's MEWC too: it saved no level to compare a refill with.
         if (!fresh.fill_memo().v13 && fresh.ethanol_choice_saved()) manual_stale_ = true;
-        // A record of this build saved with Manual ethanol and the car's level
-        // but no settled level yet (closed within the first settle): a refill
-        // while the app was closed can't be ruled out either.
-        if (fresh.fill_memo().v13 && fresh.fill_memo().low < 0 && model_.prefs().ethanol_manual &&
-            !model_.prefs().level_manual && fresh.ethanol_choice_saved())
-          manual_stale_ = true;
         if (fresh.saved_ethanol(&ethanol)) {
           if (model_.prefs().ethanol_manual && !manual_stale_) me_manual(&model_.state, 1, ethanol);
           else keep_fallback(ethanol);
         }
         x_ = fresh.extras();
         restore_fill(fresh.fill_memo());
+        // A record of this build saved while Manual ethanol was being checked
+        // against the car's level but with no level at all to compare a
+        // refill with: one while the app was closed can't be ruled out.
+        if (fresh.fill_memo().v13 && fresh.fill_memo().low < 0 && model_.prefs().ethanol_manual &&
+            !model_.prefs().level_manual && model_.state.manual_ethanol_set && !unlogged_blocked())
+          make_manual_stale();
         if (legacy_pending_) e_alt_ = e_ref_;  // older blends unknown (see restore_fill)
         // Before MEW5 there were no stations: station 1 is the pumps in use.
         if (!(x_.station_mask & (1u << x_.station))) {
@@ -924,7 +924,8 @@ class FuelMenu {
   bool low_unknown_ = false;
   bool legacy_low_ = false;   // restored from a record without the level word (before MEWD)  // restored with a closed fill still checked: its lowest level since isn't known
   static constexpr double kLowStep = .25;
-  mutable double saved_low_ = -1;  // the low last handed to the saved record
+  mutable double saved_low_ = -1;
+  double first_low_ = -1;  // Manual ethanol: the lowest reading before one settled  // the low last handed to the saved record
   double unlogged_low_ = -1;  // the lowest settled level while Manual ethanol is current
   bool level_unproven_ = false;  // switched to Manual level with a check on: no entry yet
   double drop_low_ = -1;      // after Fill done: the lowest settled level once fuel was used before the fill was seen
@@ -1389,7 +1390,7 @@ class FuelMenu {
   // below the tracked low (never above it, so a refill of 1 L or more is
   // never hidden), so slow use alone saves once per kLowStep, not per sample.
   double saved_low() const {
-    const double low = model_.prefs().ethanol_manual ? unlogged_low_ : closed_low_;
+    const double low = !model_.prefs().ethanol_manual ? closed_low_ : unlogged_low_ >= 0 ? unlogged_low_ : first_low_;
     if (low < 0) { saved_low_ = -1; return -1; }
     if (saved_low_ < 0 || low < saved_low_ || low - saved_low_ > kLowStep)
       saved_low_ = low > kLowStep ? low - kLowStep : 0;
@@ -1762,6 +1763,10 @@ class FuelMenu {
   // no Start/Done accounts for is a refill of its own. The entered value is
   // kept as the editor's start, but needs entering again before planning.
   static constexpr const char* kUnloggedRise = "Fuel level rose: wait for it to settle.";
+  bool unlogged_blocked() const {
+    return held_ || after_fill_ || level_unsure_ || fill_open() || fill_open_ || ask_split_ || yes_watch_ ||
+           short_fill_ || tiny_watch_ || rise_seen_;
+  }
   bool unlogged_rise() const {
     const me_prefs& p = model_.prefs();
     if (!p.ethanol_manual || p.level_manual || !model_.state.manual_ethanol_set || unlogged_low_ < 0) return false;
@@ -1771,12 +1776,15 @@ class FuelMenu {
   void watch_unlogged() {
     const me_prefs& p = model_.prefs();
     const me_view r = me_get_readings(&model_.state, now_);
-    if (!p.ethanol_manual || p.level_manual || !model_.state.manual_ethanol_set || held_ || after_fill_ ||
-        level_unsure_ || fill_open() || fill_open_ || ask_split_ || yes_watch_ || short_fill_ || tiny_watch_ || rise_seen_) {
-      unlogged_low_ = -1; return;
+    if (!p.ethanol_manual || p.level_manual || !model_.state.manual_ethanol_set || unlogged_blocked()) {
+      unlogged_low_ = -1; first_low_ = -1; return;
     }
-    if (!level_usable(r) || !level_read_now() || !level_settled()) return;
-    if (unlogged_low_ < 0 || r.remaining < unlogged_low_) { unlogged_low_ = r.remaining; return; }
+    if (!level_usable(r) || !level_read_now()) return;
+    // Until a level settles, the lowest reading so far is what a restart
+    // compares a refill with (a reading mid-refill is only lower than the end).
+    if (unlogged_low_ < 0 && (first_low_ < 0 || r.remaining < first_low_)) first_low_ = r.remaining;
+    if (!level_settled()) return;
+    if (unlogged_low_ < 0 || r.remaining < unlogged_low_) { unlogged_low_ = r.remaining; first_low_ = -1; return; }
     if (gauge_sized(r.remaining - unlogged_low_)) {
       unlogged_low_ = -1;
       make_manual_stale();

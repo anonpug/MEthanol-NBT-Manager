@@ -5156,12 +5156,26 @@ void b14_02_close_before_first_settle() {
       d.feed.set(1, 20); engine.set(10); now += 1000;
       manual_ethanol_e10(d); partial(d, 30, 20); now += 1000; d.dashboard();   // closed within the settle
       methanol::Workspace saved; assert(!store.bytes.empty() && saved.decode(store.bytes.data(), unsigned(store.bytes.size())));
-      assert(!memcmp(store.bytes.data(), "MEWD", 4) && saved.fill_memo().v13 && saved.fill_memo().low < 0);
+      // The earliest reading is kept as the level to compare with (beta.14 kept none).
+      assert(!memcmp(store.bytes.data(), "MEWD", 4) && saved.fill_memo().v13 && saved.fill_memo().low >= 0 &&
+             saved.fill_memo().low <= 20);
     }
     Dial r(&engine); r.ui.use_store(&store);
     now += 1000; r.feed.set(1, 40); r.dashboard(); quiet(r, 30);
     partial(r, 30, 20); now += 1000; r.dashboard();
     press_fuel(r); assert(!r.ui.plan_held());
+    r.open(FuelMenu::Tank); assert(!same(r.value("Ethanol in tank"), "E10"));
+  }
+  {  // no level read at all before closing: nothing to compare with
+    MemoryStore store; FakeEngine engine;
+    {
+      Dial d(&engine); d.ui.use_store(&store);
+      engine.set(10); now += 1000; d.dashboard();
+      d.open(FuelMenu::Tank); d.press("Ethanol source"); d.press("Ethanol in tank"); d.key(kNavSelect);
+      assert(!store.bytes.empty());
+    }
+    Dial r(&engine); r.ui.use_store(&store);
+    now += 1000; r.feed.set(1, 40); r.dashboard(); quiet(r, 30);
     r.open(FuelMenu::Tank); assert(!same(r.value("Ethanol in tank"), "E10"));
   }
   {
