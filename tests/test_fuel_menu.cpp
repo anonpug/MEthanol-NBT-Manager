@@ -5708,6 +5708,20 @@ void review_history_small_amounts() {
   assert(FuelMenu::amount_decimals(7.3) == 1);
 }
 
+// F2: after a rise nobody logged, switching Fuel level to Manual doesn't
+// bring the old Manual E back; with the level unchanged it stays (control).
+void review_f2_manual_level_after_rise() {
+  for (int rise = 0; rise < 2; ++rise) {
+    FakeEngine engine; Dial d(&engine);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    manual_ethanol_e10(d); quiet(d, 30);
+    if (rise) { now += 1000; d.feed.set(2, 40); d.dashboard(); }
+    d.open(FuelMenu::Tank); d.press("Fuel level");          // Manual
+    assert(d.ui.model().prefs().level_manual);
+    assert((d.ui.model().state.manual_ethanol_set != 0) == !rise);
+  }
+}
+
 int main(int argc, char** argv) {
   if (argc > 1 && !strncmp(argv[1], "--only=", 7)) only = argv[1] + 7;
   else if (argc > 1) out_dir = argv[1];
@@ -5718,6 +5732,7 @@ int main(int argc, char** argv) {
   RUN(review_f7_failure_then_busy_drops_old_reading);
   RUN(review_f6_batch_turns_then_select);
   RUN(review_history_small_amounts);
+  RUN(review_f2_manual_level_after_rise);
   RUN(defaults_and_pages);
   RUN(every_page_fits_each_screen);
   RUN(car_fuel_level_stays_current);

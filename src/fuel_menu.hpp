@@ -565,13 +565,21 @@ class FuelMenu {
         if (!held_ && !plan_amounts_seen()) return;
         filled();
         return;
-      case LevelSource:
+      case LevelSource: {
+        // A rise nobody logged, showing now, still needs a new Ethanol in
+        // tank: switching to a Manual level (which pauses that watch) must
+        // not bring the old value back (review F2).
+        if (!p.level_manual && unlogged_rise()) {
+          unlogged_low_ = -1; low_restored_ = false; prov_low_ = -1;
+          make_manual_stale();
+        }
         p.level_manual = !p.level_manual;
         if (model_.update_prefs(p)) { notice_ = NULL; plan_changed(LevelSource); level_source_changed(); }
         else notice_ = "Fuel level source not changed.";
         if (!p.level_manual) fed_at_ = 0;  // use the car's value right away
         refresh();
         return;
+      }
       case Units:
         p.units = !p.units;
         if (!model_.update_prefs(p)) { notice_ = "Units not changed."; return; }
