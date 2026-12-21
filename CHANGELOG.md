@@ -2,9 +2,9 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
-## Unreleased
+## [0.4.0-beta.12](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.12)
 
-Fixes from the 0.4.0-beta.11 review (B11-01 to B11-15). Not yet built or tested on the car.
+Package sequence: **31**. Package SHA-256 `7ab86c6f2cfdb5259d069c0503f6edca07bc4e968b3c4d9d4aa6ff6beea42e2d`. Fixes from the 0.4.0-beta.11 review (B11-01 to B11-15). Settings format unchanged from 0.4.0-beta.11. Not yet tested on the car.
 
 - After NBT Manager restarts its fuel feed, a message that jumps back into the old feed's sequence numbers must stay in place 10 seconds before it counts, even if the app no longer remembers it.
 - If fuel is used (the level settles 2 L lower) while **Pumped as shown?** is still unanswered, the question ends and Ethanol in tank has to be entered: a later refill can't be told from that fill.
