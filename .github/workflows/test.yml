@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: MPL-2.0
+# Portable tests only: they need gcc/g++ and python3, no SDK, signer or car.
+# The SDK goals (native, check-native, test-ui, check-lifecycle) need the
+# pinned NBTFoundry SDK and toolchain, so they stay a local step.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  portable:
+    name: Portable tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tool versions
+        run: |
+          gcc --version | head -n 1
+          g++ --version | head -n 1
+          python3 --version
+
+      # Core suites plus the package contract tests (make test runs test-package).
+      - name: make test
+        run: make test
+
+      - name: Preference store tests
+        run: sh tests/run_preference_store.sh
