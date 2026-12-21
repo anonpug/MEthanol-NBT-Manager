@@ -117,6 +117,12 @@ class FuelMenu {
         // such a value from an older record.
         // 0.4.0-beta.13's MEWC too: it saved no level to compare a refill with.
         if (!fresh.fill_memo().v13 && fresh.ethanol_choice_saved()) manual_stale_ = true;
+        // A record of this build saved with Manual ethanol and the car's level
+        // but no settled level yet (closed within the first settle): a refill
+        // while the app was closed can't be ruled out either.
+        if (fresh.fill_memo().v13 && fresh.fill_memo().low < 0 && model_.prefs().ethanol_manual &&
+            !model_.prefs().level_manual && fresh.ethanol_choice_saved())
+          manual_stale_ = true;
         if (fresh.saved_ethanol(&ethanol)) {
           if (model_.prefs().ethanol_manual && !manual_stale_) me_manual(&model_.state, 1, ethanol);
           else keep_fallback(ethanol);
@@ -917,10 +923,12 @@ class FuelMenu {
   bool restarted_ = false;    // Manager's fuel feed started over while the app ran
   bool low_unknown_ = false;
   bool legacy_low_ = false;   // restored from a record without the level word (before MEWD)  // restored with a closed fill still checked: its lowest level since isn't known
+  static constexpr double kLowStep = .25;
+  mutable double saved_low_ = -1;  // the low last handed to the saved record
   double unlogged_low_ = -1;  // the lowest settled level while Manual ethanol is current
   bool level_unproven_ = false;  // switched to Manual level with a check on: no entry yet
   double drop_low_ = -1;      // after Fill done: the lowest settled level once fuel was used before the fill was seen
-  uint64_t jump_since_ = 0, jump_seq_ = 0, jump_last_ = 0;  // a contradicting level after that, being screened
+  uint64_t jump_since_ = 0, jump_seq_ = 0, jump_last_ = 0, jump_new_ = 0;  // a contradicting level after that, being screened
   uint32_t jump_hash_ = 0;
   double jump_l_ = 0;
   uint64_t max_seq_ = 0;  // the highest sequence of the car's level ever taken
@@ -1096,7 +1104,6 @@ class FuelMenu {
     // Manual ethanol: a rise of 1 L or more above the lowest level since it
     // was entered, not settled yet, may be a refill of its own. Its value
     // isn't used until the level settles (and then needs entering again).
-    if (unlogged_rise()) { notice_ = "Fuel level rose: wait for it to settle."; return; }
     // A sub-liter Fill done whose level is still watched: a rise now could be
     // that fill's, so it can't also be measured as a new one.
     if (tiny_watch_ && !model_.prefs().level_manual) { notice_ = kTinySettling; return; }
@@ -1225,7 +1232,7 @@ class FuelMenu {
   // After Fill done with the car's level: no new plan until it reports a new level.
   // Nor while the car reports more fuel than the last fill measured, not
   // settled yet: that may be more of the fill, changing its amount and blend.
-  bool awaiting_level() const { return (after_fill_ || e_wait_ || level_unsure_ || rise_seen_) && !held_; }
+  bool awaiting_level() const { return (after_fill_ || e_wait_ || level_unsure_ || rise_seen_ || unlogged_rise()) && !held_; }
   // Until the fill is known, the last plan stays on screen. Start fill holds
   // it again (a Start and Done pressed by mistake, or a fill that never
   // started) only while the car still reports the level it was planned on,
@@ -1320,6 +1327,8 @@ class FuelMenu {
       *what = "Waiting for fuel"; *detail = "Or press No fuel"; *footer = kAwaitingLevel;
     } else if (rise_seen_) {
       *what = "Waiting for fuel"; *detail = "Level still settling"; *footer = kRiseSettling;
+    } else if (unlogged_rise()) {
+      *what = "Fuel level rose"; *detail = "Level still settling"; *footer = kUnloggedRise;
     } else if (asking_split()) {
       *what = split_about() ? "Pumped about this?" : "Pumped as shown?"; *detail = split_text(); *footer = kAskSplit;
     } else {
@@ -1376,6 +1385,16 @@ class FuelMenu {
 
   // The fueling state as saved, and restored at launch: the held plan or
   // the last plan, and the waits after a fill.
+  // The level saved for a restart moves in steps of kLowStep, kept at or
+  // below the tracked low (never above it, so a refill of 1 L or more is
+  // never hidden), so slow use alone saves once per kLowStep, not per sample.
+  double saved_low() const {
+    const double low = model_.prefs().ethanol_manual ? unlogged_low_ : closed_low_;
+    if (low < 0) { saved_low_ = -1; return -1; }
+    if (saved_low_ < 0 || low < saved_low_ || low - saved_low_ > kLowStep)
+      saved_low_ = low > kLowStep ? low - kLowStep : 0;
+    return saved_low_;
+  }
   Workspace::FillMemo fill_memo() const {
     Workspace::FillMemo m;
     typedef Workspace::FillMemo F;
@@ -1411,7 +1430,7 @@ class FuelMenu {
     // The lowest settled level tracked (Manual ethanol: since its value was
     // entered; Auto: since a checked fill closed), so a restart can tell a
     // refill from an unchanged tank.
-    m.low = model_.prefs().ethanol_manual ? unlogged_low_ : closed_low_;
+    m.low = saved_low();
     return m;
   }
   // A plan as the settings file keeps it (thousandths, pump blends in
@@ -1480,6 +1499,7 @@ class FuelMenu {
     low_unknown_ = true;
     legacy_low_ = !m.v13;
     if (m.v13 && m.low >= 0) {
+      saved_low_ = m.low;  // already a step below what was tracked: not lowered again
       if (model_.prefs().ethanol_manual) unlogged_low_ = m.low;
       else { closed_low_ = m.low; low_unknown_ = false; }
     }
@@ -1613,8 +1633,8 @@ class FuelMenu {
     if (!replay) replay_since_ = 0;
     // After Manager started over, a sequence number can't tell an old
     // message from a new one: a level that contradicts the one in use (moved
-    // kLevelMoved or more) counts only once messages agreeing with it
-    // (within kSettleBand) have stood kReplayMs. Levels that agree
+    // kLevelMoved or more) counts only once new messages agreeing with it
+    // (within kSettleBand) have spanned kReplayMs. Levels that agree
     // with it count at once, whatever gaps there are in the numbers.
     if (changed && !replay && restarted_ && car_ok_) {
       double l = 0;
@@ -1623,11 +1643,14 @@ class FuelMenu {
         // Messages agreeing with it (any sequence: neither a number nor a
         // count of messages says which stream sent them) keep its time
         // running; it counts once that has reached kReplayMs.
+        // Rereading the same message is no evidence at all: only a new
+        // message (another number or text) agreeing with it moves its time on.
         const bool agrees = jump_since_ && llround(fabs(l - jump_l_) * 1000.) <= llround(kSettleBand * 1000.);
-        if (!agrees) { jump_since_ = now_ ? now_ : 1; jump_l_ = l; }
+        if (!agrees) { jump_since_ = now_ ? now_ : 1; jump_l_ = l; jump_new_ = jump_since_; }
+        else if (sequence != jump_seq_ || h != jump_hash_) jump_new_ = now_;
         jump_seq_ = sequence; jump_hash_ = h;
         jump_last_ = now_;
-        if (now_ - jump_since_ < kReplayMs) { changed = false; replay = true; }
+        if (jump_new_ - jump_since_ < kReplayMs) { changed = false; replay = true; }
         else jump_since_ = 0;
       } else jump_since_ = 0;
     } else if (changed) jump_since_ = 0;
@@ -1738,6 +1761,7 @@ class FuelMenu {
   // Manual ethanol with the car's level: a settled rise of 1 L or more that
   // no Start/Done accounts for is a refill of its own. The entered value is
   // kept as the editor's start, but needs entering again before planning.
+  static constexpr const char* kUnloggedRise = "Fuel level rose: wait for it to settle.";
   bool unlogged_rise() const {
     const me_prefs& p = model_.prefs();
     if (!p.ethanol_manual || p.level_manual || !model_.state.manual_ethanol_set || unlogged_low_ < 0) return false;
