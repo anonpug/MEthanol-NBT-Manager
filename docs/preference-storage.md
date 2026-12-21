@@ -203,6 +203,7 @@ Since 0.5.0-beta.2, a launch that finds no settings file, one it can't decode,
 or one it can't read shows no plan until **Tank size** and **Max blend** are
 confirmed (each entered once, changed or not), and saves nothing before that,
 so a restart asks again. When `methanol-settings-v13.bin` couldn't be decoded,
-the first save after the confirmation renames it to
-`methanol-settings-v13.damaged` (replacing an older copy) before writing the new
-file. The saved format is unchanged.
+the first save after the confirmation copies it to
+`methanol-settings-v13.damaged` (replacing an older copy) before the new file
+replaces it; if that save fails, the damaged file is still in place and the next
+launch asks again. The saved format is unchanged.

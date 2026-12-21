@@ -2,6 +2,24 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## Unreleased (0.5.0-beta.2)
+
+Fixes from a second review, made after the 0.5.0-beta.1 review fixes were merged:
+
+- **First-run setup is saved:** confirming Tank size and Max blend without changing them said "Saved." but wrote nothing, so every launch asked again (also after a damaged save).
+- **The next recipe waits for a settled E%:** while new fuel mixes in, the sensor can read far above or below the tank's blend (E55-60 on the way to E40) before it settles. With Auto E%, after a fill:
+  - a reading within 1 point of the plan's blend counts after **30 seconds**, also when the fill was planned to keep the same blend (E40 into E40);
+  - another steady reading counts after **2 minutes**, or **5 minutes** when it is 4 points or more off the blend expected, so a pause in a swing isn't taken for the result;
+  - after a fill that should change the blend by 2 points or more, a reading still at the old E% never counts, however long it holds. Before, it counted after 2 minutes and could give a wrong next recipe, a wrong *Engine E..* in History and a wrong pump estimate. Drive until the reading moves, or enter Ethanol in tank (Manual);
+  - if the reading later moves 4 points or more off the blend it settled at, recipes wait again until it is back or has held its new value for 5 minutes. Fuel added without **Start fill** can cause this too;
+  - after a **Cancel** with fuel in, the blend can't be foreseen, so an unchanged steady reading still counts after 2 minutes.
+- **A damaged settings file stays in place until its replacement is written:** a copy is kept as `methanol-settings-v13.damaged`. Before, a save that failed at that point (a full disk, say) let the next launch load an older version's settings without asking.
+- The dashboard's footer updates when a fuel reading changes its message ("Fuel added since: waiting for ethanol.").
+- **Original NBT:** the program now exports `kdMain`, which the unit's display library may ask for when the app starts. If the display refuses a frame, the app tries again for about 10 seconds instead of closing at the first one. Neither has been seen on a car.
+- **Fuel level:** a reading without `range` or `reserve`, or with an extra number, is now used as long as `tanklevel` is valid.
+- New [compatibility page](docs/COMPATIBILITY.md): supported cars, what was checked off the car, and what only a car can show.
+- Settings format unchanged (`methanol-settings-v13.bin`).
+
 ## [0.5.0-beta.1](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.5.0-beta.1)
 
 Package sequence: **37**. NBT Evo package SHA-256 `7aabc2d82c0e112ee249482d65bb187082e77cf50c0ad3bd7237e76ed93c7ad2`; original NBT package SHA-256 `a4850b662007b2e1b9fa98bfbf3365766b06aa4068e8685164dadaf3272f70fe`. Two packages from one source and one app ID (`methanol`): the NBT Evo's, as before, and a new one for the original NBT. Not yet tested on the car.
