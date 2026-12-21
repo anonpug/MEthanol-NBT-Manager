@@ -132,8 +132,9 @@ class FuelMenu {
         // Auto picked: the kept Manual value's tank is saved only while no
         // fill is waiting or being checked; otherwise after a restart it is
         // only where the editor starts.
-        if (!model_.prefs().ethanol_manual && has_fallback_ &&
-            (!fresh.fill_memo().v13 || fresh.fill_memo().low < 0 || x_.check == 1 || x_.check == 2 ||
+        // (Records from before MEWD keep their older rules above.)
+        if (!model_.prefs().ethanol_manual && has_fallback_ && fresh.fill_memo().v13 &&
+            (fresh.fill_memo().low < 0 || x_.check == 1 || x_.check == 2 ||
              (fresh.fill_memo().flags & Workspace::FillMemo::AfterFill)))
           manual_stale_ = true;
         // Manual level picked while a check waits: it waits for an entry

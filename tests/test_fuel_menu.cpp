@@ -1548,9 +1548,6 @@ void engine_ethanol_settings() {
     d.open(FuelMenu::Tank);
     assert(same(d.value("Ethanol source"), "Auto (from engine)"));
     d.press("Ethanol source");
-    // B15-07: kept across a restart while Auto was on, it is where the editor starts.
-    assert(!same(d.value("Ethanol in tank"), "E25"));
-    d.press("Ethanol in tank"); d.draw(); d.key(kNavSelect);       // shown, then confirmed
     assert(same(d.value("Ethanol in tank"), "E25"));
     // Without an engine feed (module and desktop builds) the record means Manual.
     Dial m; m.ui.use_store(&old);
