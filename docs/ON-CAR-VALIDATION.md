@@ -514,6 +514,7 @@ Built from `main` at `0877163` (PRs #78 to #82) as two native QNX programs (`mak
 - `MEthanol-0.5.0-beta.2.nbt` SHA-256 `d383bc3fc542e03a17711badf96873413f21c0cf995b89512876b01cd6b48d13` (834,165 bytes), platform `qnx6.5-armv7le`.
 - `MEthanol-0.5.0-beta.2-x86.nbt` SHA-256 `12e662cfc46474065362ff270c0634dc787114c36aa2258e788deb89f1b36b23` (911,693 bytes), platform `qnx6.5-x86`.
 - Independent check of both: NBTMGR2 framing and exact manifest, whose permission, setting and text lines match `release/package.args` (bridge 1.24; required `show,controller`; optional `status,live-settings,car-data,diag,companion`; car data `sensors.fuel`; diagnostics `12:read+mhd-monitor`); each executable frame decodes to its built program; the asset frame holds only `nbt/icon.png` and `nbt/name.txt`; the RSA-3072/SHA-256 signature verifies with the owner's public key, which also verifies all 36 earlier MEthanol packages on the signing PC (sequences 3 to 37). Sequence 38 is higher than all of them.
+- NBT Manager 0.50.3's own `nbt-verify` (`tools/verify_package.sh` with `PACKAGE` and `PUBLIC_KEY`, public key only) accepts both packages as uploaded to the release, each for its own platform, and refuses the NBT Evo package for `qnx6.5-x86`.
 - Settings format unchanged (`methanol-settings-v13.bin`).
 - A first beta.2 build from `50e01c1` (before PRs #79 to #82) was signed with the same version and sequence but never published; it is not this release.
 
