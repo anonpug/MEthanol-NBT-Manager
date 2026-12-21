@@ -171,12 +171,25 @@ def check_native(data):
         raise ValueError("expected a 32-bit little-endian ARM executable")
     if flags >> 24 != 5 or flags & 0x400:
         raise ValueError("expected the ARM EABI5 soft-float ABI")
-    if b"NBT\0" in data[:NOTE_READ]:
-        raise ValueError("a native program must not carry the NBT module note")
     if (phoff < ELF_HEADER.size or phsize < PROGRAM_HEADER.size or not 1 <= phnum <= 64
             or phoff + phsize * phnum > len(data)):
         raise ValueError("unreadable ELF program header table")
     headers = [PROGRAM_HEADER.unpack_from(data, phoff + phsize * i) for i in range(phnum)]
+    # The module note as Manager finds it: an "NBT" note in a PT_NOTE segment
+    # within its first 64 KiB. The same bytes as ordinary text don't count.
+    prefix = data[:NOTE_READ]
+    for kind, off, _, _, size, *_ in headers:
+        end = off + size
+        if kind != 4 or end > len(prefix):
+            continue
+        while off + NOTE_HEADER.size <= end:
+            namesz, descsz, _ = NOTE_HEADER.unpack_from(prefix, off)
+            name = off + NOTE_HEADER.size
+            if namesz == 4 and prefix[name:name + 4] == b"NBT\0":
+                raise ValueError("a native program must not carry the NBT module note")
+            off = name + ((namesz + 3) & ~3) + ((descsz + 3) & ~3)
+            if namesz > 64 or descsz > 1024 or off > end:
+                break
     loads = [h for h in headers if h[0] == 1]  # PT_LOAD: type, offset, vaddr, paddr, filesz, memsz
     if not loads or any(h[1] + h[4] > len(data) or h[4] > h[5] for h in loads):
         raise ValueError("expected loadable segments inside the file")

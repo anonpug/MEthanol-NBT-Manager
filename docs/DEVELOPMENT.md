@@ -71,7 +71,17 @@ make host NBT_SDK_DIR=/absolute/path/to/sdk
 
 Press OPTION (Tab on desktop) to open Fuel Settings from the dashboard. In settings, turn the controller or use the arrow keys to select and adjust. BACK or Backspace returns to the dashboard when no field is being edited. Press the controller or Enter to edit or confirm. BACK or Backspace cancels an edit. The preview starts in US gallons with BMW Orange selected. Change units in Vehicle and units and the accent in Appearance. Screen data are synthetic. Preferences and history are not saved across app restarts by this build. Do not use sample values for fueling. The desktop preview is a developer test, not a product release.
 
-Use `make test-ui NBT_SDK_DIR=/absolute/path/to/sdk` for the offscreen UI regression suite without X11, and run `NBT_SDK_DIR=/absolute/path/to/sdk tests/render_gallery.sh /path/to/output` to regenerate the screenshots. With the host X11, EGL and GLES development libraries installed, `make check-lifecycle NBT_SDK_DIR=/absolute/path/to/sdk` exercises the locked entry point under the host SDK. None of these targets connects to a vehicle.
+Use `make test-ui NBT_SDK_DIR=/absolute/path/to/sdk` for the offscreen UI regression suite without X11, and run `NBT_SDK_DIR=/absolute/path/to/sdk tests/render_gallery.sh /path/to/output` for the older desktop-preview gallery (locked and preview frames, not the README images).
+
+The README screenshots in `docs/assets/vehicle/` come from the vehicle-mode offscreen test, which writes each page it checks as a 1280×480 PPM when given an output folder:
+
+```sh
+make test-ui NBT_SDK_DIR=/absolute/path/to/sdk
+build/test-fuel-menu /path/to/captures
+python3 tools/ppm_to_png.py docs/assets/vehicle /path/to/captures/plan-ready.ppm
+```
+
+Convert only the images the README uses (`docs/assets/vehicle/*.png` names the set). The converter writes lossless RGB PNGs, so an unchanged page gives the same pixels. With the host X11, EGL and GLES development libraries installed, `make check-lifecycle NBT_SDK_DIR=/absolute/path/to/sdk` exercises the locked entry point under the host SDK. None of these targets connects to a vehicle.
 
 ## ARM size and diagnostic builds
 

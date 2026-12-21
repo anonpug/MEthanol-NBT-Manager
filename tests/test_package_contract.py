@@ -184,6 +184,8 @@ class NativeProgramTest(unittest.TestCase):
     def test_accept_native_executable(self):
         self.program(native_elf())
         self.program(native_elf(needed=("libc.so.3",)))
+        # The note's name as ordinary text (a string, not a PT_NOTE) is not a module note.
+        self.program(native_elf() + b"NBT\0 plain text, not a note")
 
     def test_reject_module_or_other_files(self):
         for data in (b"", b"x" * 128, elf(elf_type=2), elf(),

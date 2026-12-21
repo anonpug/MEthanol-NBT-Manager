@@ -21,14 +21,15 @@ namespace {
 // The settings this build writes. Builds up to 0.4.0-beta.3 read and write
 // only kLegacyName, 0.4.0-beta.4 only kPreviousName (MEW7), and 0.4.0-beta.5
 // to beta.7 only kV8Name (MEW8), 0.4.0-beta.8 and beta.9 only kV9Name (MEW9),
-// 0.4.0-beta.10 only kV10Name (MEWA);
+// 0.4.0-beta.10 only kV10Name (MEWA), 0.4.0-beta.11 and beta.12 only kV11Name (MEWB);
 // each rejects a newer record and replaces a
 // record it can't read with its own on its first save. Writing kName
 // instead keeps a rollback from erasing newer settings: an older build edits
 // its own file, this one keeps its own. When kName doesn't exist yet,
-// kV10Name, then kV9Name, then kV8Name, then kPreviousName, then kLegacyName is read once;
+// kV11Name, then kV10Name, then kV9Name, then kV8Name, then kPreviousName, then kLegacyName is read once;
 // none of them is ever written.
-const char kName[] = "methanol-settings-v11.bin";
+const char kName[] = "methanol-settings-v12.bin";
+const char kV11Name[] = "methanol-settings-v11.bin";
 const char kV10Name[] = "methanol-settings-v10.bin";
 const char kV9Name[] = "methanol-settings-v9.bin";
 const char kV8Name[] = "methanol-settings-v8.bin";
@@ -274,6 +275,7 @@ Result load(Launch launch, Workspace& startup) {
   if (!folder.attach()) return result(Status::InvalidDirectory);
   const char* name = kName;
   Result entry = gated_result(folder);
+  if (entry.status == Status::Missing) { name = kV11Name; entry = gated_result(folder, name); }
   if (entry.status == Status::Missing) { name = kV10Name; entry = gated_result(folder, name); }
   if (entry.status == Status::Missing) { name = kV9Name; entry = gated_result(folder, name); }
   if (entry.status == Status::Missing) { name = kV8Name; entry = gated_result(folder, name); }
