@@ -5722,6 +5722,32 @@ void review_f2_manual_level_after_rise() {
   }
 }
 
+// F10: restart with a held plan, Cancel before the level has settled, then
+// a separate refill: the earlier fill's check must not take the new blend.
+// Waiting past the settle before Cancel is the control (already safe).
+void review_f10_cancel_before_level_settles() {
+  for (int wait = 0; wait < 2; ++wait) {
+    MemoryStore store; FakeEngine engine;
+    {
+      Dial d(&engine); d.ui.use_store(&store);
+      auto_partial_done(d, engine);
+      now += 1000; d.feed.set(2, 40); engine.set(30); settle(d, &engine);
+      now += 1000; d.feed.set(3, 35); drive(d, engine, 30, 36000);
+      press_fuel(d); assert(d.ui.plan_held());
+      now += 1000; d.feed.set(4, 12); drive(d, engine, 20, 60000);
+      assert(!verified(d));
+    }
+    Dial r(&engine); r.ui.use_store(&store);
+    now += 1000; r.feed.set(1, 12); engine.set(20); r.dashboard();
+    assert(r.ui.plan_held());
+    if (wait) drive(r, engine, 20, 31000); else { now += 1000; engine.set(20); r.dashboard(); }
+    r.open(FuelMenu::Plan); r.press("Cancel held plan");
+    now += 1000; engine.set(20); r.dashboard();
+    now += 1000; r.feed.set(2, 35); drive(r, engine, 17, 185000);
+    assert(!verified(r) && r.ui.extras().suggest_flex < 0);
+  }
+}
+
 int main(int argc, char** argv) {
   if (argc > 1 && !strncmp(argv[1], "--only=", 7)) only = argv[1] + 7;
   else if (argc > 1) out_dir = argv[1];
@@ -5733,6 +5759,7 @@ int main(int argc, char** argv) {
   RUN(review_f6_batch_turns_then_select);
   RUN(review_history_small_amounts);
   RUN(review_f2_manual_level_after_rise);
+  RUN(review_f10_cancel_before_level_settles);
   RUN(defaults_and_pages);
   RUN(every_page_fits_each_screen);
   RUN(car_fuel_level_stays_current);

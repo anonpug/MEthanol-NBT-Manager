@@ -452,6 +452,11 @@ class FuelMenu {
         // An earlier fill's check can't be told apart from fuel that went
         // in after a drop while this plan was held: it ends.
         if (hold_low_ >= 0 && r.has_level && moved_by(r.remaining - hold_low_)) retire_check();
+        // A level read but not yet settled (just after a restart, say) can't
+        // show that nothing went in while held: a refill after this Cancel
+        // would be credited to that earlier fill, so its check ends (F10).
+        // A missing level takes the doubt path below, which sets it aside.
+        if (r.has_level && level_read_now() && !level_settled()) retire_check();
         held_ = false;
         notice_ = "Plan released.";
         if (!held_after_ && !p.level_manual &&

@@ -29,7 +29,7 @@ An external source review of `cbcd8e2` (PR #76) found the items below. "Confirme
 | F7 | A hard engine failure then Busy revives the old Auto E | **Fixed and confirmed** (Busy reuses the last good reading only if the failure count is unchanged; `review_f7_failure_then_busy_drops_old_reading`, with Busy alone as the control) |
 | F8 | Some messages are cut at 800×480 and 1280×480 | Open |
 | F9 | A corrupt or unreadable save loads defaults and allows plans | Open |
-| F10 | Cancel before the first level loses a current save's evidence | Open |
+| F10 | Cancel before the first level loses a current save's evidence | **Fixed and confirmed**: Cancel with a level read but not yet settled ends the earlier fill's check; a missing level still takes the existing doubt path (B6-14 unchanged). `review_f10_cancel_before_level_settles`, with a 31 s wait as control |
 | F11 | Unlogged refill with the old E still reported plans at once | Open (document the limit; consider a hold) |
 | F12 | An engine reply queued during suspend is stamped fresh | **Fixed** (`src/app_ui.hpp`: a reading is dated from its request, `r.at = tried`). No automated test: the engine thread runs only on the car; the host tests use a fake feed. A threaded test with the SDK `Diag` and a mock channel would cover it |
 | Lower | History rounds very small fills to 0.0; CI has no native or screen-fit gate | History: **fixed** (two decimals when an amount would show 0.0; `review_history_small_amounts`). CI gate: open (needs the SDK and toolchain in CI) |
