@@ -35,7 +35,7 @@
 
 ## Install
 
-You need **BMW NBT Evo with iDrive 6** and **NBT Manager 0.45.0 or newer**. [NBT Manager 0.46.0](https://github.com/NBTFoundry/manager/releases/tag/v0.46.0) is a compatible version. MEthanol opens in **NBT Manager → App Manager**, not in BMW’s **My Vehicle** menu.
+You need **BMW NBT Evo with iDrive 6** and **NBT Manager 0.45.0 or newer**. From 0.5.0, a second package (`MEthanol-<version>-x86.nbt`) is for the **original NBT** (Intel x86); it hasn't been tested on such a car yet, and there you open the fuel settings with **Custom** and leave them with **BACK**, because OPTION goes to iDrive. Screens of 800×480 get a compact layout. [NBT Manager 0.46.0](https://github.com/NBTFoundry/manager/releases/tag/v0.46.0) is a compatible version. MEthanol opens in **NBT Manager → App Manager**, not in BMW’s **My Vehicle** menu.
 
 1. Download the `.nbt` package from the [current release](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.17), not the source ZIP. The published package is signed with the maintainer’s key and only installs on cars that already trust that key. For a car that doesn’t, [build and sign your own package](docs/DEVELOPMENT.md#package-for-your-car).
 2. With the car parked, open **More → Downloads** in the [paired NBT Manager phone app](https://github.com/NBTFoundry/mobile-app), select the `.nbt` file, and approve the install on iDrive.

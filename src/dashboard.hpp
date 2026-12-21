@@ -43,6 +43,16 @@ struct Dashboard {
         fuel_button(NULL), fuel_active(false), reason(NULL), reason_detail(NULL), buttons{NULL, NULL, NULL, NULL} {}
 };
 
+// The original NBT (x86) hands OPTION and MENU to iDrive, so there the Custom
+// button opens the fuel settings and BACK leaves them; the NBT Evo keeps OPTION.
+#if defined(__QNXNTO__) && defined(__X86__)
+#define ME_SETTINGS_KEY "CUSTOM"
+#define ME_DASHBOARD_KEY "BACK"
+#else
+#define ME_SETTINGS_KEY "OPTION"
+#define ME_DASHBOARD_KEY "OPTION"
+#endif
+
 namespace dash_art {
 static const uint32_t border = 0x3f484f, cyan = 0x74cdef;
 struct Bounds { int x, y, w, h; };
@@ -51,6 +61,20 @@ constexpr Bounds logo = {36, 14, 56, 24}, gauge = {120, 96, 216, 184};
 inline double scale_for(int32_t w, int32_t h) {
   const double sx = w / 1280.0, sy = h / 480.0;
   return sx < sy ? sx : sy;
+}
+
+// Compact panels have enough rows but cannot fit a wide panel's fonts.
+// Keep a uniform x/art scale and give rows and panel backgrounds the full height.
+inline bool narrow(int32_t w, int32_t h) {
+  return w >= h && w*10 < h*24;
+}
+inline nbt::ui::Fonts layout_fonts(bool compact, const nbt::ui::Fonts& fallback) {
+  if (!compact) return fallback;
+  const nbt::ui::Fonts sm = nbt::ui::fonts(nbt::ui::language(), 1);
+  const nbt::ui::Fonts lg = nbt::ui::fonts(nbt::ui::language(), 2);
+  nbt::ui::Fonts out = sm;
+  out.line = sm.item; out.item = sm.title; out.title = lg.item;
+  return out;
 }
 
 // Two bounded paint objects replace the 36 logo slices and 126 gauge dots.
@@ -124,16 +148,20 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
   const int32_t height = lv_display_get_vertical_resolution(display);
   if (width <= 0 || height <= 0) return -1;
   const double scale = dash_art::scale_for(width, height);
+  const bool compact = dash_art::narrow(width, height);
+  const double yscale = compact ? height / 480.0 : scale;
+  const Fonts ff = dash_art::layout_fonts(compact, where.fonts);
   const int32_t offset_x = (width - int32_t(1280 * scale)) / 2;
-  const int32_t offset_y = (height - int32_t(480 * scale)) / 2;
+  const int32_t offset_y = (height - int32_t(480 * yscale)) / 2;
   const uint32_t bg = 0x0d1013, panel = 0x1a1f23, border = dash_art::border, white = 0xeff3f7,
                  muted = 0xa6b0b9, cyan = dash_art::cyan;
   bool ok = true;
   const auto px = [&](double value) -> int32_t { return int32_t(value * scale + 0.5); };
+  const auto py = [&](double value) -> int32_t { return int32_t(value * yscale + 0.5); };
   const auto rect = [&](double x, double y, double w, double h, uint32_t color, int radius) {
-    const int32_t sw = px(x + w) - px(x), sh = px(y + h) - px(y);
+    const int32_t sw = px(x + w) - px(x), sh = py(y + h) - py(y);
     if (sw < 1 || sh < 1) return;
-    ok = draw::box(where.screen, offset_x + px(x), offset_y + px(y), sw, sh,
+    ok = draw::box(where.screen, offset_x + px(x), offset_y + py(y), sw, sh,
                    color, LV_OPA_COVER, px(radius)) != NULL && ok;
   };
   const auto outlined = [&](int x, int y, int w, int h, uint32_t fill, uint32_t stroke, int edge) {
@@ -143,7 +171,7 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
   const auto text_px = [&](int x, int y, int32_t width_px, const char* value, const lv_font_t* font,
                            uint32_t color, lv_text_align_t align) {
     lv_obj_t* label = draw::label(where.screen, value, font, color, offset_x + px(x),
-                                  offset_y + px(y) - lv_font_get_line_height(font) / 2, width_px);
+                                  offset_y + py(y) - lv_font_get_line_height(font) / 2, width_px);
     if (label) lv_obj_set_style_text_align(label, align, 0);
     else ok = false;
   };
@@ -159,44 +187,44 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
   outlined(845, 56, 399, 304, panel, border, 2);
   outlined(475, 115, 315, 154, 0x22282c, border, 2);
   const auto art = [&](const dash_art::Bounds& b, int marks) {
-    ok = dash_art::add(where.screen, offset_x + px(b.x), offset_y + px(b.y),
+    ok = dash_art::add(where.screen, offset_x + px(b.x), offset_y + (compact ? py(b.y + b.h * 0.5) - px(b.h * 0.5) : px(b.y)),
                        px(b.x + b.w) - px(b.x), px(b.y + b.h) - px(b.y), marks) && ok;
   };
   art(dash_art::logo, -1);
-  text(100, 27, 440, "MEthanol", where.fonts.item, white, LV_TEXT_ALIGN_LEFT);
+  text(100, 27, 440, "MEthanol", ff.item, white, LV_TEXT_ALIGN_LEFT);
   // Let the source/mode line use more of the empty space after the wordmark.
   // Keep the previous pixel-rounded right edge, including at fractional scales.
   if (d.info) {
     const int start = 360;
     const int32_t status_width = px(530) + px(714) - px(start);
-    text_px(start, 27, status_width, d.info, where.fonts.line, muted, LV_TEXT_ALIGN_RIGHT);
+    text_px(start, 27, status_width, d.info, ff.line, muted, LV_TEXT_ALIGN_RIGHT);
   }
   // Always show the selected accent, even when the car dashboard is locked.
   // Measurement and locked-status colors retain their separate meanings.
   rect(36, 51, 128, 2, d.accent, 0);
   rect(164, 51, 1080, 2, border, 0);
-  text(36, 82, 384, "CURRENT ETHANOL", where.fonts.line, muted, LV_TEXT_ALIGN_CENTER);
-  text(435, 82, 395, d.planned ? "REQUESTED BLEND" : "TARGET BLEND", where.fonts.line, muted, LV_TEXT_ALIGN_CENTER);
-  text(845, 82, 399, "ADD FUEL", where.fonts.line, muted, LV_TEXT_ALIGN_CENTER);
+  text(36, 82, 384, "CURRENT ETHANOL", ff.line, muted, LV_TEXT_ALIGN_CENTER);
+  text(435, 82, 395, d.planned ? "REQUESTED BLEND" : "TARGET BLEND", ff.line, muted, LV_TEXT_ALIGN_CENTER);
+  text(845, 82, 399, "ADD FUEL", ff.line, muted, LV_TEXT_ALIGN_CENTER);
   art(dash_art::gauge, d.ticks < 0 ? 0 : d.ticks);
-  text(86, 202, 284, d.ethanol, where.fonts.title, white, LV_TEXT_ALIGN_CENTER);
-  text(36, 293, 384, "EST. FUEL REMAINING", where.fonts.line, muted, LV_TEXT_ALIGN_CENTER);
-  text(36, 327, 384, d.remaining, where.fonts.item, white, LV_TEXT_ALIGN_CENTER);
-  text(475, 192, 315, d.target, where.fonts.title, white, LV_TEXT_ALIGN_CENTER);
-  if (d.planned) text(475, 240, 315, d.planned, where.fonts.line, muted, LV_TEXT_ALIGN_CENTER);
-  text(435, 308, 395, "TANK CAPACITY", where.fonts.line, muted, LV_TEXT_ALIGN_CENTER);
-  text(435, 337, 395, d.capacity, where.fonts.line, white, LV_TEXT_ALIGN_CENTER);
+  text(86, 202, 284, d.ethanol, ff.title, white, LV_TEXT_ALIGN_CENTER);
+  text(36, 293, 384, "EST. FUEL REMAINING", ff.line, muted, LV_TEXT_ALIGN_CENTER);
+  text(36, 327, 384, d.remaining, ff.item, white, LV_TEXT_ALIGN_CENTER);
+  text(475, 192, 315, d.target, ff.title, white, LV_TEXT_ALIGN_CENTER);
+  if (d.planned) text(475, 240, 315, d.planned, ff.line, muted, LV_TEXT_ALIGN_CENTER);
+  text(435, 308, 395, "TANK CAPACITY", ff.line, muted, LV_TEXT_ALIGN_CENTER);
+  text(435, 337, 395, d.capacity, ff.line, white, LV_TEXT_ALIGN_CENTER);
   if (d.reason) {
-    text(860, 190, 369, d.reason, where.fonts.item, white, LV_TEXT_ALIGN_CENTER);
-    if (d.reason_detail) text(860, 236, 369, d.reason_detail, where.fonts.line, muted, LV_TEXT_ALIGN_CENTER);
+    text(compact ? 850 : 860, 190, compact ? 389 : 369, d.reason, ff.item, white, LV_TEXT_ALIGN_CENTER);
+    if (d.reason_detail) text(860, 236, 369, d.reason_detail, ff.line, muted, LV_TEXT_ALIGN_CENTER);
   } else {
-    text(870, 118, 347, d.flex_label, where.fonts.line, muted, LV_TEXT_ALIGN_LEFT);
-    text(870, 163, 347, d.flex, where.fonts.title, cyan, LV_TEXT_ALIGN_RIGHT);
+    text(870, 118, 347, d.flex_label, ff.line, muted, LV_TEXT_ALIGN_LEFT);
+    text(870, 163, 347, d.flex, ff.title, cyan, LV_TEXT_ALIGN_RIGHT);
     rect(870, 204, 348, 2, border, 0);
-    text(870, 226, 347, d.gas_label, where.fonts.line, muted, LV_TEXT_ALIGN_LEFT);
-    text(870, 264, 347, d.gas, where.fonts.title, white, LV_TEXT_ALIGN_RIGHT);
-    text(870, 333, 200, "TOTAL ADD", where.fonts.line, muted, LV_TEXT_ALIGN_LEFT);
-    text(1070, 333, 147, d.total, where.fonts.line, white, LV_TEXT_ALIGN_RIGHT);
+    text(870, 226, 347, d.gas_label, ff.line, muted, LV_TEXT_ALIGN_LEFT);
+    text(870, 264, 347, d.gas, ff.title, white, LV_TEXT_ALIGN_RIGHT);
+    text(870, 333, 200, "TOTAL ADD", ff.line, muted, LV_TEXT_ALIGN_LEFT);
+    text(1070, 333, 147, d.total, ff.line, white, LV_TEXT_ALIGN_RIGHT);
   }
   static const char* const presets[] = {"E30","E40","E50","E60","E85","Custom"};
   for (int i = 0; i < 6; ++i) {
@@ -210,20 +238,20 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
       rect(x + 7, 381, 178, 33, 0x23292e, 3);
     }
     const char* label = fuel ? d.fuel_button : i < 4 && d.buttons[i] ? d.buttons[i] : presets[i];
-    text(x, 398, 192, label, where.fonts.item, disabled ? muted : (lit ? d.accent : white),
+    text(x, 398, 192, label, ff.item, disabled ? muted : (lit ? d.accent : white),
          LV_TEXT_ALIGN_CENTER);
   }
   rect(0, 433, 1280, 2, border, 0);
 #if defined(ME_HOST_PREVIEW)
   text(36, 457, 690, d.plan_locked ? "Desktop preview only  |  Plan locked" : "Desktop preview only",
-       where.fonts.line, d.plan_locked ? d.accent : muted, LV_TEXT_ALIGN_LEFT);
+       ff.line, d.plan_locked ? d.accent : muted, LV_TEXT_ALIGN_LEFT);
   text(740, 457, 504, d.plan_locked ? "OPTION: VERIFY OR RESET" : "OPTION: FUEL SETTINGS",
-       where.fonts.line, muted, LV_TEXT_ALIGN_RIGHT);
+       ff.line, muted, LV_TEXT_ALIGN_RIGHT);
 #else
   text(36, 457, 690, d.plan_locked ? "Manual fuel inputs  |  Plan locked" : d.footer ? d.footer : "Manual fuel inputs",
-       where.fonts.line, d.plan_locked ? d.accent : muted, LV_TEXT_ALIGN_LEFT);
-  text(740, 457, 504, d.plan_locked ? "OPTION: VERIFY OR RESET" : "OPTION: FUEL SETTINGS",
-       where.fonts.line, muted, LV_TEXT_ALIGN_RIGHT);
+       ff.line, d.plan_locked ? d.accent : muted, LV_TEXT_ALIGN_LEFT);
+  text(740, 457, 504, d.plan_locked ? ME_SETTINGS_KEY ": VERIFY OR RESET" : ME_SETTINGS_KEY ": FUEL SETTINGS",
+       ff.line, muted, LV_TEXT_ALIGN_RIGHT);
 #endif
   return ok ? 0 : -1;
 }

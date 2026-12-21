@@ -3346,27 +3346,31 @@ class FuelMenu {
     const int width = lv_display_get_horizontal_resolution(disp), height = lv_display_get_vertical_resolution(disp);
     if (width <= 0 || height <= 0) return -1;
     const double sx = width / 1280.0, sy = height / 480.0, scale = sx < sy ? sx : sy;
-    const int ox = (width - int(1280 * scale)) / 2, oy = (height - int(480 * scale)) / 2;
+    const bool compact = dash_art::narrow(width, height);
+    const double yscale = compact ? height / 480.0 : scale;
+    const Fonts ff = dash_art::layout_fonts(compact, w.fonts);
+    const int ox = (width - int(1280 * scale)) / 2, oy = (height - int(480 * yscale)) / 2;
     const auto px = [&](double n) { return int(n * scale + 0.5); };
+    const auto py = [&](double n) { return int(n * yscale + 0.5); };
     const uint32_t bg = 0x0d1013, panel = 0x1a1f23, stroke = 0x3f484f, white = 0xeff3f7,
                    muted = 0xa6b0b9, cyan = 0x74cdef, field = 0x23292e, accent = m.model_.accent_rgb();
     bool ok = draw::box(w.screen, 0, 0, width, height, bg, LV_OPA_COVER, 0) != NULL;
     const auto box = [&](int x, int y, int bw, int bh, uint32_t color) {
-      const int ww = px(x + bw) - px(x), hh = px(y + bh) - px(y);
-      if (ww && hh) ok = draw::box(w.screen, ox + px(x), oy + px(y), ww, hh, color, LV_OPA_COVER, px(3)) && ok;
+      const int ww = px(x + bw) - px(x), hh = py(y + bh) - py(y);
+      if (ww && hh) ok = draw::box(w.screen, ox + px(x), oy + py(y), ww, hh, color, LV_OPA_COVER, px(3)) && ok;
     };
     const auto text_px = [&](int x_px, int y, int width_px, const char* text, uint32_t color,
                              const lv_font_t* font, lv_text_align_t align) {
       if (!text || !text[0]) return;
       lv_obj_t* node = draw::label(w.screen, text, font, color, ox + x_px,
-                                   oy + px(y) - lv_font_get_line_height(font) / 2, width_px);
+                                   oy + py(y) - lv_font_get_line_height(font) / 2, width_px);
       if (node) lv_obj_set_style_text_align(node, align, 0);
       else ok = false;
     };
     const auto text = [&](int x, int y, int tw, const char* s, uint32_t color, const lv_font_t* font,
                           lv_text_align_t align) { text_px(px(x), y, px(tw), s, color, font, align); };
 
-    text(36, 30, 580, "MEthanol   |   FUEL SETTINGS", white, w.fonts.item, LV_TEXT_ALIGN_LEFT);
+    text(36, 30, 580, "MEthanol   |   FUEL SETTINGS", white, ff.item, LV_TEXT_ALIGN_LEFT);
     box(36, 53, 1208, 2, stroke);
     box(36, 53, 128, 2, accent);
     box(36, 64, 300, 366, stroke); box(38, 66, 296, 362, panel);
@@ -3379,12 +3383,12 @@ class FuelMenu {
         box(48, y - 25, 276, 50, m.categories_ ? cyan : accent);
         box(51, y - 22, 270, 44, field);
       }
-      text(66, y, 250, page_name(i), here ? accent : white, w.fonts.item, LV_TEXT_ALIGN_LEFT);
+      text(66, y, 250, page_name(i), here ? accent : white, ff.item, LV_TEXT_ALIGN_LEFT);
     }
-    text(378, 91, 840, page_name(m.screen_), white, w.fonts.item, LV_TEXT_ALIGN_LEFT);
+    text(378, 91, 840, page_name(m.screen_), white, ff.item, LV_TEXT_ALIGN_LEFT);
     int y = 127;
-    for (size_t i = 0; i < m.lines_; ++i) { text(378, y, 840, m.lines_text_[i], muted, w.fonts.line, LV_TEXT_ALIGN_LEFT); y += 30; }
-    if (m.notice_) { text(378, y, 840, m.notice_, accent, w.fonts.line, LV_TEXT_ALIGN_LEFT); y += 30; }
+    for (size_t i = 0; i < m.lines_; ++i) { text(378, y, 840, m.lines_text_[i], muted, ff.line, LV_TEXT_ALIGN_LEFT); y += 30; }
+    if (m.notice_) { text(378, y, 840, m.notice_, accent, ff.line, LV_TEXT_ALIGN_LEFT); y += 30; }
     y += 8;
     const int row_height = 40;
     const size_t visible = y < 412 ? size_t((412 - y) / row_height) + 1 : 1;
@@ -3411,18 +3415,18 @@ class FuelMenu {
       const bool swatch = id >= Accent && id < RestoreAccent;
       if (swatch) box(384, y - 8, 18, 16, theme::choice(id - Accent).rgb);
       const int text_x = swatch ? 416 : 384;
-      text_px(px(text_x), y, px(860 - text_x), item.text, m.muted_[i] ? muted : white, w.fonts.line, LV_TEXT_ALIGN_LEFT);
+      text_px(px(text_x), y, px(860 - text_x), item.text, m.muted_[i] ? muted : white, ff.line, LV_TEXT_ALIGN_LEFT);
       const bool picked = swatch && theme::choice(id - Accent).rgb == accent;
-      text_px(px(860), y, px(344), item.value, editing || picked ? accent : muted, w.fonts.line, LV_TEXT_ALIGN_RIGHT);
+      text_px(px(860), y, px(344), item.value, editing || picked ? accent : muted, ff.line, LV_TEXT_ALIGN_RIGHT);
       y += row_height;
     }
     box(0, 433, 1280, 2, stroke);
-    text(36, 457, 480, m.sources_name(), muted, w.fonts.line, LV_TEXT_ALIGN_LEFT);
+    text(36, 457, 480, m.sources_name(), muted, ff.line, LV_TEXT_ALIGN_LEFT);
     text(480, 457, 764, m.adjust_ != None ? "Turn to change  |  Press to save  |  BACK cancels" :
-         m.categories_ ? "Turn to pick a page  |  Press to open  |  OPTION: dashboard" :
+         m.categories_ ? "Turn: page  |  Press: open  |  " ME_DASHBOARD_KEY ": dashboard" :
          m.screen_ == History ? "Turn to scroll  |  BACK: pages" :
                          "Turn to choose  |  Press to change  |  BACK: pages",
-         muted, w.fonts.line, LV_TEXT_ALIGN_RIGHT);
+         muted, ff.line, LV_TEXT_ALIGN_RIGHT);
     return ok ? 0 : -1;
   }
 };

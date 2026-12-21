@@ -51,6 +51,57 @@ struct FakeFeed : methanol::FuelFeed {
 };
 
 const char* out_dir = NULL;
+int fit_failures = 0;  // labels cut short (dots) at some screen size: reported at the end
+long fit_labels = 0, fit_renders = 0;  // what the check looked at
+
+// Every label of a page fits its box at each screen size a head unit may have:
+// the NBT Evo's 1280x480 and wider panels, and the 800x480 of smaller ones.
+// LVGL cuts an overlong label by writing "..." over its end (dots mode), so a
+// label ending in "..." was cut: the app's own texts never end that way.
+static void count_cut_labels(lv_obj_t* node, const char* scene, size_t w, size_t h) {
+  for (uint32_t i = 0; i < lv_obj_get_child_count(node); ++i) {
+    lv_obj_t* const child = lv_obj_get_child(node, i);
+    if (lv_obj_check_type(child, &lv_label_class)) {
+      ++fit_labels;
+      const char* const text = lv_label_get_text(child);
+      const lv_font_t* const font = lv_obj_get_style_text_font(child, LV_PART_MAIN);
+      const int32_t need = nbt::ui::draw::text_width(text, font), room = lv_obj_get_content_width(child);
+      const size_t n = strlen(text);
+      const bool dots = n >= 3 && !strcmp(text + n - 3, "...");
+      lv_area_t a = {}; lv_obj_get_coords(child, &a);
+      if (dots || need > room || a.x1 < 0 || a.y1 < 0 || a.x2 >= int32_t(w) || a.y2 >= int32_t(h)) {
+        fprintf(stderr, "cut at %zux%zu in %s: \"%s\" needs %d px, has %d (x %d..%d, y %d..%d)\n",
+                w, h, scene, text, int(need), int(room), int(a.x1), int(a.x2), int(a.y1), int(a.y2));
+        ++fit_failures;
+      }
+    }
+    count_cut_labels(child, scene, w, h);
+  }
+}
+static void check_fit(Page& page, const char* scene) {
+  static const size_t sizes[][2] = {{800, 480}, {1280, 480}, {1440, 540}};
+  for (const auto& size : sizes) {
+    PageRenderer renderer;
+    std::vector<unsigned char> pixels(size[0] * size[1] * 4);
+    Frame frame = {pixels.data(), size[0], size[1], size[0] * 4};
+    renderer.animate(page, 0);
+    assert(renderer.render(page, frame));
+    ++fit_renders;
+    count_cut_labels(renderer.surface().screen(), scene, size[0], size[1]);
+    if (out_dir && size[0] != 1280) {  // the other sizes beside the 1280x480 captures
+      char path[512];
+      snprintf(path, sizeof path, "%s/%s-%zux%zu.ppm", out_dir, scene, size[0], size[1]);
+      FILE* f = fopen(path, "wb"); assert(f);
+      fprintf(f, "P6\n%zu %zu\n255\n", size[0], size[1]);
+      for (size_t y = 0; y < size[1]; ++y) for (size_t x = 0; x < size[0]; ++x) {
+        const unsigned char* q = frame.pixels + y * frame.stride + x * 4;
+        const unsigned char rgb[3] = {q[2], q[1], q[0]};
+        assert(fwrite(rgb, 1, 3, f) == 3);
+      }
+      assert(fclose(f) == 0);
+    }
+  }
+}
 
 static bool last_plan(const methanol::Dashboard& x) {
   return x.info && !strncmp(x.info, "Last plan", 9) && !x.reason && !same(x.flex, "--");
@@ -156,11 +207,18 @@ struct Dial {
     ui.update_dashboard(d); return d;
   }
   void capture(const char* name) {
+    check_fit(page, name);
     if (!out_dir) return;
     renderer.invalidate(); renderer.animate(page, 0); assert(renderer.render(page, frame));
     save(name);
   }
   void capture_dashboard(const char* name) {
+    {
+      methanol::Dashboard d = built_not_shown();  // not marked as painted: the test's own steps decide that
+      Custom custom = {methanol::draw_dashboard, NULL, &d, 1};
+      Page dash; dash.custom = &custom; dash.backdrop = kBackdropDim;
+      check_fit(dash, name);
+    }
     if (!out_dir) return;
     methanol::Dashboard d = dashboard();
     Custom custom = {methanol::draw_dashboard, NULL, &d, 1};
@@ -1629,6 +1687,30 @@ void pump_stations() {
   assert(same(r.value("Pump station"), "Station 2 of 3") && same(r.value("Flex fuel pump"), "E80"));
   r.press("Pump station"); r.press("Pump station");
   assert(same(r.value("Flex fuel pump"), "E85"));
+}
+
+// Every page fits at each screen size (capture and capture_dashboard run the
+// check): the page list, each page scrolled to its last row, an open editor,
+// and the dashboard in both units. Other tests cover the many states.
+void every_page_fits_each_screen() {
+  static const char* const names[][2] = {{"fit-plan", "fit-plan-end"}, {"fit-tank", "fit-tank-end"},
+      {"fit-pumps", "fit-pumps-end"}, {"fit-display", "fit-display-end"}, {"fit-history", "fit-history-end"}};
+  static const FuelMenu::Screen pages[] = {FuelMenu::Plan, FuelMenu::Tank, FuelMenu::Pumps,
+                                           FuelMenu::Display, FuelMenu::History};
+  for (int liters = 0; liters < 2; ++liters) {
+    Dial d;
+    d.feed.set(1, 20); now += 1000;
+    if (liters) { d.open(FuelMenu::Tank); d.press("Units"); assert(same(d.value("Units"), "Liters")); }
+    d.ui.open(); d.draw(); d.capture(liters ? "fit-page-list-l" : "fit-page-list");
+    for (int i = 0; i < 5; ++i) {
+      d.open(pages[i]); d.capture(names[i][0]);
+      for (size_t n = 0; n < d.page.item_count(); ++n) d.key(kNavNext);
+      d.capture(names[i][1]);
+    }
+    d.open(FuelMenu::Plan); d.press("Target blend"); d.capture("fit-editing");
+    d.key(kNavBack);
+    d.capture_dashboard(liters ? "fit-dashboard-l" : "fit-dashboard");
+  }
 }
 
 // A real fill: progress while fueling, then History and the blend check.
@@ -5479,6 +5561,7 @@ int main(int argc, char** argv) {
   if (argc > 1 && !strncmp(argv[1], "--only=", 7)) only = argv[1] + 7;
   else if (argc > 1) out_dir = argv[1];
   RUN(defaults_and_pages);
+  RUN(every_page_fits_each_screen);
   RUN(car_fuel_level_stays_current);
   RUN(plan_with_car_level);
   RUN(manual_level_and_units);
@@ -5736,6 +5819,8 @@ int main(int argc, char** argv) {
   RUN(b16_01_three_old_samples);
   RUN(b16_02_held_low_survives_restart);
   RUN(b16_03_downward_blip);
+  printf("Fit check: %ld labels in %ld renders\n", fit_labels, fit_renders);
+  if (fit_failures) { fprintf(stderr, "%d labels do not fit their boxes\n", fit_failures); return 1; }
   if (only) {
     if (!ran) { fprintf(stderr, "no test named %s\n", only); return 2; }
     return 0;
