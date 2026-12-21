@@ -42,7 +42,11 @@ reading. Before a level settles, the lowest reading so far is saved. Since
 0.4.0-beta.16 every reading counts toward it, the word holds the lowest
 level since fuel was used before an unmeasured *Fill done* while that fill
 waits, and with Auto ethanol and no check waiting it holds the low for the
-kept Manual value. After a restart it is a lower bound (up to 0.25 L below
+kept Manual value. Since 0.4.0-beta.17, with Auto ethanol, a check waiting
+and a plan held, it holds the lower of that fill's low and the held plan's
+low, and a restored held plan takes it as its own low. With Manual ethanol
+only confirmed readings count toward it (one that bounced straight back up
+doesn't). After a restart it is a lower bound (up to 0.25 L below
 the real low), so a refill caught through it may be slightly smaller than
 1 L (Manual ethanol) or 0.5 L (History). A `MEWD` record
 with Manual ethanol, the car's level and no level at all (none read before
