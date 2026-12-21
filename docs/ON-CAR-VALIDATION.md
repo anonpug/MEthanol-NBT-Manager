@@ -505,6 +505,32 @@ Needs an on-car check, with the car stopped:
 
 Then the 0.4.0-beta.1 checks above.
 
+## All head units: 0.5.0-beta.2 (sequence 38)
+
+Built from `main` at `0877163` (PRs #78 to #82) as two native QNX programs (`make check-native` and `make check-native QNX_CPU=x86`, stripped as in 0.4.0-beta.1) in a fresh clone, with the pinned SDK (`c3399906`, v0.22.0) and toolchain 1.4.0. Packaged with NBT Manager 0.50.3's `tools/package.py` (`9407108`; `@release/package.args --compress zstd`; `--platform qnx6.5-x86` for the original NBT) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows temp-file wrapper as 0.5.0-beta.1.
+
+- NBT Evo program SHA-256 `927e1a0d3ce0e00032b5d3c80fb7254ba2f6297c7b1fc991e671714c0bee9c91` (2,255,756 bytes). `check_package.py` passed.
+- Original NBT program SHA-256 `a24c034ced17f40a3ef8369aa0d1d11bb23f305713c695819f54486258c4482b` (2,490,432 bytes). `check_package.py` passed.
+- `MEthanol-0.5.0-beta.2.nbt` SHA-256 `d383bc3fc542e03a17711badf96873413f21c0cf995b89512876b01cd6b48d13` (834,165 bytes), platform `qnx6.5-armv7le`.
+- `MEthanol-0.5.0-beta.2-x86.nbt` SHA-256 `12e662cfc46474065362ff270c0634dc787114c36aa2258e788deb89f1b36b23` (911,693 bytes), platform `qnx6.5-x86`.
+- Independent check of both: NBTMGR2 framing and exact manifest, whose permission, setting and text lines match `release/package.args` (bridge 1.24; required `show,controller`; optional `status,live-settings,car-data,diag,companion`; car data `sensors.fuel`; diagnostics `12:read+mhd-monitor`); each executable frame decodes to its built program; the asset frame holds only `nbt/icon.png` and `nbt/name.txt`; the RSA-3072/SHA-256 signature verifies with the owner's public key, which also verifies all 36 earlier MEthanol packages on the signing PC (sequences 3 to 37). Sequence 38 is higher than all of them.
+- NBT Manager 0.50.3's own `nbt-verify` (`tools/verify_package.sh` with `PACKAGE` and `PUBLIC_KEY`, public key only) accepts both packages as uploaded to the release, each for its own platform, and refuses the NBT Evo package for `qnx6.5-x86`.
+- Settings format unchanged (`methanol-settings-v13.bin`).
+- A first beta.2 build from `50e01c1` (before PRs #79 to #82) was signed with the same version and sequence but never published; it is not this release.
+
+What changed: the 0.5.0-beta.1 review fixes, the settled-E% wait, the phone page and the engine's own ethanol value (PRs #78 to #82), listed in the [changelog](../CHANGELOG.md).
+
+Passed off the car: `make test` (16,000 blend cases); `make test-ui` against SDK v0.22.0, including the screen-fit check (11,250 labels in 531 renders, no cut text); `tests/run_preference_store.sh`; the engine check's tests; `make test-package` (15 tests); `make check-native` for both CPUs; GitHub CI on `0877163` (portable tests, all tests with memory-error detection, UI tests and native builds). On the signing PC the undefined-behaviour half of `make test-asan` ran clean; its compiler has no AddressSanitizer.
+
+Needs an on-car check, with the car stopped (NBT Evo, the owner's car):
+
+1. It installs as an update over 0.5.0-beta.1 and keeps the saved settings, History, pump stations and Manual ethanol value. App Manager lists the new optional *phone screen* permission and the engine read.
+2. First-run setup, if shown, is asked only once.
+3. The live E% reading and its 2 s refresh are unchanged with MHD; after a fill the next recipe waits for a settled reading as described in the changelog.
+4. The phone page in the NBT Manager phone app shows E%, fuel level and the recipes, and changes nothing.
+
+Original NBT: the 0.5.0-beta.1 checks above, plus that the app starts (it now exports `kdMain`).
+
 ## All head units: 0.5.0-beta.1 (sequence 37)
 
 Built from `main` at `cbcd8e2` (PR #76) as two native QNX programs (`make check-native` and `make check-native QNX_CPU=x86`, stripped as in 0.4.0-beta.1) in fresh build folders, with the pinned SDK (`c3399906`, v0.22.0) and toolchain 1.4.0. Packaged with NBT Manager 0.50.3's `tools/package.py` (`--compress zstd`, `--icon release/icon.png --name MEthanol`; `--platform qnx6.5-x86` for the original NBT) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows `zstd` and `--name` workarounds as 0.3.0-beta.1.
