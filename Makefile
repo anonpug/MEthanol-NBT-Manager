@@ -66,7 +66,7 @@ $(BUILD_DIR)/state-test.o: src/core/methanol_state.c $(test_stamp)
 mod_goals := $(filter module check-package native check-native $(addprefix $(BUILD_DIR)/,methanol.so methanol.so.map main-mod.o mix-mod.o methanol main-qnx.o),$(MAKECMDGOALS))
 host_goals := $(filter host test-ui check-lifecycle $(addprefix $(BUILD_DIR)/,methanol-host main-host.o test-ui test-fuel-menu lifecycle-fixture),$(MAKECMDGOALS))
 ifneq ($(strip $(mod_goals) $(host_goals)),)
-NBT_TOOLCHAIN ?= $(abspath $(NBT_SDK_DIR))/toolchain/nbt-toolchain-1.3.0
+NBT_TOOLCHAIN ?= $(abspath $(NBT_SDK_DIR))/toolchain/nbt-toolchain-1.4.0
 # The same for the SDK's own paths, for the goals that use them.
 spaced_paths := $(strip $(foreach v,NBT_SDK_DIR NBT_TOOLCHAIN,$(if $(word 2,$($(v))),$(v))))
 ifneq ($(spaced_paths),)
