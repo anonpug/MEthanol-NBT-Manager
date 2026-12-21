@@ -245,6 +245,7 @@ class FuelMenu {
     painted_plan_ = drawn_plan_; painted_plan_amounts_ = drawn_plan_amounts_;
     painted_used_ = drawn_used_; memcpy(painted_actions_, drawn_actions_, sizeof painted_actions_);
     painted_first_ = drawn_first_; painted_end_ = drawn_end_;
+    painted_suggest_ = drawn_suggest_; painted_suggest_station_ = drawn_suggest_station_;
     if (adjust_ != None && drawn_adjust_ == adjust_) edit_shown_ = true;
     painted_press_ = -1; painted_amounts_ = 0; painted_split_ = 0;  // nor is the dashboard
     if (nofuel_armed_ && page_drew_warning_) nofuel_shown_ = true;
@@ -320,6 +321,7 @@ class FuelMenu {
     drawn_plan_amounts_ = amounts_hash();
     drawn_used_ = used_ < size_t(Rows) ? used_ : size_t(Rows);
     memcpy(drawn_actions_, actions_, drawn_used_ * sizeof *actions_);
+    drawn_suggest_ = x_.suggest_flex; drawn_suggest_station_ = x_.check_station;
     page_drew_warning_ = notice_ == kNoFuelAgain;
     drawn_key_ = key_now();
     drawn_results_ = results_key();
@@ -388,6 +390,15 @@ class FuelMenu {
         start_edit(id); return;
       case Station: next_station(); return;
       case UseSuggest: {
+        // Only the estimate that was on screen, for the station shown, in a
+        // row that was visible: a press queued before it was drawn waits.
+        {
+          const bool shown = i < painted_used_ && painted_actions_[i] == UseSuggest && i >= painted_first_ &&
+                             i < painted_end_ && painted_suggest_ == x_.suggest_flex &&
+                             painted_suggest_station_ == x_.check_station;
+          painted_used_ = 0;
+          if (!shown) { notice_ = "Page changed: check and press again."; return; }
+        }
         if (!suggest_valid()) { x_.suggest_flex = -1; notice_ = "That station's pumps changed since the fill."; return; }
         const double e = x_.suggest_flex;
         const unsigned st = x_.check_station;
@@ -801,6 +812,8 @@ class FuelMenu {
   unsigned drawn_adjust_ = 0;        // the editor open when the page was last built (None = 0)
   // The rows the renderer drew (a page scrolls): only those were on screen.
   size_t drawn_first_ = 0, drawn_end_ = 0, painted_first_ = 0, painted_end_ = 0;
+  double drawn_suggest_ = -1, painted_suggest_ = -1;  // the pump estimate a page showed
+  unsigned drawn_suggest_station_ = 0, painted_suggest_station_ = 0;
   static bool fueling_row(unsigned id) {
     return id == StartFill || id == Filled || id == NoFuel || id == SplitYes || id == SplitNo || id == CancelFill;
   }
@@ -2722,6 +2735,10 @@ class FuelMenu {
     const Workspace::Extras& x = x_;
     const double total = x.check_level + x.check_gas_l + x.check_flex_l;
     if (x.check_flex_l < 4 || total <= 0 || fabs(measured - x.check_target) < 2) return -1;
+    // Flex must be at least a quarter of the fuel added: with less, a small
+    // error in the gasoline pump's blend (multiplied by gas/flex) moves the
+    // estimate more than the reading can tell apart.
+    if (x.check_flex_l * 3 < x.check_gas_l) return -1;
     double lo, hi;
     if (!fill_blends(x, x.observed[0], &lo, &hi) || (measured >= lo - 1 && measured <= hi + 1)) return -1;
     const double raw = (measured * total - x.check_level * x.check_e0 - x.check_gas_l * x.check_gas) / x.check_flex_l;
@@ -3125,6 +3142,8 @@ class FuelMenu {
         // An estimate for these pumps ends with an actual edit of them, even
         // one later undone: it was about the values the fill used.
         if (edited && x_.check_station == x_.station) x_.suggest_flex = -1;
+        // So does one set aside (a mistaken Start/Done): No fuel never revives it.
+        if (edited && x_.prev_valid && x_.prev_station == x_.station) x_.prev_suggest = -1;
         // The blends belong to the pump station in use.
         x_.station_gas[x_.station] = model_.prefs().gas; x_.station_flex[x_.station] = model_.prefs().flex;
         x_.station_mask |= 1u << x_.station;
