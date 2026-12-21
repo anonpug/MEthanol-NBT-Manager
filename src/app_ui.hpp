@@ -127,7 +127,10 @@ class EngineEthanolFeed : public EthanolFeed {
         if (st == nbt::app::Diag::kCancelled) return;
         engine::Reading r;
         r.sequence = ++sequence;
-        r.at = nbt::app::monotonic_ms();
+        // Aged from when it was asked, not when the answer came: an answer
+        // held up (the app suspended mid-request) is as old as its question,
+        // so it can't pass for a fresh reading after a resume (review F12).
+        r.at = tried;
         if (st == nbt::app::Diag::kOk) r.status = engine::parse(answer, size <= sizeof answer ? size : 0, &r.percent);
         else if (st == nbt::app::Diag::kRefused) r.status = engine::Status::NotAllowed;
         else if (st == nbt::app::Diag::kNoChannel) r.status = engine::Status::NoChannel;

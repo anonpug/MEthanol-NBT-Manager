@@ -1039,6 +1039,7 @@ class FuelMenu {
   double last_car_l_ = -1;    // the car's last usable level (L)
   uint64_t last_car_at_ = 0;  // when it was read (0 = never)
   me_sample last_ok_e_ = {0., 0, 0u};  // the engine's last good answer
+  uint64_t last_ok_fails_ = 0;         // the engine's failure count at that answer
   uint64_t missing_since_ = 0;  // when the car's value went missing
   bool mismatch_ = false;     // the measured fill didn't match the plan
   uint64_t held_at_ = 0;      // when the plan was held
@@ -1919,8 +1920,11 @@ class FuelMenu {
     // A busy answer brings no reading: the last one is sent again with its
     // own time, so it stays until it expires on its own age (never
     // extended), and the dashboard doesn't blank meanwhile.
-    if (engine_seen_.status == engine::Status::Busy && last_ok_e_.valid) e = last_ok_e_;
-    if (ok) last_ok_e_ = e;
+    // Only if nothing failed since that good answer (review F7): a hard
+    // failure in between, even one this refresh never saw, ends it.
+    if (engine_seen_.status == engine::Status::Busy && last_ok_e_.valid && engine_seen_.failures == last_ok_fails_)
+      e = last_ok_e_;
+    if (ok) { last_ok_e_ = e; last_ok_fails_ = engine_seen_.failures; }
     const me_sample none = {0., now_, 0u};  // no OBD fuel level: the car's own is separate
     me_samples(&model_.state, now_, now_, e, none);
   }

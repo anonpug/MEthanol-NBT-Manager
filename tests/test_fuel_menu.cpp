@@ -5658,6 +5658,22 @@ void review_beta16_saved_hold_without_low() {
   assert(!verified(r) && r.ui.extras().suggest_flex < 0);
 }
 
+// F7: a hard failure then Busy, polled only after Busy, doesn't revive the
+// old reading or its recipe; Busy alone still keeps it (the control).
+void review_f7_failure_then_busy_drops_old_reading() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(25); now += 1000; d.dashboard();
+  assert(same(d.dashboard().ethanol, "E25"));
+  now += 2000; engine.fail(methanol::engine::Status::NoMhd);  // not polled
+  now += 2000; engine.busy();
+  assert(!same(d.dashboard().ethanol, "E25"));
+  d.dashboard(); press_fuel(d);
+  assert(!d.ui.plan_held());                                  // no recipe from it
+  FakeEngine e2; Dial c(&e2);                                 // control: Busy alone
+  c.feed.set(1, 20); e2.set(25); now += 1000; c.dashboard();
+  now += 2000; e2.busy(); assert(same(c.dashboard().ethanol, "E25"));
+}
+
 int main(int argc, char** argv) {
   if (argc > 1 && !strncmp(argv[1], "--only=", 7)) only = argv[1] + 7;
   else if (argc > 1) out_dir = argv[1];
@@ -5665,6 +5681,7 @@ int main(int argc, char** argv) {
   RUN(review_held_refill_invalidates_manual);
   RUN(review_held_round_trip_ends_previous_check);
   RUN(review_beta16_saved_hold_without_low);
+  RUN(review_f7_failure_then_busy_drops_old_reading);
   RUN(defaults_and_pages);
   RUN(every_page_fits_each_screen);
   RUN(car_fuel_level_stays_current);
