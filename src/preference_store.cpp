@@ -36,11 +36,17 @@ const char kV9Name[] = "methanol-settings-v9.bin";
 const char kV8Name[] = "methanol-settings-v8.bin";
 const char kPreviousName[] = "methanol-settings.bin";
 const char kLegacyName[] = "methanol-preferences.bin";
+// A kName that couldn't be decoded is moved here before it is first replaced
+// (one copy, the latest), so a damaged file is never lost to a save.
+const char kDamagedName[] = "methanol-settings-v13.damaged";
 const char kStage[] = ".methanol-prefs-";
 const char kHex[] = "0123456789abcdef";
 enum { PathBytes = 512, RandomBytes = 12, StageBytes = sizeof(kStage) + 2 * RandomBytes };
 
 Result result(Status s, int error = 0) { return {s, error}; }
+
+// kName was found but couldn't be decoded at this launch's load.
+bool damaged = false;
 
 bool user_launch(Launch launch) {
   const char* launch_env = getenv("NBT_LAUNCH");
@@ -122,12 +128,12 @@ class Directory {
 #endif
   }
 
-  int replace(const char* stage) const {
+  int replace(const char* stage, const char* name = kName) const {
 #if defined(ME_PREFS_MANAGER_QNX6)
-    char from[PathBytes], to[PathBytes]; full(stage, from); full(kName, to);
+    char from[PathBytes], to[PathBytes]; full(stage, from); full(name, to);
     return rename(from, to);
 #else
-    return renameat(fd_, stage, fd_, kName);
+    return renameat(fd_, stage, fd_, name);
 #endif
   }
 
@@ -275,6 +281,7 @@ Result load(Launch launch, Workspace& startup) {
   Directory folder;
   if (!folder.attach()) return result(Status::InvalidDirectory);
   const char* name = kName;
+  damaged = false;
   Result entry = gated_result(folder);
   if (entry.status == Status::Missing) { name = kV12Name; entry = gated_result(folder, name); }
   if (entry.status == Status::Missing) { name = kV11Name; entry = gated_result(folder, name); }
@@ -291,7 +298,7 @@ Result load(Launch launch, Workspace& startup) {
   struct stat st = {};
   if (fstat(fd, &st)) entry = result(Status::IoError, errno);
   else if (!private_file(st)) entry = result(Status::UnsafeFile);
-  else if (!supported_size(st.st_size)) entry = result(Status::InvalidPreferences);
+  else if (!supported_size(st.st_size)) { entry = result(Status::InvalidPreferences); damaged = name == kName; }
   while (entry.status == Status::Ok && obtained < sizeof(file)) {
     const ssize_t n = read(fd, file + obtained, sizeof(file) - obtained);
     if (n < 0 && errno == EINTR) continue;
@@ -304,8 +311,10 @@ Result load(Launch launch, Workspace& startup) {
   if (close(fd) && entry.status == Status::Ok) entry = result(Status::IoError, errno);
   if (entry.status != Status::Ok) return entry;
   Workspace decoded;
-  if (obtained != static_cast<size_t>(st.st_size) || !decoded.decode(file, obtained))
+  if (obtained != static_cast<size_t>(st.st_size) || !decoded.decode(file, obtained)) {
+    damaged = name == kName;
     return result(Status::InvalidPreferences);
+  }
   archive_pending(decoded);
   // Decode into the live instance only after validating the entire file.
   startup = decoded;
@@ -323,6 +332,11 @@ Result save(Launch launch, const Workspace& current) {
   if (!folder.attach()) return result(Status::InvalidDirectory);
   const Result entry = gated_result(folder);
   if (entry.status != Status::Ok && entry.status != Status::Missing) return entry;
+  // The damaged file this launch found: kept aside, never written over.
+  if (damaged && entry.status == Status::Ok) {
+    if (folder.replace(kName, kDamagedName)) return result(Status::IoError, errno);
+    damaged = false;
+  }
   char stage[StageBytes];
   const int fd = create_stage(folder, stage);
   if (fd < 0) return result(Status::IoError, errno);

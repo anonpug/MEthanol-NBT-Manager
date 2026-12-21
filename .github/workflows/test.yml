@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MPL-2.0
-# Portable tests only: they need gcc/g++ and python3, no SDK, signer or car.
-# The SDK goals (native, check-native, test-ui, check-lifecycle) need the
-# pinned NBTFoundry SDK and toolchain, so they stay a local step.
+# Portable tests need gcc/g++ and python3 only. The SDK job fetches the pinned
+# NBTFoundry SDK and its toolchain (checked against the SDK's pinned SHA-256)
+# for the screen and fit tests and both car programs' preflight. Neither job
+# signs, packages or installs anything.
 name: Tests
 
 on:
@@ -37,3 +38,40 @@ jobs:
 
       - name: Preference store tests
         run: sh tests/run_preference_store.sh
+
+  sdk:
+    name: UI tests and native builds (SDK v0.22.0, toolchain 1.4.0)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NBT_SDK_REF: c3399906da518ff4d2f926921561b990761aa5e0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: app
+
+      - name: Fetch the pinned SDK
+        run: |
+          git init -q sdk
+          git -C sdk remote add origin https://github.com/NBTFoundry/sdk
+          git -C sdk fetch -q --depth 1 origin "$NBT_SDK_REF"
+          git -C sdk checkout -q FETCH_HEAD
+          # The SDK's submodules are listed with SSH URLs; CI has no SSH key.
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          git -C sdk submodule update -q --init --recursive --depth 1
+          test "$(git -C sdk rev-parse HEAD)" = "$NBT_SDK_REF"
+
+      - name: Install the pinned toolchain
+        run: make -C sdk toolchain
+
+      - name: make test-ui
+        working-directory: app
+        run: make test-ui NBT_SDK_DIR="$GITHUB_WORKSPACE/sdk"
+
+      - name: NBT Evo program (armle-v7)
+        working-directory: app
+        run: make check-native NBT_SDK_DIR="$GITHUB_WORKSPACE/sdk"
+
+      - name: Original NBT program (x86)
+        working-directory: app
+        run: make check-native QNX_CPU=x86 NBT_SDK_DIR="$GITHUB_WORKSPACE/sdk"

@@ -49,10 +49,11 @@ class ManagerSettingsStore : public SettingsStore {
     const preference_store::Result r = preference_store::load(preference_store::Launch::UserApp, fresh);
     if (r.status == Status::Ok) { nbt::app::log_info("settings: restored"); return Loaded::Ok; }
     nbt::app::log_info("settings: none restored (status %d, errno %d)", int(r.status), r.error);
-    // No file, or one that can't be decoded, may be replaced. Anything else
-    // (an I/O or folder error) leaves the file as it is.
-    return r.status == Status::Missing || r.status == Status::InvalidPreferences ? Loaded::None
-                                                                                : Loaded::Unreadable;
+    // No file: a first run. One that can't be decoded is kept aside when
+    // first replaced. Anything else (an I/O or folder error) leaves the file
+    // as it is for this launch.
+    return r.status == Status::Missing ? Loaded::None :
+           r.status == Status::InvalidPreferences ? Loaded::Damaged : Loaded::Unreadable;
   }
   Saved save(const Workspace& current) override {
     const preference_store::Result r = preference_store::save(preference_store::Launch::UserApp, current);
@@ -127,7 +128,10 @@ class EngineEthanolFeed : public EthanolFeed {
         if (st == nbt::app::Diag::kCancelled) return;
         engine::Reading r;
         r.sequence = ++sequence;
-        r.at = nbt::app::monotonic_ms();
+        // Aged from when it was asked, not when the answer came: an answer
+        // held up (the app suspended mid-request) is as old as its question,
+        // so it can't pass for a fresh reading after a resume (review F12).
+        r.at = tried;
         if (st == nbt::app::Diag::kOk) r.status = engine::parse(answer, size <= sizeof answer ? size : 0, &r.percent);
         else if (st == nbt::app::Diag::kRefused) r.status = engine::Status::NotAllowed;
         else if (st == nbt::app::Diag::kNoChannel) r.status = engine::Status::NoChannel;

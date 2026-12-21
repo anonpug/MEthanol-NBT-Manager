@@ -240,6 +240,22 @@ int main() {
   assert(save(Launch::UserApp, preferences).status == Status::UnsafeFile);
   assert(!chmod(file, 0600));
   assert(save(Launch::UserApp, preferences).status == Status::Ok);
+  {  // a file that can't be decoded is kept aside (as .damaged) by the first save after it
+    char damaged[1024];
+    snprintf(damaged, sizeof damaged, "%s/methanol-settings-v13.damaged", dir);
+    output(file, encoded, sizeof(encoded));
+    assert(load(Launch::UserApp, startup).status == Status::InvalidPreferences);
+    assert(save(Launch::UserApp, preferences).status == Status::Ok);
+    unsigned char kept[sizeof(encoded)];
+    const int fd = open(damaged, O_RDONLY);
+    assert(fd >= 0 && read(fd, kept, sizeof kept) == static_cast<ssize_t>(sizeof kept) && !close(fd));
+    assert(!memcmp(kept, encoded, sizeof kept));
+    assert(disk_state().prefs().capacity == preferences.prefs().capacity);
+    assert(!unlink(damaged));
+    assert(save(Launch::UserApp, preferences).status == Status::Ok);  // only once
+    struct stat st;
+    assert(stat(damaged, &st) && errno == ENOENT);
+  }
 
   preferences.state.prefs.capacity = 62;
   const Fault pre_commit_faults[] = {NoSpace, SyncBefore, RenameFailed};

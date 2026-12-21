@@ -35,7 +35,10 @@
 
 ## Install
 
-You need **BMW NBT Evo with iDrive 6** and **NBT Manager 0.45.0 or newer**. From 0.5.0, a second package (`MEthanol-<version>-x86.nbt`) is for the **original NBT** (Intel x86); it hasn't been tested on such a car yet, and there you open the fuel settings with **Custom** and leave them with **BACK**, because OPTION goes to iDrive. Screens of 800×480 get a compact layout. [NBT Manager 0.46.0](https://github.com/NBTFoundry/manager/releases/tag/v0.46.0) is a compatible version. MEthanol opens in **NBT Manager → App Manager**, not in BMW’s **My Vehicle** menu.
+MEthanol opens in **NBT Manager → App Manager**, not in BMW’s **My Vehicle** menu. Screens of 800×480 get a compact layout.
+
+- **NBT Evo (iDrive 6):** NBT Manager 0.45.0 or newer ([0.46.0](https://github.com/NBTFoundry/manager/releases/tag/v0.46.0) and [0.50.3](https://github.com/NBTFoundry/manager/releases/tag/v0.50.3) are compatible). Package `MEthanol-<version>.nbt`. The fuel settings open with **OPTION**.
+- **Original NBT (Intel x86), beta:** NBT Manager **0.50.3** or newer (its release notes fix app startup and App Manager navigation on that unit). Package `MEthanol-<version>-x86.nbt`. Not yet tested on such a car. **OPTION** goes to iDrive there, so open the fuel settings by choosing **Custom** on the dashboard, and leave them with **BACK**.
 
 1. Download the `.nbt` package for your head unit (`MEthanol-<version>.nbt` for NBT Evo, `MEthanol-<version>-x86.nbt` for the original NBT) from the [current release](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.5.0-beta.1), not the source ZIP. The published package is signed with the maintainer’s key and only installs on cars that already trust that key. For a car that doesn’t, [build and sign your own package](docs/DEVELOPMENT.md#package-for-your-car).
 2. With the car parked, open **More → Downloads** in the [paired NBT Manager phone app](https://github.com/NBTFoundry/mobile-app), select the `.nbt` file, and approve the install on iDrive.
@@ -45,9 +48,10 @@ You need **BMW NBT Evo with iDrive 6** and **NBT Manager 0.45.0 or newer**. From
 
 ## Plan a fill
 
-1. Press **OPTION**. In **Tank**, confirm the tank size and check the current fuel level and ethanol reading. The default is **60 L (15.85 US gal)** for a U.S. 2017 BMW 340i xDrive sedan, not an automatic capacity reading.
+1. Open the fuel settings (**OPTION** on NBT Evo; **Custom** on the dashboard on the original NBT). In **Tank**, confirm the tank size and check the current fuel level and ethanol reading. The default is **60 L (15.85 US gal)** for a U.S. 2017 BMW 340i xDrive sedan, not an automatic capacity reading. On a first run, or when the saved settings can't be used, no plan is shown until you press **Tank size** and **Max blend (tune)** to confirm them; settings are saved from then on, and a damaged settings file is kept aside as `methanol-settings-v13.damaged`.
 2. In **Pump fuel**, enter the ethanol percentage shown on each pump. On the dashboard, pick a target button or choose **Custom**. In **Plan**, choose **Full tank**, **Partial**, or **Minimum**.
-3. Select **Start fill** to keep the recipe on screen while fueling; it needs a fuel level read just now. Select **Fill done** when finished (with a held recipe, it works even if the fuel level can't be read at that moment). The next recipe waits until the fuel level has settled at its new value (about 20 seconds) and, with MHD, until the E% reflects the fill. If no fuel went in after all, use **OPTION → Plan → No fuel added: plan again** to plan from the tank as it is. (While the level and E% haven't changed, the dashboard button still offers **Start fill** for the same recipe; it shows **No fuel** once that recipe no longer applies.)
+3. Select **Start fill** to keep the recipe on screen while fueling; it needs a fuel level read just now. Select **Fill done** when finished (with a held recipe, it works even if the fuel level can't be read at that moment). The next recipe waits until the fuel level has settled at its new value (about 20 seconds) and, with MHD, until the E% reflects the fill. If no fuel went in after all, open the fuel settings (as in step 1) and choose **Plan → No fuel added: plan again** to plan from the tank as it is. (While the level and E% haven't changed, the dashboard button still offers **Start fill** for the same recipe; it shows **No fuel** once that recipe no longer applies.)
+4. **Always use Start fill and Fill done when you fuel.** With Auto E%, if you add fuel without them, the app can't tell the engine's E% still describes the tank before that fuel: it may plan right away from the old reading. After an unlogged fill, drive until the engine's E% has changed (or enter Ethanol in tank in Manual mode) before trusting a new recipe. With Manual E%, a rise without Start fill already asks for a new Ethanol in tank.
 
 ## Features at a glance
 
