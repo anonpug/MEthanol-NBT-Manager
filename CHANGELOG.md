@@ -2,7 +2,9 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
-## Unreleased (0.5.0-beta.2)
+## [0.5.0-beta.2](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.5.0-beta.2)
+
+Package sequence: **38**. NBT Evo package SHA-256 `d383bc3fc542e03a17711badf96873413f21c0cf995b89512876b01cd6b48d13`; original NBT package SHA-256 `12e662cfc46474065362ff270c0634dc787114c36aa2258e788deb89f1b36b23`. Not yet tested on the car.
 
 New:
 
