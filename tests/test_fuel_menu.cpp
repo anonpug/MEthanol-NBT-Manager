@@ -5419,6 +5419,62 @@ void b15_11_hold_cancel_after_refill() {
   assert(!verified(d) && d.ui.extras().suggest_flex < 0);
 }
 
+// ---- 0.4.0-beta.16 review: failure and control cases per finding ----
+// B16-01: three old snapshots replayed 6 s apart never authorize a recipe.
+void b16_01_three_old_samples() {
+  FakeEngine engine; Dial d(&engine);
+  for (uint64_t s = 21; s <= 23; ++s) { now += 1000; d.feed.set(s, 20); engine.set(10); d.dashboard(); }
+  for (uint64_t s = 24; s <= 42; ++s) { now += 1000; d.feed.set(s, 50); engine.set(10); d.dashboard(); }
+  for (uint64_t s = 1; s <= 20; ++s) { now += 1000; d.feed.set(s, 50); engine.set(10); d.dashboard(); }
+  for (uint64_t s = 21; s <= 23; ++s) { now += 1000; d.feed.set(s, 20); sit(d, engine, 6); }
+  assert(!shows(d.dashboard(), "gal") && same(d.dashboard().reason, "Checking fuel level"));
+  press_fuel(d); assert(!d.ui.plan_held());
+  d.open(FuelMenu::Tank); assert(same(d.value("Fuel in tank"), "13.21 gal"));
+  // Control: the feed back on the level in use clears it.
+  now += 1000; d.feed.set(21, 50); sit(d, engine, 3);
+  assert(!same(d.dashboard().reason, "Checking fuel level"));
+}
+// B16-02: a restart during a held plan keeps its low, so Cancel doesn't verify a later refill.
+void b16_02_held_low_survives_restart() {
+  MemoryStore store; FakeEngine engine;
+  {
+    Dial d(&engine); d.ui.use_store(&store);
+    auto_partial_done(d, engine);
+    now += 1000; d.feed.set(2, 40); engine.set(30); settle(d, &engine);
+    now += 1000; d.feed.set(3, 35); drive(d, engine, 30, 36000);
+    press_fuel(d); assert(d.ui.plan_held());
+    now += 1000; d.feed.set(4, 12); drive(d, engine, 30, 60000);
+    now += 1000; d.feed.set(5, 35); drive(d, engine, 30, 60000);
+  }
+  FakeEngine e2; Dial r(&e2); r.ui.use_store(&store);
+  now += 1000; r.feed.set(1, 35); e2.set(30); r.dashboard();
+  assert(r.ui.plan_held());
+  r.open(FuelMenu::Plan); r.press("Cancel held plan");
+  drive(r, e2, 17, 185000);
+  assert(!verified(r) && r.ui.extras().suggest_flex < 0);
+}
+// B16-03: one downward blip is not a refill; a real fall and refill still is.
+void b16_03_downward_blip() {
+  {
+    FakeEngine engine; Dial d(&engine);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    manual_ethanol_e10(d); quiet(d, 30); partial(d, 30, 20);
+    now += 1000; d.feed.set(2, 19); d.dashboard();
+    now += 1000; d.feed.set(3, 20); quiet(d, 30);
+    d.open(FuelMenu::Tank); assert(same(d.value("Ethanol in tank"), "E10"));
+    press_fuel(d); assert(d.ui.plan_held());
+  }
+  {  // control: a fall over 200 readings, then 1.5 L added
+    FakeEngine engine; Dial d(&engine);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    manual_ethanol_e10(d); quiet(d, 30); partial(d, 30, 20);
+    double l = 20; uint64_t s = 2;
+    for (int i = 0; i < 200; ++i) { l -= .01; now += 1000; d.feed.set_l(s++, l); d.dashboard(); }
+    now += 1000; d.feed.set_l(s++, l + 1.5); quiet(d, 30);
+    press_fuel(d); assert(!d.ui.plan_held());
+  }
+}
+
 int main(int argc, char** argv) {
   if (argc > 1 && !strncmp(argv[1], "--only=", 7)) only = argv[1] + 7;
   else if (argc > 1) out_dir = argv[1];
@@ -5677,6 +5733,9 @@ int main(int argc, char** argv) {
   RUN(b15_09_entry_during_settle_kept);
   RUN(b15_10_rise_notice_clears);
   RUN(b15_11_hold_cancel_after_refill);
+  RUN(b16_01_three_old_samples);
+  RUN(b16_02_held_low_survives_restart);
+  RUN(b16_03_downward_blip);
   if (only) {
     if (!ran) { fprintf(stderr, "no test named %s\n", only); return 2; }
     return 0;
