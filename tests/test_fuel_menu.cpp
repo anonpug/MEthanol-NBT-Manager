@@ -254,7 +254,7 @@ void car_fuel_level_stays_current() {
   assert(same(d.value("Fuel in tank"), "6.60 gal"));
   d.capture("tank-auto");
   // An unusable value replaces the reading at once.
-  d.feed.seq = 2; d.feed.text = "{\"fuel\":{}}"; now += 100; d.draw();
+  d.feed.seq = 5; d.feed.text = "{\"fuel\":{}}"; now += 100; d.draw();
   assert(d.ui.level() == FuelMenu::Level::Unreadable && same(d.value("Fuel in tank"), "Unreadable"));
   assert(same(d.dashboard().remaining, "--"));
   // More fuel than the tank holds: say so instead of planning with it.
@@ -1548,6 +1548,9 @@ void engine_ethanol_settings() {
     d.open(FuelMenu::Tank);
     assert(same(d.value("Ethanol source"), "Auto (from engine)"));
     d.press("Ethanol source");
+    // B15-07: kept across a restart while Auto was on, it is where the editor starts.
+    assert(!same(d.value("Ethanol in tank"), "E25"));
+    d.press("Ethanol in tank"); d.key(kNavSelect);
     assert(same(d.value("Ethanol in tank"), "E25"));
     // Without an engine feed (module and desktop builds) the record means Manual.
     Dial m; m.ui.use_store(&old);

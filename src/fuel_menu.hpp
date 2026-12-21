@@ -1728,7 +1728,8 @@ class FuelMenu {
           cand_since_ = cand_new_ = now_ ? now_ : 1; cand_seq_ = sequence; cand_n_ = 1;
         }
         if (cand_n_ >= kReviewMsgs && cand_new_ - cand_since_ >= kReplayMs) {
-          changed = true; replay = false; jump_since_ = 0; cand_n_ = 0; review_ = false;
+          // (replay stays as it was: a stream that started over is noted below)
+          changed = true; jump_since_ = 0; cand_n_ = 0; review_ = false;
         } else {
           changed = false; review_ = true;
         }
