@@ -66,4 +66,4 @@ It's view only: targets and fills are still set on iDrive. MEthanol has to be ru
 - **Fill progress and recent history.** See progress when iDrive reports the level rising. History keeps up to eight fills and can compare a planned blend with the engine’s reading. Pump suggestions are estimates; each applies only to the station that fill used, and only while its pump values are unchanged. They hold only if the pumps gave the planned amounts, because the car's fuel level measures the total, not the split. Verify the pump value before applying one.
 - **Target limit.** `Max blend (tune)` caps the target you can select and the blend a plan ends at, including one the tolerance setting would move above it.
 
-[Changelog](CHANGELOG.md) · [Build and test](docs/DEVELOPMENT.md) · [Vehicle validation](docs/ON-CAR-VALIDATION.md) · [Credits](CREDITS.md) · [License](LICENSE) · [Disclaimer](DISCLAIMER.md)
+[Changelog](CHANGELOG.md) · [Build and test](docs/DEVELOPMENT.md) · [Compatibility](docs/COMPATIBILITY.md) · [Vehicle validation](docs/ON-CAR-VALIDATION.md) · [Credits](CREDITS.md) · [License](LICENSE) · [Disclaimer](DISCLAIMER.md)

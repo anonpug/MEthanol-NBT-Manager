@@ -5728,6 +5728,25 @@ void review_g1_refused_frame_is_not_shown() {
   assert(methanol::repaint_frame<fake_display::Area>(off, page, 0, 0) && off.v.posts == 0);
 }
 
+// The original NBT: a frame refused for a moment is posted again; the app
+// gives up only after RefusedFrames::kTries spaced refusals in a row.
+void refused_frame_is_tried_again() {
+  typedef methanol::RefusedFrames Refused;
+  const unsigned tries = Refused::kTries;
+  Refused r;
+  assert(!r.due(100000));                               // nothing refused yet
+  uint64_t t = 1000;
+  assert(r.wait(t) && r.first() && !r.due(t + Refused::kGapMs - 1) && r.due(t + Refused::kGapMs));
+  for (int i = 0; i < 200; ++i) assert(r.wait(t + 1));  // a burst of knob turns isn't 200 tries
+  t += 600000;                                          // a long pause isn't either
+  assert(r.due(t) && r.wait(t) && !r.first());
+  assert(r.waiting());
+  r.shown();
+  assert(!r.waiting() && !r.due(t + 100000));
+  for (unsigned i = 1; i < tries; ++i) assert(r.wait(t += Refused::kGapMs));
+  assert(!r.wait(t += Refused::kGapMs));
+}
+
 // Independent synthetic regressions for cbcd8e2; these express expected behavior.
 // Use --only=<name> to run each scenario separately. No vehicle or network.
 void review_held_refill_invalidates_manual() {
@@ -6124,6 +6143,7 @@ int main(int argc, char** argv) {
   if (argc > 1 && !strncmp(argv[1], "--only=", 7)) only = argv[1] + 7;
   else if (argc > 1) out_dir = argv[1];
   RUN(review_g1_refused_frame_is_not_shown);
+  RUN(refused_frame_is_tried_again);
   RUN(review_held_refill_invalidates_manual);
   RUN(review_held_round_trip_ends_previous_check);
   RUN(review_beta16_saved_hold_without_low);

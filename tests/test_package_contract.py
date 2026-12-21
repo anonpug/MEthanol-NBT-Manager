@@ -164,7 +164,7 @@ X86_LIBRARIES = ("libsocket.so.3", "libm.so.2", "libc.so.3")
 
 
 def native_elf(loader=b"/usr/lib/ldqnx.so.2", needed=CAR_LIBRARIES, flags=0x05000200, load=True,
-               elf_type=2, note=False, machine=40, hash_table=False):
+               elf_type=2, note=False, machine=40, hash_table=False, export=b"kdMain", defined=True):
     """A minimal native QNX executable: one segment, loader, dynamic table."""
     base, phnum = 0x100000, 3 + note
     interp_at = 52 + 32 * phnum
@@ -172,13 +172,19 @@ def native_elf(loader=b"/usr/lib/ldqnx.so.2", needed=CAR_LIBRARIES, flags=0x0500
     names, index = b"\0", []
     for lib in needed:
         index.append(len(names)); names += lib.encode() + b"\0"
+    export_at = len(names); names += export + b"\0"
     strtab_at = interp_at + len(interp)
     note_at = strtab_at + len(names)
     note_bytes = struct.pack("<III", 4, 12, 1) + b"NBT\0" + struct.pack("<III", 1, 1, 1) if note else b""
-    dyn_at = (note_at + len(note_bytes) + 3) & ~3
+    # The export's symbol after the null one, and the hash table naming two symbols.
+    sym_at = (note_at + len(note_bytes) + 3) & ~3
+    symbols = bytes(16) + struct.pack("<IIIBBH", export_at, base, 1, 0x12, 0, 1 if defined else 0)
+    hash_at = sym_at + len(symbols)
+    hashes = struct.pack("<5I", 1, 2, 1, 0, 0)
+    dyn_at = hash_at + len(hashes)
     dyn = b"".join(struct.pack("<iI", 1, i) for i in index)
     if hash_table:
-        dyn += struct.pack("<iI", 4, base)  # DT_HASH
+        dyn += struct.pack("<iIiI", 4, base + hash_at, 6, base + sym_at)  # DT_HASH, DT_SYMTAB
     dyn += struct.pack("<iIiIiI", 5, base + strtab_at, 10, len(names), 0, 0)
     size = dyn_at + len(dyn)
     head = struct.pack("<16sHHIIIIIHHHHHH", b"\x7fELF\x01\x01\x01" + bytes(9), elf_type, machine, 1, base, 52, 0,
@@ -189,7 +195,7 @@ def native_elf(loader=b"/usr/lib/ldqnx.so.2", needed=CAR_LIBRARIES, flags=0x0500
     if note:
         phdrs += struct.pack("<8I", 4, note_at, base + note_at, base + note_at, len(note_bytes), len(note_bytes), 4, 4)
     body = head + phdrs + interp + names + note_bytes
-    return body + bytes(dyn_at - len(body)) + dyn
+    return body + bytes(sym_at - len(body)) + symbols + hashes + dyn
 
 
 class NativeProgramTest(unittest.TestCase):
@@ -236,6 +242,8 @@ class NativeProgramTest(unittest.TestCase):
             (native_elf(**dict(x86, needed=X86_LIBRARIES + ("libscreen.so.1",))), "x86"),
             (native_elf(**dict(x86, needed=X86_LIBRARIES + ("libGLESv2.so.1",))), "x86"),
             (native_elf(**dict(x86, hash_table=False)), "x86"),          # no table its loader reads
+            (native_elf(**dict(x86, export=b"other")), "x86"),           # no kdMain for libKD
+            (native_elf(**dict(x86, defined=False)), "x86"),             # ... only a reference to one
             (native_elf(**dict(x86, flags=0x05000200)), "x86"),          # ARM ABI flags
             (native_elf(**dict(x86, machine=62)), "x86"),                # x86-64
             (native_elf(**dict(x86, note=True)), "x86"),                 # a module, not a program

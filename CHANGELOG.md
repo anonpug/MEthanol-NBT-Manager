@@ -19,6 +19,9 @@ Fixes from a second review, made after the 0.5.0-beta.1 review fixes were merged
   - after a **Cancel** with fuel in, the blend can't be foreseen, so an unchanged steady reading still counts after 2 minutes.
 - **A damaged settings file stays in place until its replacement is written:** a copy is kept as `methanol-settings-v13.damaged`. Before, a save that failed at that point (a full disk, say) let the next launch load an older version's settings without asking.
 - The dashboard's footer updates when a fuel reading changes its message ("Fuel added since: waiting for ethanol.").
+- **Original NBT:** the program now exports `kdMain`, which the unit's display library may ask for when the app starts. If the display refuses a frame, the app tries again for about 10 seconds instead of closing at the first one. Neither has been seen on a car.
+- **Fuel level:** a reading without `range` or `reserve`, or with an extra number, is now used as long as `tanklevel` is valid.
+- New [compatibility page](docs/COMPATIBILITY.md): supported cars, what was checked off the car, and what only a car can show.
 - Settings format unchanged (`methanol-settings-v13.bin`).
 
 ## [0.5.0-beta.1](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.5.0-beta.1)

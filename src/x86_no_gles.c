@@ -15,6 +15,13 @@
 #error "x86_no_gles.c is for the original NBT (x86) build only"
 #endif
 
+/* A libKD opened at run time may refer to the program's kdMain, and the SDK
+ * opens it with RTLD_NOW. Until v0.23.0 the SDK defines kdMain for the NBT Evo
+ * only. Not known whether the original NBT's libKD needs it. Exported by
+ * the SDK's qnx/exports.list. Weak, so a later SDK's own takes its place. */
+__attribute__((weak)) int kdMain(int argc, const char *const *argv);
+__attribute__((weak)) int kdMain(int argc, const char *const *argv) { (void)argc; (void)argv; return 1; }
+
 GL_APICALL void GL_APIENTRY glActiveTexture (GLenum texture) { (void)texture; }
 GL_APICALL void GL_APIENTRY glAttachShader (GLuint program, GLuint shader) { (void)program; (void)shader; }
 GL_APICALL void GL_APIENTRY glBindBuffer (GLenum target, GLuint buffer) { (void)target; (void)buffer; }

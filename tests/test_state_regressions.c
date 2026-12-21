@@ -379,8 +379,20 @@ static void fuel_payloads(void){
  CHECK(!me_parse_fuel_liters("{\"fuel\":{\"range\":402,\"reserve\":0,\"tanklevel\":-4}}",&l));
  CHECK(!me_parse_fuel_liters("{\"fuel\":{\"range\":-2,\"reserve\":0,\"tanklevel\":4}}",&l));
  CHECK(!me_parse_fuel_liters("{\"fuel\":{\"range\":402,\"reserve\":-,\"tanklevel\":4}}",&l));
- CHECK(!me_parse_fuel_liters("{\"fuel\":{\"range\":402,\"tanklevel\":41}}",&l));
- CHECK(!me_parse_fuel_liters("{\"fuel\":{\"range\":402,\"reserve\":0,\"tanklevel\":41,\"x\":1}}",&l));
+ /* Another iDrive build may leave out range or reserve, or add a number. */
+ l=-1;CHECK(me_parse_fuel_liters("{\"fuel\":{\"range\":402,\"tanklevel\":41}}",&l)&&l==41);
+ l=-1;CHECK(me_parse_fuel_liters("{\"fuel\":{\"tanklevel\":41}}",&l)&&l==41);
+ l=-1;CHECK(me_parse_fuel_liters("{\"fuel\":{\"range\":402,\"reserve\":0,\"tanklevel\":41,\"x\":-1}}",&l)&&l==41);
+ l=-1;
+ CHECK(!me_parse_fuel_liters("{\"fuel\":{}}",&l));
+ CHECK(!me_parse_fuel_liters("{\"fuel\":{\"range\":402,\"reserve\":0}}",&l));
+ CHECK(!me_parse_fuel_liters("{\"fuel\":{\"tanklevel\":41,\"tanklevel\":42}}",&l));
+ CHECK(!me_parse_fuel_liters("{\"fuel\":{\"tanklevel\":41,}}",&l));
+ CHECK(!me_parse_fuel_liters("{\"fuel\":{\"tanklevel\":41,\"x\":\"y\"}}",&l));
+ CHECK(!me_parse_fuel_liters("{\"fuel\":{\"tanklevel\":41,\"x\":{\"tanklevel\":9}}}",&l));
+ CHECK(!me_parse_fuel_liters("{\"fuel\":{\"tanklevel\":41,\"\":1}}",&l));
+ CHECK(!me_parse_fuel_liters("{\"fuel\":{\"tanklevel\":41",&l));
+ CHECK(l==-1);
  CHECK(!me_parse_fuel_liters("{\"error\":1}",&l));
 }
 int main(void){
