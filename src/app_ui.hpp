@@ -49,10 +49,11 @@ class ManagerSettingsStore : public SettingsStore {
     const preference_store::Result r = preference_store::load(preference_store::Launch::UserApp, fresh);
     if (r.status == Status::Ok) { nbt::app::log_info("settings: restored"); return Loaded::Ok; }
     nbt::app::log_info("settings: none restored (status %d, errno %d)", int(r.status), r.error);
-    // No file, or one that can't be decoded, may be replaced. Anything else
-    // (an I/O or folder error) leaves the file as it is.
-    return r.status == Status::Missing || r.status == Status::InvalidPreferences ? Loaded::None
-                                                                                : Loaded::Unreadable;
+    // No file: a first run. One that can't be decoded is kept aside when
+    // first replaced. Anything else (an I/O or folder error) leaves the file
+    // as it is for this launch.
+    return r.status == Status::Missing ? Loaded::None :
+           r.status == Status::InvalidPreferences ? Loaded::Damaged : Loaded::Unreadable;
   }
   Saved save(const Workspace& current) override {
     const preference_store::Result r = preference_store::save(preference_store::Launch::UserApp, current);

@@ -29,10 +29,12 @@ class FuelFeed {
 class SettingsStore {
  public:
   enum class Saved { Ok, Failed, Uncertain };
-  // None: nothing usable is saved (no file, or one that can't be decoded), so
-  // saving replaces it. Unreadable: the file could not be read this time (an
-  // I/O or folder error); it is left alone for the rest of the launch.
-  enum class Loaded { Ok, None, Unreadable };
+  // None: nothing is saved yet (a first run). Damaged: a file is there but
+  // can't be decoded; the store keeps it aside when it first saves over it.
+  // Unreadable: the file could not be read this time (an I/O or folder
+  // error); it is left alone for the rest of the launch. Every one but Ok
+  // holds plans until Tank size and Max blend are confirmed (review gate 2, F9).
+  enum class Loaded { Ok, None, Damaged, Unreadable };
   virtual ~SettingsStore() {}
   // Fill a new, unused workspace with the saved settings.
   virtual Loaded load(Workspace& fresh) = 0;
@@ -89,6 +91,14 @@ class FuelMenu {
     bool outdated = false;
     const SettingsStore::Loaded loaded = store_->load(fresh);
     store_blocked_ = loaded == SettingsStore::Loaded::Unreadable;
+    // Nothing usable saved: Tank size and Max blend are only the defaults.
+    // No plan until both are confirmed, and nothing is written until then,
+    // so a restart before that still asks, and a damaged file stays as it is.
+    if (loaded != SettingsStore::Loaded::Ok) {
+      setup_ = loaded == SettingsStore::Loaded::None ? Setup::Fresh : Setup::Damaged;
+      cap_confirmed_ = max_confirmed_ = false;
+      notice_ = confirm_text();
+    }
     if (loaded == SettingsStore::Loaded::Ok) {
       me_prefs p = fresh.prefs();
       // Before MEW3, Manual was the only choice, so it was not picked: start in Auto.
@@ -171,6 +181,17 @@ class FuelMenu {
     refresh();
   }
   bool restored() const { return restored_; }
+  // Tank size and Max blend still wait to be confirmed (a first run, or saved
+  // settings that couldn't be used).
+  bool setup_pending() const { return setup_ != Setup::Confirmed; }
+  // Both confirmed: plans may show, and the settings are saved from now on.
+  void confirm_setup() {
+    if (!setup_pending()) return;
+    if (notice_ == confirm_text()) notice_ = NULL;
+    if (dash_notice_ == confirm_text()) dash_notice_ = NULL;
+    setup_ = Setup::Confirmed;
+    persist();
+  }
   // The message shown under the page's help lines (NULL when none).
   const char* notice() const { return notice_; }
   bool plan_held() const { return held_; }
@@ -181,6 +202,7 @@ class FuelMenu {
   // The Display page's line about saved settings.
   const char* save_line() const {
     return !store_ ? "Settings are not kept in this mode." :
+           setup_pending() ? kSaveAfterSetup :
            store_blocked_ ? "Saved settings could not be read; changes not saved." :
            save_failed_ ? "Settings could not be saved on this head unit." :
            save_uncertain_ ? "Settings saved; the head unit did not confirm the write." :
@@ -366,11 +388,17 @@ class FuelMenu {
         // A second press in the batch that opened the editor saves a value
         // never shown: it waits until a frame with the editor is on screen.
         if (!edit_shown_) { notice_ = "Check the value, then press to save."; break; }
+        const unsigned id = adjust_;
         const bool ok = set_number(adjust_, draft_);
         adjust_ = None;
+        // Tank size and Max blend entered (changed or not): confirmed.
+        if (ok && id == Capacity) cap_confirmed_ = true;
+        if (ok && id == MaxBlend) max_confirmed_ = true;
+        if (setup_pending() && cap_confirmed_ && max_confirmed_) confirm_setup();
         // "Saved." only when the settings on the head unit hold this value.
         const char* warning = persist();
         notice_ = !ok ? "Not saved: value out of range." : warning ? warning :
+                  setup_pending() ? kUnsavedSetup :
                   store_blocked_ ? "Changed for now. Saved settings could not be read." :
                   failed_valid_ ? kNotSaved : "Saved.";
         break;
@@ -865,6 +893,15 @@ class FuelMenu {
   SettingsStore* store_ = NULL;
   bool restored_ = false, saved_valid_ = false, save_failed_ = false, save_uncertain_ = false;
   bool store_blocked_ = false;  // the saved file could not be read: never overwrite it
+  // Whether Tank size and Max blend are known to be the driver's own.
+  enum class Setup { Confirmed, Fresh, Damaged };
+  Setup setup_ = Setup::Confirmed;
+  bool cap_confirmed_ = true, max_confirmed_ = true;
+  static constexpr const char* kConfirmFresh = "Confirm Tank size and Max blend (Tank page).";
+  static constexpr const char* kConfirmDamaged = "Confirm Tank size, Max blend: save unusable.";
+  const char* confirm_text() const { return setup_ == Setup::Damaged ? kConfirmDamaged : kConfirmFresh; }
+  static constexpr const char* kSaveAfterSetup = "Settings are kept once Tank size and Max blend are confirmed.";
+  static constexpr const char* kUnsavedSetup = "Changed for now. Confirm Tank size and Max blend to keep it.";
   // A plan held while fueling: the car's rising fuel level (and an engine
   // that stops answering with the ignition off) must not change it.
   bool held_ = false;
@@ -877,7 +914,7 @@ class FuelMenu {
   unsigned char failed_[Workspace::PreferenceBytes] = {};
   bool failed_valid_ = false;
   bool pending_valid_ = false;  // failed_ holds a record not confirmed on the head unit (failed or unconfirmed)
-  static constexpr const char* kUncertain = "Changed. The head unit did not confirm the save.";
+  static constexpr const char* kUncertain = "Changed; head unit didn't confirm the save.";
   static constexpr const char* kNoPlanToHold = "No plan to hold yet.";
   static constexpr const char* kNotSaved = "Changed, but not saved on the head unit.";
   static constexpr const char* kTooMuchFuel = "More fuel than Tank size: check Tank page.";
@@ -896,7 +933,7 @@ class FuelMenu {
   static constexpr const char* kMismatch = "Fill didn't match the plan: check ethanol";
   static constexpr const char* kAddedSince = "Fuel added since: waiting for ethanol.";
   static constexpr const char* kAskPumped = "Level matched the plan: pumped as shown?";
-  static constexpr const char* kWaitBlend = "Fill measured: waiting for the new ethanol reading.";
+  static constexpr const char* kWaitBlend = "Fill measured: waiting for new ethanol.";
   static constexpr const char* kCancelledFuel = "Fuel went in before Cancel: check ethanol";
   static constexpr const char* kFillPending = "Fill done. Waiting for the new fuel level.";
   static constexpr const char* kLastPlan = "Last plan: waiting for new fuel level";
@@ -1091,6 +1128,8 @@ class FuelMenu {
       failed_valid_ = false; save_failed_ = false; pending_valid_ = false;
       return NULL;
     }
+    // Before Tank size and Max blend are confirmed: nothing is written.
+    if (setup_pending()) return NULL;
     if (store_blocked_) {
       notice_ = "Changed for now. Saved settings could not be read.";
       memcpy(saved_, record, sizeof saved_); saved_valid_ = true;  // say so once per change
@@ -1271,7 +1310,7 @@ class FuelMenu {
   // settled yet: that may be more of the fill, changing its amount and blend.
   bool reviewing() const { return review_ && !model_.prefs().level_manual; }
   bool awaiting_level() const {
-    return (after_fill_ || e_wait_ || level_unsure_ || rise_seen_ || unlogged_rise() || reviewing()) && !held_;
+    return (after_fill_ || e_wait_ || level_unsure_ || rise_seen_ || unlogged_rise() || reviewing() || setup_pending()) && !held_;
   }
   // Until the fill is known, the last plan stays on screen. Start fill holds
   // it again (a Start and Done pressed by mistake, or a fill that never
@@ -1320,9 +1359,9 @@ class FuelMenu {
   }
   const char* drop_reason_ = kOverMaxDropped;
   const char* why_not_actionable(const me_view& v) const {
-    if (!pumps_known(v)) return "Saved plan's pump blends are unknown: released.";
+    if (!pumps_known(v)) return "Saved plan released: pump blends unknown.";
     if (!within_max(v)) return kOverMaxDropped;
-    return "Saved plan can't be pumped as shown: released.";
+    return "Saved plan released: can't pump as shown.";
   }
   void drop_plans_over_max() {
     bool dropped = false;
@@ -1361,7 +1400,9 @@ class FuelMenu {
     const me_prefs& p = model_.prefs();
     // A level that can't be confirmed comes first: whatever is waited for,
     // it waits on a level the app can trust (or one entered by hand).
-    if (reviewing()) {
+    if (setup_pending()) {
+      *what = "Confirm tank"; *detail = "Tank size, Max blend"; *footer = confirm_text();
+    } else if (reviewing()) {
       *what = "Checking fuel level"; *detail = "Reading not confirmed"; *footer = kReviewing;
     } else if (after_fill_) {
       *what = p.level_manual ? "Enter fuel in tank" : "Waiting for fuel";
@@ -1383,7 +1424,7 @@ class FuelMenu {
   }
   bool is_awaiting_text(const char* t) const {
     return t == kAwaitingLevel || t == kEnterLevel || t == kEnterEthanol || t == kAwaitingBlend || t == kAskSplit || t == kRiseSettling ||
-           t == kMismatch || t == kCancelledFuel || t == kFillPending;
+           t == kMismatch || t == kCancelledFuel || t == kFillPending || t == kConfirmFresh || t == kConfirmDamaged;
   }
   // A car value that arrived but isn't in the planner yet (same millisecond).
   const char* awaiting_text() const {
@@ -1871,7 +1912,7 @@ class FuelMenu {
   // no Start/Done accounts for is a refill of its own. The entered value is
   // kept as the editor's start, but needs entering again before planning.
   static constexpr const char* kUnloggedRise = "Fuel level rose: wait for it to settle.";
-  static constexpr const char* kReviewing = "Fuel level unconfirmed: set Fuel level to Manual to enter it.";
+  static constexpr const char* kReviewing = "Set Fuel level to Manual: level unconfirmed.";
   bool unlogged_blocked() const {
     return held_ || after_fill_ || level_unsure_ || fill_open() || fill_open_ || ask_split_ || yes_watch_ ||
            short_fill_ || tiny_watch_ || rise_seen_;
@@ -1907,8 +1948,8 @@ class FuelMenu {
     unlogged_low_ = -1; low_restored_ = false; prov_low_ = -1;
     make_manual_stale();
     if (p.ethanol_manual)
-      notice_ = dash_notice_ = restored ? "Fuel level may have changed while the app was closed: enter Ethanol in tank."
-                                        : "Fuel level rose without Start fill: enter Ethanol in tank.";
+      notice_ = dash_notice_ = restored ? "Enter Ethanol in tank: level rose while off."
+                                        : "Enter Ethanol in tank: fuel level rose.";
   }
   void confirm_low(double l) { if (l < unlogged_low_) { unlogged_low_ = l; low_restored_ = false; } }
 
@@ -2047,7 +2088,7 @@ class FuelMenu {
       // moment late) means more went in than planned: it is checked then.
       if (!p.level_manual) { tiny_watch_ = true; tiny_at_ = now_ ? now_ : 1; }
       notice_ = p.level_manual ? "Tank updated to the planned blend." :
-                                 "Too small for the gauge: tank updated to the plan.";
+                                 "Tank set to the plan (too small to gauge).";
       // Under 1 L the gauge can't check the split: Fill done is the driver
       // saying the amounts were pumped as shown, and the blend is an estimate.
       if (p.ethanol_manual && !p.level_manual) {
@@ -2099,7 +2140,7 @@ class FuelMenu {
   // logged, its blend unknown until entered.
   void answer_split(bool pumped) {
     if (!asking_split()) { notice_ = "Nothing is waiting for an answer."; return; }
-    if (pumped && !split_known()) { notice_ = "The pump amounts are unknown: enter Ethanol in tank."; return; }
+    if (pumped && !split_known()) { notice_ = "Enter Ethanol in tank: amounts unknown."; return; }
     if (pumped) {
       // The amounts asked about must still be the fill: a level arriving,
       // unread or higher than the one measured says otherwise (a lower one
@@ -2423,8 +2464,8 @@ class FuelMenu {
         blend_unknown();
         anchor_engine();
         closed_low_ = r.remaining;
-        notice_ = dash_notice_ = p.ethanol_manual ? "Fuel used before the fill was seen: enter Ethanol in tank."
-                                                  : "Fuel used before the fill was seen: waiting for ethanol.";
+        notice_ = dash_notice_ = p.ethanol_manual ? "Enter Ethanol in tank: used before the fill."
+                                                  : "Fuel used before the fill: wait for ethanol.";
       }
     }
     if (after_fill_ && drop_low_ < 0 && level_usable(r) && level_settled() && moved_by(r.remaining - fill_ref_)) {
