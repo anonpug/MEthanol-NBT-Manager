@@ -8,7 +8,7 @@ MEthanol's target is BMW NBT Evo iDrive 6 through NBT Manager. The locked ARM bu
 
 - Preserve the 1280 × 480 graphite dashboard, three panels, one preset row, separate OPTION settings and large fuel amounts. Verify scaling at 800 × 480 and 1440 × 540 instead of assuming every screen has the same geometry.
 - Keep BMW-style orange as the default and give accent selection a clear way back to that default. Selection color must not replace labels, focus or warnings, and changing color does not change the active fuel plan.
-- Measure exact baseline and candidate using the same [pinned NBTFoundry ABI and toolchain](https://github.com/NBTFoundry/sdk/blob/0ea6d572efcde40a8f32a22d41b224fd50cd980b/docs/native-apps.md). Report development module file size separately from loaded memory. The locked module does not include the full planner UI, so neither number predicts the eventual install size. Describe renderer numbers as off-car measurements.
+- Measure exact baseline and candidate using the same [pinned NBTFoundry ABI and toolchain](https://github.com/NBTFoundry/sdk/blob/c3399906da518ff4d2f926921561b990761aa5e0/docs/native-apps.md). Report development module file size separately from loaded memory. The locked module does not include the full planner UI, so neither number predicts the eventual install size. Describe renderer numbers as off-car measurements.
 - Prefer reducing repeated rendering and unused release metadata over replacing a working C/C++ integration. A rewrite that still links the same graphics runtime and fonts is not a demonstrated size win.
 
 ## ARM development module size

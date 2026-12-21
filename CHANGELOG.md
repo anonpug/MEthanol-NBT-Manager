@@ -2,6 +2,17 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## Unreleased: 0.5.0-beta.1
+
+Planned package sequence: **37**. Two packages from one source and one app ID (`methanol`): the NBT Evo's, as before, and a new one for the original NBT. Not yet tested on the car.
+
+- **The original NBT (Intel x86):** a second package, signed for the `qnx6.5-x86` platform. It's the same native program with the same features, including the live engine ethanol reading, built with `QNX_CPU=x86`. Its program needs only the unit's C, maths and socket libraries, because the original NBT opens its graphics libraries at run time and draws on the CPU. It hasn't been run on a real original NBT yet: whether the screen shows, and whether the engine reading works there, still need a parked test on such a car.
+- **Fuel settings without OPTION:** on the original NBT, OPTION and MENU go to iDrive. There the dashboard says **CUSTOM: FUEL SETTINGS** and the page list says **BACK: dashboard**. **Custom** already opened the settings and BACK already left them. The NBT Evo keeps OPTION.
+- **Smaller screens (800×480):** the dashboard and settings now fill the whole height with fonts sized for the narrower width, instead of shrinking the 1280×480 design with bands above and below. The 1280×480 layout is unchanged.
+- **Tested off the car:** a new check renders every scene of the settings and dashboard tests at 800×480, 1280×480 and 1440×540, and fails if any text is cut short. Without the new layout it finds 253 cut labels at 800×480; with it, none at any size.
+- **Build:** NBTFoundry SDK v0.22.0 (`c3399906`) and toolchain 1.4.0, from SDK 0.17.0 and toolchain 1.3.0. The package checker now checks each program against its CPU, so an ARM package can't carry an x86 program or the reverse.
+- Settings format unchanged (`methanol-settings-v13.bin`).
+
 ## [0.4.0-beta.17](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.17)
 
 Package sequence: **36**. Package SHA-256 `6fe4a8320341d8bcbb45b8ed740fac8c0849660fc2ad562a97068e245dbc8de1`. Fixes from the 0.4.0-beta.16 review (B16-01 to B16-03). Not yet tested on the car.

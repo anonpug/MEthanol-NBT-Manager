@@ -3,9 +3,9 @@
 .DEFAULT_GOAL := test
 .DELETE_ON_ERROR:
 # QNX_CPU=x86 builds the native program for the original NBT (Intel Atom),
-# in a folder of its own; the default, armle-v7, is the NBT Evo's.
+# in a folder of its own beside build/; the default, armle-v7, is the NBT Evo's.
 ifeq ($(QNX_CPU),x86)
-BUILD_DIR ?= build/x86
+BUILD_DIR ?= build-x86
 endif
 BUILD_DIR ?= build
 NBT_SDK_DIR ?= ../sdk

@@ -18,11 +18,13 @@ Run `bash tests/run_preference_store.sh` for storage tests, including simulated 
 
 Keep the checkout, `BUILD_DIR`, the SDK and the toolchain in folders whose paths have no spaces: `make` splits paths at spaces, so the SDK-based targets stop with a message naming the path instead of building.
 
-Use the [NBTFoundry SDK at 0ea6d572](https://github.com/NBTFoundry/sdk/tree/0ea6d572efcde40a8f32a22d41b224fd50cd980b) with all Git submodules initialized, and toolchain **1.3.0** (`make toolchain` in the SDK checkout). Then run:
+Use the [NBTFoundry SDK v0.22.0](https://github.com/NBTFoundry/sdk/tree/c3399906da518ff4d2f926921561b990761aa5e0) with all Git submodules initialized, and toolchain **1.4.0** (`make toolchain` in the SDK checkout). Then run:
 
 ```sh
 make check-native NBT_SDK_DIR=/absolute/path/to/sdk
 ```
+
+For the original NBT (Intel x86), add `QNX_CPU=x86`: the same program builds into `build-x86/methanol` (`make check-native QNX_CPU=x86 NBT_SDK_DIR=...`). The Makefile points the SDK at the toolchain's i686 target and leaves out the SDK's ARM-only flags, and stops if the SDK's own flag lines change. The x86 program links none of the unit's graphics libraries; `src/x86_no_gles.c` answers the SDK's unused OpenGL calls.
 
 This builds `build/methanol`, the native QNX program that is packaged for the car since 0.3.0, with the engine ethanol reading (`ME_ENGINE_DIAG`), and checks its shape and the package declaration. See [package and permissions](PACKAGE.md). To package it, run NBT Manager's `tools/package.py` with `@release/package.args`, `--icon release/icon.png --name MEthanol`, a version, a sequence higher than the installed one, your key and the program; the icon needs zstd compression, the default.
 
@@ -48,7 +50,7 @@ See [the Windows packaging notes](ON-CAR-VALIDATION.md) for the documented `zstd
 
 The maintainer's Windows builds use this setup; WSL has not been tried.
 
-- **Car program (`make check-native`):** Git Bash with MSYS2's `make` 4.4.1 first on `PATH`, Windows Python 3, and the SDK's Windows toolchain 1.3.0. One SDK library step (the LVGL archive, 483 objects) can exceed the Windows command-line limit. Run that same `llvm-ar rcs` command with its object list in a response file (`@file`), then run `make` again. Nothing in the SDK or toolchain is changed.
+- **Car program (`make check-native`):** Git Bash with MSYS2's `make` 4.4.1 first on `PATH`, Windows Python 3, and the SDK's Windows toolchain 1.4.0. One SDK library step (the LVGL archive, 483 objects) can exceed the Windows command-line limit. Run that same `llvm-ar rcs` command with its object list in a response file (`@file`), then run `make` again. Nothing in the SDK or toolchain is changed.
 - **Desktop tests (`make test`, `make test-ui`, `bash tests/run_preference_store.sh`):** Cygwin with GCC, G++, make and Python 3. `test-ui` renders offscreen and needs no display.
 - **Not on Windows:** `make check-lifecycle` and the desktop preview need Linux with X11, EGL and GLES.
 

@@ -5,7 +5,7 @@ Since 0.3.0 the vehicle build is a native QNX 6.5 program that NBT Manager start
 | Item | MEthanol |
 | --- | --- |
 | Application identity | `methanol`; keep it stable across updates, each with a higher sequence |
-| Target | `nbt_6.5_armv7`, pinned SDK `0ea6d572` and toolchain 1.3.0 |
+| Target | `nbt_6.5_armv7`; platform `qnx6.5-armv7le` (NBT Evo) or `qnx6.5-x86` (original NBT); pinned SDK `c3399906` (v0.22.0) and toolchain 1.4.0 |
 | Payload | A native QNX program (`make native`), with no NBT module note, so no `runner` |
 | Bridge | 1.24, for the `mhd-monitor` diagnostics class: NBT Manager 0.45.0 or later |
 | Required | `show`, `controller` |
@@ -25,7 +25,7 @@ make test-ui NBT_SDK_DIR=/absolute/path/to/sdk
 make check-native NBT_SDK_DIR=/absolute/path/to/sdk
 ```
 
-`check-native` builds `build/methanol` and checks that it's an ARM QNX executable without the module note, plus the repository's declaration preflight. It doesn't sign anything or connect to a car.
+`check-native` builds `build/methanol` and checks that it's an ARM QNX executable without the module note, plus the repository's declaration preflight. With `QNX_CPU=x86` it builds `build-x86/methanol` for the original NBT and checks that it's an Intel 386 QNX executable that imports only `libc`, `libm` and `libsocket` and carries a `DT_HASH` table. Package that one with `--platform qnx6.5-x86` and name it `MEthanol-<version>-x86.nbt`. It doesn't sign anything or connect to a car.
 
 NBT Manager's car data gives the latest value it holds and a sequence number, not when it was measured. The app treats the fuel level as the latest value Manager has, and an engine ethanol reading as current for 6.5 seconds.
 
