@@ -948,10 +948,8 @@ class FuelMenu {
   bool level_unproven_ = false;  // switched to Manual level with a check on: no entry yet
   double drop_low_ = -1;      // after Fill done: the lowest settled level once fuel was used before the fill was seen
   uint64_t jump_since_ = 0, jump_seq_ = 0, jump_last_ = 0, jump_new_ = 0;
-  // A screened level that contradicts the one in use, waiting for a message
-  // numbered above every one seen so far.
+  // A screened level that contradicts the one in use: not planned with.
   bool review_ = false;
-  uint64_t top_seq_ = 0;  // the highest sequence of any fuel-level message seen
   uint32_t jump_hash_ = 0;
   double jump_l_ = 0;
   uint64_t max_seq_ = 0;  // the highest sequence of the car's level ever taken
@@ -1716,21 +1714,19 @@ class FuelMenu {
     // Whatever path screened it (an old message seen again, a sequence that
     // can't be placed, a jump after Manager started over): a level that
     // contradicts the one in use is under review, and neither level is
-    // planned with. Neither a count of messages nor time proves which run of
-    // Manager sent one (its line carries no session mark), so only a message
-    // numbered above every one seen so far settles it (an old one replayed
-    // never is), or a level that agrees with the one in use again, or Fuel
-    // level set to Manual.
+    // planned with. Neither a count of messages, nor time, nor a higher number
+    // proves which run of Manager sent one (its line carries no session mark,
+    // and an older run may have counted past what was seen): only a level
+    // that agrees with the one in use again settles it, or the driver setting
+    // Fuel level to Manual and entering it.
     {
       double l = 0;
       const bool parsed = fresh_msg && me_parse_fuel_liters(text, &l) && l > 0 && l <= 150;
       if (parsed && last_car_l_ > 0 && !far_l(l, last_car_l_)) review_ = false;
       if (parsed && (replay || jumped) && last_car_l_ > 0 && far_l(l, last_car_l_)) {
-        if (sequence > top_seq_) { changed = true; jump_since_ = 0; review_ = false; }
-        else { changed = false; review_ = true; }
+        changed = false; review_ = true;
       }
     }
-    if (fresh_msg && sequence > top_seq_) top_seq_ = sequence;
     if (changed) {
       review_ = false;
       replay_since_ = 0;
@@ -1840,7 +1836,7 @@ class FuelMenu {
   // no Start/Done accounts for is a refill of its own. The entered value is
   // kept as the editor's start, but needs entering again before planning.
   static constexpr const char* kUnloggedRise = "Fuel level rose: wait for it to settle.";
-  static constexpr const char* kReviewing = "Checking the fuel level: waiting for it to update.";
+  static constexpr const char* kReviewing = "Fuel level unconfirmed: set Fuel level to Manual to enter it.";
   bool unlogged_blocked() const {
     return held_ || after_fill_ || level_unsure_ || fill_open() || fill_open_ || ask_split_ || yes_watch_ ||
            short_fill_ || tiny_watch_ || rise_seen_;
