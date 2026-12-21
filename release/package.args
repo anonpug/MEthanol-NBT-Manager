@@ -4,6 +4,7 @@
 # sensors.fuel (fuel level) and, through the diagnostics channel, only the
 # engine computer: MHD's monitor block (2C 88 01) for the tune's ethanol and,
 # without MHD, its own ethanol value (22 550D or OBD 01 52, class read).
+# `companion` is its read-only page in the phone app (src/phone_page.hpp).
 # mhd-monitor needs bridge 1.24: NBT Manager 0.45.0 or later.
 --app
 methanol
@@ -14,7 +15,7 @@ nbt_6.5_armv7
 --bridge-uses
 show,controller
 --bridge-optional
-status,live-settings,car-data,diag
+status,live-settings,car-data,diag,companion
 --bridge-cds
 sensors.fuel
 --bridge-diag
@@ -29,6 +30,8 @@ MEthanol ethanol blend planner. Pump values are entered by hand.
 Reads the fuel level from the car (sensors.fuel) when car data is allowed.
 --text
 Reads the ethanol from the engine (MHD's value, else the engine's own; read only) when allowed.
+--text
+Shows the readings and recipes in the phone app (view only) when allowed.
 # The icon and name shown in App Manager (paths from the repository root).
 --icon
 release/icon.png

@@ -5,6 +5,7 @@
 #include "preference_store.hpp"
 #include "nbt/app/car_data.hpp"
 #include "nbt/app/clock.hpp"
+#include "nbt/app/companion.hpp"
 #include "nbt/app/log.hpp"
 #if defined(ME_ENGINE_DIAG)
 #include <pthread.h>
@@ -184,6 +185,33 @@ struct CarFuelFeedHolder {
 #endif
 };
 
+// Publishes the read-only page to the NBT Manager phone app, which reads it
+// every 2 s while it shows it. Off when NBT Manager gives no page; the phone's
+// events are never read, since the page has nothing to tap.
+class PhonePublisher {
+ public:
+  void start() { nbt::app::log_info("phone page %s", page_.init() ? "on" : "off"); }
+  void show(FuelMenu& menu) {
+    if (!page_.available()) return;
+    menu.phone_page(rows_);
+    page_.begin();
+    for (unsigned i = 0; i < rows_.count; ++i) {
+      const PhonePage::Row& r = rows_.rows[i];
+      if (r.kind == PhonePage::Kind::Title) page_.title(r.text);
+      else if (r.kind == PhonePage::Kind::Bar) page_.progress(r.text, r.percent);
+      else page_.text(r.text);
+    }
+    const bool ok = page_.publish();  // written only when it changed
+    if (!ok && !failed_) nbt::app::log_info("phone page could not be written");
+    failed_ = !ok;
+  }
+
+ private:
+  nbt::app::Companion page_;
+  PhonePage rows_;
+  bool failed_ = false;
+};
+
 // The head-unit planner: the simplified fuel settings with the car's fuel level.
 class LiveUi : private CarFuelFeedHolder, public FuelMenu {
  public:
@@ -195,7 +223,13 @@ class LiveUi : private CarFuelFeedHolder, public FuelMenu {
 #if defined(ME_ENGINE_DIAG)
     engine_ethanol.start();
 #endif
+    phone_.start();
   }
+  // After live_changed(), which brings the readings up to date.
+  void update_phone() { phone_.show(*this); }
+
+ private:
+  PhonePublisher phone_;
 };
 
 }  // namespace methanol

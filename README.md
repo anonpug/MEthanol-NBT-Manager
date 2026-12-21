@@ -53,6 +53,12 @@ MEthanol opens in **NBT Manager → App Manager**, not in BMW’s **My Vehicle**
 3. Select **Start fill** to keep the recipe on screen while fueling; it needs a fuel level read just now. Select **Fill done** when finished (with a held recipe, it works even if the fuel level can't be read at that moment). The next recipe waits until the fuel level has settled at its new value (about 20 seconds) and, with MHD, until the E% has settled: it can swing well above or below the tank's blend while the new fuel mixes in. A reading at the plan's blend counts after 30 seconds, another steady one after 2 minutes (5 if it is far off). After a fill that should change the blend, the old E% never counts: drive until the reading moves, or set Ethanol source to Manual and enter it. If no fuel went in after all, open the fuel settings (as in step 1) and choose **Plan → No fuel added: plan again** to plan from the tank as it is. (While the level and E% haven't changed, the dashboard button still offers **Start fill** for the same recipe; it shows **No fuel** once that recipe no longer applies.)
 4. **Always use Start fill and Fill done when you fuel.** With Auto E%, if you add fuel without them, the app can't tell the engine's E% still describes the tank before that fuel: it may plan right away from the old reading. After an unlogged fill, drive until the engine's E% has changed (or enter Ethanol in tank in Manual mode) before trusting a new recipe. With Manual E%, a rise without Start fill already asks for a new Ethanol in tank.
 
+## On your phone
+
+The NBT Manager phone app can show MEthanol's readings and recipes: open the car, choose **MEthanol → Phone page**. It lists the current E%, fuel level, target, the recipe on the dashboard, and what your other target buttons would need. During a fill it shows how much has gone in.
+
+It's view only: targets and fills are still set on iDrive. MEthanol has to be running on iDrive, and the phone reads new values about every 2 seconds. NBT Manager lists it as **phone screen** when you approve the install.
+
 ## Features at a glance
 
 - **Live readings or manual entry.** The car supplies fuel level. A supported MHD flex-fuel tune supplies its active E%, which is not an independent fuel test. Without MHD, the app looks for the engine's own ethanol value and says that it isn't MHD's; few engines are expected to give one, so check it against a known fill before relying on it. Manual entry works on every car.
