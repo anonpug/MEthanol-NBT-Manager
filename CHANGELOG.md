@@ -2,6 +2,34 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## Unreleased
+
+Fixes from the 0.4.0-beta.10 review (B10-01 to B10-19). Not yet built or tested on the car.
+
+- **How long the app waits for the engine's blend after a fill (Auto ethanol), stated exactly** (unchanged by this release):
+  - a steady reading within 1 point of the plan's blend counts after **30 seconds**;
+  - a steady reading that has moved away from the blend before the fill (by half the planned change, 1 to 5 points) also counts after 30 seconds, as a fill that didn't go to plan;
+  - any other steady reading (still near the old blend, or settings carried over from an older build with a blend pending) counts after **2 minutes**;
+  - History's check of a matching fill is separate: it needs 2 minutes of steady readings after that wait ends, and the car's fuel level read just now and settled.
+- Settings move to `methanol-settings-v11.bin` (record `MEWB`). 0.4.0-beta.10's file (`methanol-settings-v10.bin`) and older ones are read once and never written, so rolling back keeps each build's own settings.
+- An old fuel-level message from before NBT Manager started over stays recognized however many new ones arrive, so it can't make a stale level count at once.
+- A restart keeps the stricter wait for settings from an older build, and a rise seen while a small plan was held.
+- A Manual ethanol value from an older build's settings is only where the editor starts, also when Manual was already selected: enter it once.
+- Ethanol in tank entered while the level is still settling after **Fill done** is the next fill's starting blend.
+- Once fuel has been used after a fill (the level settles 2 L lower), that fill is closed: a later refill never changes its History amount. If **Pumped as shown?** is still open and fuel goes in without a plan, the question ends and the blend counts as unknown.
+- History doesn't verify a fill, or suggest a pump blend, while the car's fuel level is missing, being re-checked after NBT Manager started over, or still settling.
+- A Plan page row that wasn't drawn on screen (scrolled off) never acts on a press.
+- A beta.9 fill confirmed with **Yes** just before updating still notices more fuel settling.
+- A verified fill stays closed when you switch ethanol source.
+- A plan of exactly 1.00 L is measured by the gauge like any larger fill (amounts compared to the milliliter).
+- **Start fill** waits while a sub-liter fill's level is still being watched (about 20 seconds), so one rise can't count for two fills.
+- Display (and any settings page) redraws once a failed save is retried successfully.
+- A fill still short of its plan says *Less fuel than the plan*, and the message clears when the fill reaches the plan's amount.
+- A held plan from older settings that rounds to 0.00 + 0.00 is released instead of offering **Fill done**.
+- *Too small* now follows the two amounts as shown on screen (rounded as a pair).
+- **No fuel** after a mistaken **Start**/**Done** brings back a finished pump-blend estimate.
+- Building from a folder whose path contains a space now stops at once with a clear message.
+
 ## [0.4.0-beta.10](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.10)
 
 Package sequence: **29**. Package SHA-256 `3b55d6983ea06e743772e7b2318358bc87547a64e2f2050293c0f35d33b8b928`. Fixes from the 0.4.0-beta.9 review (B9-01 to B9-15).

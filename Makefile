@@ -61,6 +61,12 @@ mod_goals := $(filter module check-package native check-native $(addprefix $(BUI
 host_goals := $(filter host test-ui check-lifecycle $(addprefix $(BUILD_DIR)/,methanol-host main-host.o test-ui test-fuel-menu lifecycle-fixture),$(MAKECMDGOALS))
 ifneq ($(strip $(mod_goals) $(host_goals)),)
 NBT_TOOLCHAIN ?= $(abspath $(NBT_SDK_DIR))/toolchain/nbt-toolchain-1.3.0
+# make splits these paths at spaces (in its rules and the SDK's): say so
+# plainly instead of failing later with "No rule to make target".
+spaced_paths := $(strip $(foreach v,CURDIR BUILD_DIR NBT_SDK_DIR NBT_TOOLCHAIN,$(if $(word 2,$($(v))),$(v))))
+ifneq ($(spaced_paths),)
+$(error $(spaced_paths): a path with a space isn't supported; use a folder without spaces)
+endif
 sdk_key := $(shell $(check) sdk-key $(call q,$(NBT_SDK_DIR)) \
 	$(if $(mod_goals),--toolchain $(call q,$(NBT_TOOLCHAIN))) \
 	$(if $(host_goals),--tool $(call q,$(CC)) --tool $(call q,$(CXX))))
