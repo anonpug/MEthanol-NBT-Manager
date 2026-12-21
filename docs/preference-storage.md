@@ -38,7 +38,13 @@ and zero before) holds the lowest settled fuel level the planner tracks
 (milliliters + 1, 0 = none): since Manual ethanol was entered, or since a
 checked fill closed. Since 0.4.0-beta.15 it is saved in 0.25 L steps, never
 above the tracked level, so slow fuel use doesn't rewrite the file on every
-reading. Before a level settles, the lowest reading so far is saved. A `MEWD` record
+reading. Before a level settles, the lowest reading so far is saved. Since
+0.4.0-beta.16 every reading counts toward it, the word holds the lowest
+level since fuel was used before an unmeasured *Fill done* while that fill
+waits, and with Auto ethanol and no check waiting it holds the low for the
+kept Manual value. After a restart it is a lower bound (up to 0.25 L below
+the real low), so a refill caught through it may be slightly smaller than
+1 L (Manual ethanol) or 0.5 L (History). A `MEWD` record
 with Manual ethanol, the car's level and no level at all (none read before
 closing, and no plan held or fill being checked) makes its Manual value need
 entering. A `MEWC` record loads with that word unknown, so a

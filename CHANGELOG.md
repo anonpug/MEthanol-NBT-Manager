@@ -2,6 +2,22 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## Unreleased
+
+Fixes from the 0.4.0-beta.15 review (B15-01 to B15-11). Not yet built or tested on the car.
+
+- **Fuel level in doubt (B15-01, B15-02):** when the car's fuel feed sends a level that contradicts the one in use in a way that can't be placed (an old message seen again, a sequence number that doesn't fit, a jump after NBT Manager started over, a reading after a gap), the app now shows *Checking fuel level* in place of the pump amounts, and **Start fill** waits. Neither the old level nor the new one is planned with until at least three new messages with rising numbers agree on it over 10 seconds. One message reread, or two old ones, never counts. If the car sends only one new value and then nothing (parked), the app keeps waiting; switching Fuel level to Manual and entering it works meanwhile.
+- **Manual ethanol and fuel nobody logged (B15-03, B15-07, B15-08, B15-09):**
+  - Every fuel-level reading now lowers the level a refill is measured from, settled or not. So a refill started before the level settled, or right after a long slow fall, is caught (in the app and after a restart).
+  - The level is watched while Auto ethanol is picked too, so switching Manual → Auto → Manual after a refill no longer brings the old value back. Restarting while Auto is on keeps that watch, unless a fill is waiting or being checked.
+  - An ethanol value entered while the level is still settling belongs to the tank as it is then, and is no longer discarded when the level settles.
+- **History after a restart or a second plan (B15-04, B15-05, B15-11):**
+  - Fuel used before an unmeasured **Fill done** was seen is now saved, so after a restart a later refill isn't taken as that fill.
+  - With Fuel level set to Manual while a check waits, the check keeps waiting for a typed-in level after a restart.
+  - A drop and refill while a second plan was held, then **Cancel**, ends the earlier fill's check.
+- **Messages (B15-06, B15-10):** a refill caught only by comparing with the level saved before a restart now says *Fuel level may have changed while the app was closed*. The saved level is kept up to 0.25 L below the real one (so a refill is never hidden), so after a restart a rise of about 0.75 L or more can already ask for Ethanol in tank, and a History check can end on a rise of about 0.25 L. *Fuel level rose* clears once a brief higher reading has passed.
+- Settings format unchanged from beta.14 and beta.15 (`methanol-settings-v13.bin`); its saved level now also holds the post-**Fill done** low and, with Auto ethanol, the kept Manual value's low.
+
 ## [0.4.0-beta.15](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.4.0-beta.15)
 
 Package sequence: **34**. Package SHA-256 `d2f05854abab0678458186ddca09f3fa13e6aa12073837e1adabbc4f925ffba5`. Fixes from the 0.4.0-beta.14 review (B14-01 to B14-04). Not yet tested on the car.
