@@ -1405,8 +1405,9 @@ class FuelMenu {
     if (after_fill_ || e_wait_ || level_unsure_ || (held_ && held_after_) || fill_open() || rise_seen_ || tiny_watch_ ||
         short_fill_ || yes_watch_ || x_.check == 1 || x_.check == 2) settle_fill();
     watch_unlogged();
-    if (notice_ == kUnloggedRise && !unlogged_rise()) notice_ = NULL;
-    if (notice_ == kReviewing && !reviewing()) notice_ = NULL;
+    // A wait that has passed no longer says so (the dashboard's footer too).
+    if (!unlogged_rise()) { if (notice_ == kUnloggedRise) notice_ = NULL; if (dash_notice_ == kUnloggedRise) dash_notice_ = NULL; }
+    if (!reviewing()) { if (notice_ == kReviewing) notice_ = NULL; if (dash_notice_ == kReviewing) dash_notice_ = NULL; }
     // A plan held: the lowest level meanwhile (a drop and refill during it).
     if (!held_) hold_low_ = -1;
     else {
