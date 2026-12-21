@@ -177,7 +177,9 @@ class FuelMenu {
     // state: a wait that later ends on its own is then seen as a change.
     model_.set_fill_memo(fill_memo());
     model_.set_extras(x_);
-    saved_valid_ = model_.encode(saved_, sizeof saved_) && !outdated;
+    // Only a record that was loaded is on the head unit: defaults confirmed
+    // unchanged on a first run (or after a damaged save) still get written.
+    saved_valid_ = model_.encode(saved_, sizeof saved_) && !outdated && loaded == SettingsStore::Loaded::Ok;
     if (outdated) persist();
     refresh();
   }
@@ -263,7 +265,11 @@ class FuelMenu {
     // What the wait shows (a rise settling, the pump question) and whether
     // the last save held: each changes what is on screen.
     key = key * 1000003u + (uint64_t(rise_seen_) | uint64_t(asking_split()) << 1 | uint64_t(save_failed_) << 2 |
-                            uint64_t(save_uncertain_) << 3 | uint64_t(tiny_watch_) << 4);
+                            uint64_t(save_uncertain_) << 3 | uint64_t(tiny_watch_) << 4 |
+                            uint64_t(mismatch_) << 5 | uint64_t(cancelled_) << 6 | uint64_t(reviewing()) << 7);
+    // A message set or cleared by a reading, not by a press.
+    key = key * 1000003u + (dash_notice_ ? text_hash(dash_notice_) : 0);
+    key = key * 1000003u + (notice_ ? text_hash(notice_) : 0);
     key = key * 1000003u + results_key();
     const double parts[] = {r.has_level ? r.remaining : -1, r.has_ethanol ? r.ethanol : -1,
                             v.result.flex, v.result.gas};
@@ -1027,6 +1033,7 @@ class FuelMenu {
   static constexpr const char* kNoFuelAgain = "Fuel reported: press again if none went in.";
   static constexpr const char* kWaitCarLevel = "Waiting for the car's fuel level.";
   static constexpr const char* kAwaitingBlend = "Waiting for the new blend from the engine";
+  static constexpr const char* kAwaitingSteady = "Waiting for a steady E% from the engine";
   static constexpr const char* kMismatch = "Fill didn't match the plan: check ethanol";
   static constexpr const char* kAddedSince = "Fuel added since: waiting for ethanol.";
   static constexpr const char* kAskPumped = "Level matched the plan: pumped as shown?";
@@ -1129,6 +1136,10 @@ class FuelMenu {
     }
   };
   Run e_run_;   // the engine's answers since its blend last moved: the wait after a fill
+  uint64_t e_off_at_ = 0;  // since when the answers have been off the blend before the fill (0 = not)
+  double e_ok_ = -1;        // Auto: the blend last accepted as the tank's (-1 = none yet)
+  unsigned e_ok_off_ = 0;   // answers in a row away from it
+  uint64_t e_ok_seq_ = 0;   // the last answer compared with it
   Run c_run_;   // the same, for the blend check after the drive
   // Buttons, max blend, pump stations and the fill being checked (saved).
   Workspace::Extras x_;
@@ -1136,6 +1147,9 @@ class FuelMenu {
   static constexpr uint64_t kSettleMs = 120000;      // blend check: 2 min within 1 point
   static constexpr uint64_t kBlendSettleMs = 30000;  // a new blend after a fill: 30 s within 1 point
   static constexpr uint64_t kLongSettleMs = 120000;  // any steady blend after a fill: 2 min within 1 point
+  static constexpr uint64_t kSwingSettleMs = 300000;  // a reading far past the expected blend: 5 min within 1 point
+  static constexpr double kSwing = 4;                // points: that far off is a swing (or another blend), not noise
+  static constexpr double kBlendChange = 2;          // points: a planned change the engine's reading must show
   static constexpr uint64_t kSampleGapMs = 5000;     // a longer gap between answers starts a run again
   static constexpr double kGaugeL = 0.5;             // L: how far the car's gauge may be off a fill
   static constexpr double kGaugeMinL = 1.0;          // L: a smaller fill is below what the gauge shows
@@ -1515,12 +1529,12 @@ class FuelMenu {
       *what = split_about() ? "Pumped about this?" : "Pumped as shown?"; *detail = split_text(); *footer = kAskSplit;
     } else {
       *what = p.ethanol_manual ? "Enter ethanol" : "Waiting for ethanol";
-      *detail = p.ethanol_manual ? "After the fill: Tank page" : "New blend after a drive";
-      *footer = mismatch_ ? (cancelled_ ? kCancelledFuel : kMismatch) : p.ethanol_manual ? kEnterEthanol : kAwaitingBlend;
+      *detail = p.ethanol_manual ? "After the fill: Tank page" : expects_change() ? "Drive, or set Manual" : "Until E% holds steady";
+      *footer = mismatch_ ? (cancelled_ ? kCancelledFuel : kMismatch) : p.ethanol_manual ? kEnterEthanol : expects_change() ? kAwaitingBlend : kAwaitingSteady;
     }
   }
   bool is_awaiting_text(const char* t) const {
-    return t == kAwaitingLevel || t == kEnterLevel || t == kEnterEthanol || t == kAwaitingBlend || t == kAskSplit || t == kRiseSettling ||
+    return t == kAwaitingLevel || t == kEnterLevel || t == kEnterEthanol || t == kAwaitingBlend || t == kAwaitingSteady || t == kAskSplit || t == kRiseSettling ||
            t == kMismatch || t == kCancelledFuel || t == kFillPending || t == kConfirmFresh || t == kConfirmDamaged;
   }
   // A car value that arrived but isn't in the planner yet (same millisecond).
@@ -1558,6 +1572,7 @@ class FuelMenu {
     // settling after the blend wait ended is still that fill.
     if (after_fill_ || e_wait_ || level_unsure_ || (held_ && held_after_) || fill_open() || rise_seen_ || tiny_watch_ ||
         short_fill_ || yes_watch_ || x_.check == 1 || x_.check == 2) settle_fill();
+    watch_swing();
     watch_unlogged();
     // A wait that has passed no longer says so (the dashboard's footer too).
     if (!unlogged_rise()) { if (notice_ == kUnloggedRise) notice_ = NULL; if (dash_notice_ == kUnloggedRise) dash_notice_ = NULL; }
@@ -2163,8 +2178,9 @@ class FuelMenu {
     painted_plan_ = false;
     last_view_ = as_saved(v); last_ok_ = !contradicted;
     // Auto ethanol: the engine reports the old blend until the new fuel
-    // reaches its sensor, so plan again only once its reading moves.
-    e_wait_ = !p.ethanol_manual && far(fill_blend_, e_ref_, 1);
+    // reaches its sensor, so plan again only once its reading moves; after a
+    // fill planned to keep the blend, once it has held steady.
+    e_wait_ = !p.ethanol_manual;
     // A small plan is taken on the driver's word only while the car shows no
     // larger rise: one it can see is measured like any other fill.
     const me_view now_r = me_get_readings(&model_.state, now_);
@@ -2425,7 +2441,7 @@ class FuelMenu {
       else if (!e_entered_) { me_manual(&model_.state, 1, fill_blend_); manual_stale_ = false; e_wait_ = false; }
       return;
     }
-    e_wait_ = far(fill_blend_, e_ref_, 1);
+    e_wait_ = true;
     me_prefs q = p;
     if (q.history_count && q.history[0].status == ME_FILL_UNVERIFIED) {
       q.history[0].status = ME_FILL_MATCHED; q.history[0].measured_mp = 0;
@@ -2533,6 +2549,35 @@ class FuelMenu {
     }
     return any;
   }
+  // The steady reading is kSwing or more off the blend expected, above or
+  // below (the plan's; the one before the fill when it didn't go to plan).
+  bool swung_off() const {
+    return !legacy_pending_ && far(e_run_.e, mismatch_ ? e_ref_ : fill_blend_, kSwing);
+  }
+  // The tank's blend doesn't change without fuel: a reading that leaves the
+  // accepted blend by kSwing (two answers in a row) is fuel still mixing, or
+  // fuel nobody logged. Plans wait again until it is back (30 s) or has held
+  // its new value (kSwingSettleMs).
+  void watch_swing() {
+    if (model_.prefs().ethanol_manual || after_fill_ || level_unsure_) { e_ok_ = -1; e_ok_off_ = 0; return; }
+    if (e_wait_ || held_ || !e_run_.fresh(now_)) return;
+    if (e_run_.seq == e_ok_seq_) return;
+    e_ok_seq_ = e_run_.seq;
+    if (e_ok_ < 0) { if (e_run_.span() >= kBlendSettleMs) e_ok_ = e_run_.e; return; }
+    if (!far(e_run_.e, e_ok_, kSwing)) {
+      e_ok_off_ = 0;
+      if (e_run_.span() >= kLongSettleMs) e_ok_ = e_run_.e;
+      return;
+    }
+    if (++e_ok_off_ < 2) return;
+    // The plan's own blend stays the one to return to while it was accepted.
+    if (far(fill_blend_, e_ok_, 1.001)) fill_blend_ = e_ok_;
+    e_ref_ = fill_blend_; e_alt_ = -1; e_ok_off_ = 0;
+    e_wait_ = true; mismatch_ = false; cancelled_ = false;
+    e_wait_at_ = now_ ? now_ : 1;
+  }
+  // The waited-for fill was planned to change the blend enough to show.
+  bool expects_change() const { return !legacy_pending_ && far(fill_blend_, e_ref_, kBlendChange); }
   // Ends the waits after Fill done once the planner's own inputs moved: a car
   // level away from the one the fill was planned on (a range-only update or
   // a value not yet in the planner doesn't count), and an engine blend away
@@ -2645,42 +2690,35 @@ class FuelMenu {
     if (held_ && held_after_ && blend_moved_from(last_view_.ethanol)) held_moved_ = true;
     // The engine's blend counts once it is steady: fresh answers, none
     // failed, within 1 point. One odd sample is not the new fuel. It counts
-    // after kBlendSettleMs when it has moved away from the pre-fill blend,
-    // or sits within 1 point of the plan's after a fill that matched; any
-    // steady blend counts once it has held kLongSettleMs since the wait
-    // began (the same blend as before, or one the plan didn't expect), so
-    // the wait always ends while the engine answers.
+    // after kBlendSettleMs within 1 point of the plan's, after a fill that
+    // matched; any other after kLongSettleMs, or kSwingSettleMs when it is
+    // kSwing or more off. Never the blend from before a fill that should
+    // have changed it.
     if (e_wait_ && !after_fill_ && !level_unsure_ && !p.ethanol_manual) {
-      const double half = (fill_blend_ - e_ref_) / 2;
-      double by = half < 0 ? -half : half;
-      if (mismatch_ || by < 1) by = 1;
-      if (by > 5) by = 5;
-      // Away from the blend before the fill, and from an older one the engine
-      // may still read (an earlier fill's, not yet at the sensor).
-      // With older blends kept as a range, a reading anywhere in it (or near
-      // it) is old fuel; with them unknown, only the plan's blend or a long
-      // steady one ends the wait.
-      bool moved;
-      if (e_alt_ < 0) {
-        moved = far(e_run_.lo, e_ref_, by) && far(e_run_.hi, e_ref_, by);
-      } else if (e_alt_ == e_ref_) {
-        moved = false;
-      } else {
-        const double lo = (e_ref_ < e_alt_ ? e_ref_ : e_alt_) - by, hi = (e_ref_ < e_alt_ ? e_alt_ : e_ref_) + by;
-        moved = (e_run_.hi <= lo || e_run_.lo >= hi);
-      }
       // An older build's record with a blend pending: neither the plan it
       // restored nor the blends before it are known, so only a long steady
       // blend ends the wait.
-      if (legacy_pending_) moved = false;
       const bool as_planned = !legacy_pending_ && !mismatch_ && fabs(e_run_.lo - fill_blend_) <= 1 && fabs(e_run_.hi - fill_blend_) <= 1;
       const uint64_t from = e_run_.at > e_wait_at_ ? e_run_.at : e_wait_at_;
-      const bool long_steady = e_wait_at_ && e_run_.last >= from + kLongSettleMs;
-      if (e_run_.fresh(now_) && e_run_.span() >= kBlendSettleMs && (moved || as_planned || long_steady)) {
+      // Not the blend from before a fill that should have changed it: new
+      // fuel reaches the engine's sensor only after some driving, so an
+      // unchanged reading is still the old fuel however long it holds. It
+      // waits for the reading to move, or for an entry (Manual). A fill
+      // planned to keep the blend (or change it too little to tell), or one
+      // whose blend can't be foreseen (fuel in before a Cancel), has no such
+      // change to wait for.
+      // While new fuel mixes in, the reading can swing far above or below the
+      // tank's blend (E55-60 on the way to E40) before it settles: a reading
+      // that far off must hold longer, so a pause in a swing isn't it.
+      const uint64_t need = swung_off() ? kSwingSettleMs : kLongSettleMs;
+      const bool off_old = e_off_at_ && e_run_.last >= (e_off_at_ > from ? e_off_at_ : from) + need;
+      const bool long_steady = e_wait_at_ && e_run_.last >= from + need && (off_old || !expects_change());
+      if (e_run_.fresh(now_) && e_run_.span() >= kBlendSettleMs && (as_planned || long_steady)) {
         e_wait_ = false; mismatch_ = false; auto_pending_ = false; ask_split_ = false; e_alt_ = -1;
         legacy_pending_ = false;
         if (notice_ == kAddedSince) notice_ = NULL;
         if (dash_notice_ == kAddedSince) dash_notice_ = NULL;
+        e_ok_ = e_run_.e; e_ok_off_ = 0;
         c_run_ = e_run_;  // the same steady answers (all after the fill's evidence) start the blend check
       }
     }
@@ -2698,6 +2736,11 @@ class FuelMenu {
     }
     if (e_anchor_ && s.at < e_anchor_) return;  // from before the fill's evidence
     e_run_.add(s);
+    // Since when every answer has been at least 1 point off the blend before
+    // the fill (and an older one the engine may still read).
+    const double v = s.percent;
+    if (!far(v, e_ref_, 1) || (e_alt_ >= 0 && !far(v, e_alt_, 1))) e_off_at_ = 0;
+    else if (!e_off_at_) e_off_at_ = s.at ? s.at : 1;
     if (checking) c_run_.add(s);
   }
   // The fill's evidence arrived now (its level measured, or a Fill done
@@ -2760,7 +2803,7 @@ class FuelMenu {
   void source_changed() {
     const bool manual = model_.prefs().ethanol_manual;
     e_run_.reset(); c_run_.reset();
-    if (after_fill_) e_wait_ = mismatch_ || (!manual && far(fill_blend_, e_ref_, 1));
+    if (after_fill_) e_wait_ = mismatch_ || !manual;
     else if (auto_pending_) {
       // A fill finished with Manual ethanol: Auto's readings from before it
       // aren't its blend. Back in Manual, an unanswered or declined question
