@@ -505,6 +505,28 @@ Needs an on-car check, with the car stopped:
 
 Then the 0.4.0-beta.1 checks above.
 
+## Review fixes: 0.4.0-beta.14 (sequence 33)
+
+Built from `main` at `905bc44` (PR #67) as a native QNX program (`make check-native`, stripped as in 0.4.0-beta.1) in a fresh build folder, with the pinned SDK (`0ea6d572`) and toolchain 1.3.0. Packaged with NBT Manager 0.46.0's `tools/package.py` (`--compress zstd`, `--icon release/icon.png --name MEthanol`) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows `zstd` and `--name` workarounds as 0.3.0-beta.1.
+
+- Program SHA-256 `4108d6ef63a7c66726744716f625d5ee40126975caf55718362421827bfc2192` (2,061,336 bytes), identical to the build from the PR branch. `check_package.py --native` passed.
+- Package SHA-256 `1103f24c36e47f844e4c36c03bb6a7a1cf4f1581a2314bd896a93193ffaf0d89` (766,689 bytes).
+- Independent check: NBTMGR2 framing and exact manifest; the executable frame decodes to the built program; the asset frame holds only `nbt/icon.png` (identical to `release/icon.png`) and `nbt/name.txt` (`MEthanol`); the RSA-3072/SHA-256 signature verifies with the owner's public key, which also verifies every earlier MEthanol package and the three engine probes. Sequence 33 is higher than all of them.
+- Permissions unchanged from 0.4.0-beta.13. Settings move to `methanol-settings-v13.bin` (record `MEWD`, the `MEW9` layout with the saved fuel level in its last word); beta.13's `methanol-settings-v12.bin` is read once and never written, so rolling back keeps beta.13's own settings.
+
+What changed: the fixes from the 0.4.0-beta.13 review (PR #67), listed in the [changelog](../CHANGELOG.md).
+
+Passed off the car: `make test` (16,000 blend cases); `make test-ui` under Cygwin GCC, with every fuel-menu test also run on its own and three new review tests covering B13-01 to B13-03 with their controls, each failing on `625a803` and passing after; `tests/run_preference_store.sh`, with a new case for reading beta.13's file once (its `MEWC` record made with this build's encoder and relabelled, not a file written by beta.13); the engine check's tests; the package contract tests; `make check-native`. Not run here: `make check-lifecycle` (needs the SDK's GLES2 host back end).
+
+Needs an on-car check, with the car stopped:
+
+1. It installs as an update over 0.4.0-beta.13 and keeps the saved settings, History and pump stations; with Manual ethanol, Ethanol in tank asks to be entered once.
+2. With Manual ethanol and the car's level, adding fuel without **Start fill** makes **Start fill** wait for the level to settle, then asks for Ethanol in tank.
+3. The car's fuel level still updates promptly while parked, and after iDrive restarts NBT Manager a changed level appears within about 10 seconds.
+4. The live E% reading and its 2 s refresh are unchanged.
+
+Then the 0.4.0-beta.1 checks above.
+
 ## Review fixes: 0.4.0-beta.13 (sequence 32)
 
 Built from `main` at `985b99b` (PR #65) as a native QNX program (`make check-native`, stripped as in 0.4.0-beta.1) in a fresh build folder, with the pinned SDK (`0ea6d572`) and toolchain 1.3.0. Packaged with NBT Manager 0.46.0's `tools/package.py` (`--compress zstd`, `--icon release/icon.png --name MEthanol`) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows `zstd` and `--name` workarounds as 0.3.0-beta.1.
