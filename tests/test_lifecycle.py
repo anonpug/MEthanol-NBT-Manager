@@ -239,6 +239,50 @@ def controller_cases(binary, display=None):
     print("PASS: isolated real SDK controller BACK tap and hold; clean exit and lease release", flush=True)
 
 
+def loop_passes(child):
+    # Each rest of the main loop gives up the CPU once.
+    status = Path(f"/proc/{child.pid}/status").read_text()
+    return int(re.search(r"^voluntary_ctxt_switches:\s*(\d+)", status, re.M).group(1))
+
+
+def input_wait_case(binary, display):
+    # Input wakes the app at once; a lost controller link, which leaves its
+    # descriptor readable for good, must not turn that into a busy loop.
+    option = 1 << 3
+    sender, receiver = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+    options = {"NBT_SURFACE": "1291", "NBT_BRIDGE_CAPS": "show,controller"}
+    with (sender, receiver, x11_pixel() as pixel,
+          launch(binary, mode="user", options=options, display=display, controller=receiver) as app):
+        app.ready()
+        spot = lambda: (pixel(800, 200), pixel(100, 120), pixel(300, 95))
+        seq, waits = 1, []
+        sender.sendall(struct.pack("<BBBBIIi", 0x43, 1, 1, 0, seq, 0, 0))
+        for i in range(21):
+            time.sleep(.11 + .007 * (i % 5))
+            before, start = spot(), time.monotonic()
+            for keys in (option, 0):
+                seq += 1
+                sender.sendall(struct.pack("<BBBBIIi", 0x43, 1, 1, 0, seq, keys, 0))
+            while spot() == before:
+                require(time.monotonic() - start < 1, "OPTION did not change the screen")
+            waits.append(time.monotonic() - start)
+        time.sleep(.3)
+        def rate(seconds=2):
+            passes = loop_passes(app.child)
+            time.sleep(seconds)
+            return (loop_passes(app.child) - passes) / seconds
+        idle = rate()
+        receiver.shutdown(socket.SHUT_RDWR)  # the same socket as the app's
+        cpu = child_cpu_seconds(app.child)
+        lost = rate()
+        require(child_cpu_seconds(app.child) - cpu < .4, "busy loop after a lost controller link")
+        # Never below one pass per 50 ms wait; the 25 ms rests bound it above.
+        require(10 < idle < 40 and 10 < lost < 100, f"unexpected pace: {idle:.0f}/s idle, {lost:.0f}/s after a lost link")
+        app.stop()
+    print(f"PASS: input wakes the loop (press to screen {sorted(waits)[10] * 1000:.0f} ms, median of 21); "
+          f"{idle:.0f} passes/s idle, {lost:.0f}/s after a lost controller link", flush=True)
+
+
 def phone_page_case(binary, display):
     # The page NBT Manager's phone app reads: a sequence line, then widgets.
     # A user launch writes it; a health check has no page even if one is offered.
@@ -335,6 +379,7 @@ def visible_case(binary):
     print("PASS: isolated X11/Mesa user surface, startup snapshot, malformed and live setting,"
           " unchanged locked preset, real SHOW and clean exit", flush=True)
     phone_page_case(binary, os.environ["DISPLAY"])
+    input_wait_case(binary, os.environ["DISPLAY"])
     controller_cases(binary, os.environ["DISPLAY"])
 
 

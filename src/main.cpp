@@ -18,6 +18,7 @@ typedef methanol::Preview PlannerView;  // desktop QA harness with synthetic dat
 #include <errno.h>
 #include <time.h>
 #include "app_ui.hpp"
+#include "input_wait.hpp"
 typedef methanol::LiveUi PlannerView;  // fuel planner for the head unit
 #endif
 
@@ -60,22 +61,14 @@ struct ResizeObserver : nbt::ui::InputObserver {
 };
 #endif
 
-bool wait_for_work(nbt::ui::Window& window, bool check) {
-#if defined(ME_HOST_PREVIEW)
-  (void)check;
-  window.wait(1000);  // the desktop SDK has a real event-descriptor poll
-  return true;
-#else
-  (void)window;
-  // The NBT runner module's poll() returns ENOSYS; Window::wait would spin.
-  // nanosleep uses the runner's time ABI. Check mode needs only a heartbeat;
-  // keep user mode responsive to controller input, SHOW and stop requests.
-  const timespec delay = {0, check ? 250000000L : 25000000L};
+#if !defined(ME_HOST_PREVIEW)
+bool rest(unsigned ms) {
+  const timespec delay = {0, long(ms) * 1000000L};
   if (nanosleep(&delay, NULL) == 0 || errno == EINTR) return true;
   nbt::app::log_info("idle wait failed (%d); stopping", errno);
   return false;
-#endif
 }
+#endif
 
 void apply_settings(const nbt::app::Lifecycle& lifecycle) {
   nbt::app::log_set_debug(!strcmp(lifecycle.settings().get("debug_log", "off"), "on"));
@@ -183,6 +176,7 @@ int main(int argc, char** argv) {
 #if !defined(ME_HOST_PREVIEW)
   // The car's fuel level can change with no input (while fueling).
   uint64_t live_checked = 0;
+  methanol::InputWait idle;
 #endif
   methanol::RefusedFrames refused;
   for (;;) {
@@ -198,7 +192,11 @@ int main(int argc, char** argv) {
     if (changed) apply_settings(lifecycle);
     const bool show_requested = lifecycle.consume_show_requested();
     if (check) {
-      if (!wait_for_work(window, true)) return 1;
+#if defined(ME_HOST_PREVIEW)
+      window.wait(1000);
+#else
+      if (!rest(250)) return 1;  // only a heartbeat to keep
+#endif
       continue;
     }
 
@@ -218,8 +216,10 @@ int main(int argc, char** argv) {
     needs_frame = needs_frame || resize.resized;
     resize.resized = false;
 #endif
+    bool input = false;
     for (nbt::ui::NavEvent event; window.next(now, &event);) {
       using namespace nbt::ui;
+      input = true;
       if (settings_visible && preview.edit(event)) {
         draw_settings();
         continue;
@@ -314,7 +314,18 @@ int main(int argc, char** argv) {
     }
     needs_frame = false;
     if (show_requested && !refused.waiting()) nbt::app::log_debug("SHOW: dashboard repainted");
-    if (!wait_for_work(window, false)) return 1;
+#if defined(ME_HOST_PREVIEW)
+    (void)input;
+    window.wait(1000);
+#else
+    if (idle.nap(input)) {
+      if (!rest(methanol::InputWait::kNapMs)) return 1;
+    } else {
+      const uint64_t start = nbt::app::monotonic_ms();
+      window.wait(methanol::InputWait::kWaitMs);
+      idle.waited(start, nbt::app::monotonic_ms());
+    }
+#endif
   }
 
   // A clean end: status 0 when asked to stop.
