@@ -130,12 +130,14 @@ beta.7) loads with none of MEW9's words: a fill whose amount was measured is
 still treated as settling, so a later rise is counted as part of it.
 
 **Files and rolling back.** The record is saved as
-`methanol-settings-v15.bin` (unreleased builds before
+`methanol-settings-v16.bin` (0.5.0-beta.3 to beta.5 used
+`methanol-settings-v15.bin`, unreleased builds before
 mid-fill correction used `methanol-settings-v14.bin`, 0.4.0-beta.14 to 0.5.0-beta.2 used
 `methanol-settings-v13.bin`, 0.4.0-beta.13 `methanol-settings-v12.bin`,
 0.4.0-beta.11 and beta.12 `methanol-settings-v11.bin`,
 0.4.0-beta.10 `methanol-settings-v10.bin`).
-When that file doesn't exist yet, the record in `methanol-settings-v14.bin`,
+When that file doesn't exist yet, the record in `methanol-settings-v15.bin`,
+else `methanol-settings-v14.bin`,
 else `methanol-settings-v13.bin`
 (0.4.0-beta.14 to 0.5.0-beta.2), else `methanol-settings-v12.bin`
 (0.4.0-beta.13), else `methanol-settings-v11.bin`
@@ -148,14 +150,43 @@ file, so changes made there don't overwrite what the newer build saved, and
 returning picks up the newer settings. Changes made on the older build stay
 in its own file and don't carry over.
 
+### Going back from 1.0.0
+
+1.0.0 marks which pump blends were confirmed, in a word that was zero before.
+0.5.0-beta.5 and older refuse a record with such a mark and would start from
+the defaults. That is why 1.0.0 has a file of its own: it reads
+`methanol-settings-v15.bin` once and leaves it unchanged.
+
+- **Back to 0.5.0-beta.3, beta.4 or beta.5** (a build with the same signing
+  key): it opens with the settings, History and fueling state it had just before
+  the update. Nothing entered in 1.0.0 is there, including fills. If a plan was
+  held at the update, that version shows it as ready to pump again: press
+  **Cancel held plan** there before planning.
+- **Back to an older version:** the same, from that version's own file.
+- **Then to 1.0.0 again:** it opens with 1.0.0's own settings as last saved.
+  Nothing changed in the older version is carried over, so check Fuel in tank,
+  the ethanol and any held plan if fuel went in meanwhile.
+- **From the community catalog's 1.0.0 to a 0.x beta:** the signing keys
+  differ, so 1.0.0 must be uninstalled first. That erases all of the settings
+  files and History, and the beta starts as a new install.
+- **Test builds from commit `276d39b`** (0.5.0-beta.6, never published) wrote
+  the mark to `methanol-settings-v15.bin`. After one of those, 0.5.0-beta.5
+  can't read its settings and asks for Tank size and Max blend again.
+
+A plan held by an older version loads as a record only: no amounts, **Fill
+done** or correction until Tank size, Max blend and both pump blends are
+confirmed. Confirming another value ends it, as **Cancel held plan** does. If its
+ethanol was the engine's own value, or of unknown origin (0.4.0-beta.14 to
+0.5.0-beta.2 with Auto ethanol), only Cancel is left.
+
 ## Contract
 
 - Use only the Manager-provisioned absolute `NBT_DATA_DIR`.
   [Manager v0.42.0's bridge contract](https://github.com/NBTFoundry/manager/blob/v0.42.0/docs/app-bridge.md#3-settings-for-larger-applications-live-settings)
   provides it even during health checks. Its app-owned data survives updates and
   rollback. `settings` is reserved to the manager. This adapter writes only
-  `methanol-settings-v15.bin` and exclusively created same-directory stage files,
-  and reads `methanol-settings-v14.bin`, then `methanol-settings-v13.bin`, then `methanol-settings-v12.bin`, then `methanol-settings-v11.bin`, then `methanol-settings-v10.bin`, then `methanol-settings-v9.bin`, then `methanol-settings-v8.bin`, then
+  `methanol-settings-v16.bin` and exclusively created same-directory stage files,
+  and reads `methanol-settings-v15.bin`, then `methanol-settings-v14.bin`, then `methanol-settings-v13.bin`, then `methanol-settings-v12.bin`, then `methanol-settings-v11.bin`, then `methanol-settings-v10.bin`, then `methanol-settings-v9.bin`, then `methanol-settings-v8.bin`, then
   `methanol-settings.bin`, then
   `methanol-preferences.bin`, only when that file is missing.
   It never creates the data directory or falls back to another folder.
@@ -236,9 +267,9 @@ exercise only file handling and preference bytes under a new temporary directory
 Since 0.5.0-beta.2, a launch that finds no settings file, one it can't decode,
 or one it can't read shows no plan until **Tank size** and **Max blend** are
 confirmed (each entered once, changed or not), and saves nothing before that,
-so a restart asks again. When `methanol-settings-v15.bin` couldn't be decoded,
+so a restart asks again. When `methanol-settings-v16.bin` couldn't be decoded,
 the first save after the confirmation copies it to
-`methanol-settings-v15.damaged` (replacing an older copy) before the new file
+`methanol-settings-v16.damaged` (replacing an older copy) before the new file
 replaces it; if that save fails, the damaged file is still in place and the next
 launch asks again. A record from before `MEWE` doesn't say whether either
 was confirmed: a Tank size other than 60 L and a Max blend other than 100 count

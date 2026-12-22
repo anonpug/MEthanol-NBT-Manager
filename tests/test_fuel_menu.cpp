@@ -18,6 +18,7 @@
 #include "fuel_menu.hpp"
 #include "repaint.hpp"
 #include "fixtures/beta2_records.h"
+#include "fixtures/beta5_records.h"
 
 namespace {
 using methanol::FuelMenu;
@@ -6553,6 +6554,133 @@ void fresh_install_confirms_both_pumps() {
   }
 }
 
+// ---- Updating from 0.5.0-beta.5 with a plan held ----------------------------
+// That version could hold a plan made with pump blends nobody confirmed, or
+// with the engine's own ethanol value. The plan is kept as a record, never as
+// amounts to pump, until its inputs are confirmed (NBTFoundry's review).
+static void beta5_open(Dial& d, MemoryStore& store, FakeEngine& engine, unsigned level) {
+  d.ui.use_store(&store);
+  now += 1000; d.feed.set(1, level); engine.set(10); d.dashboard();
+  settle(d, &engine);
+}
+static void beta5_kept_as_history(Dial& d, const char* reason, const char* footer) {
+  now += 2000; if (d.engine_feed) d.engine_feed->set(10);
+  methanol::Dashboard x = d.dashboard();
+  assert(d.ui.plan_held() && same(x.flex, "--") && same(x.gas, "--") && same(x.total, "--") && !x.planned && !x.range);
+  assert(same(x.reason, reason) && same(x.footer, footer) && !strncmp(x.info, "Old plan kept", 13));
+  d.capture_dashboard("dashboard-old-plan");
+  methanol::PhonePage page; d.ui.phone_page(page);
+  assert(phone_row(page, "Old plan kept") && !phone_row(page, "Flex fuel") && !phone_row(page, "Gasoline") && !phone_row(page, "E30"));
+  const unsigned entries = d.ui.model().prefs().history_count;
+  press_fuel(d);                                                   // Fill done
+  assert(d.ui.plan_held() && d.ui.model().prefs().history_count == entries && same(d.dashboard().footer, footer));
+  d.open(FuelMenu::Plan);
+  assert(d.has("Old plan's target") && d.has("Cancel held plan"));
+  assert(!d.has("Done fueling: update tank") && !d.has("Correct pumped amount") && !d.has("Still to add") && !d.has("Start fueling: hold plan"));
+  d.capture("plan-old-plan");
+}
+static void beta5_pump(Dial& d, const char* row, int clicks) {
+  d.open(FuelMenu::Pumps); d.press(row); d.turn(clicks); d.key(kNavSelect);
+}
+
+void beta5_hold_waits_for_its_pumps() {
+  for (unsigned level : {20u, 0u}) {   // the car's level is there, or missing at first
+    MemoryStore store; load_record(store, kBeta5HeldDefaultPumps);
+    FakeEngine engine;
+    for (int launch = 0; launch < 2; ++launch) {                   // a restart confirms nothing
+      Dial d(&engine);
+      if (level) beta5_open(d, store, engine, level);
+      else { d.ui.use_store(&store); now += 1000; engine.set(10); d.dashboard(); }
+      beta5_kept_as_history(d, "Confirm pumps", "Old plan kept: confirm its pump blends.");
+    }
+    Dial d(&engine); beta5_open(d, store, engine, 20);
+    d.open(FuelMenu::Plan); assert(!d.has("Target blend"));
+    d.open(FuelMenu::Pumps); d.press("Pump station");
+    assert(same(d.ui.notice(), "Cancel the held plan to change this."));
+    beta5_pump(d, "Gasoline pump", 0);                             // one of two
+    beta5_kept_as_history(d, "Confirm flex pump", "Old plan kept: confirm its pump blends.");
+    beta5_pump(d, "Flex fuel pump", 0);                            // both, as they were
+    assert(d.ui.plan_held() && same(d.ui.notice(), "Confirmed. The held plan can be used again."));
+    d.capture("pump-old-plan-confirmed");
+    Dial r(&engine); beta5_open(r, store, engine, 20);             // also after a restart
+    for (Dial* x : {&d, &r}) {
+      const methanol::Dashboard y = x->dashboard();
+      assert(x->ui.plan_held() && same(y.flex, "7.32 gal") && same(y.gas, "3.25 gal"));
+    }
+    now += 2000; d.feed.set(2, 60); engine.set(10); d.dashboard();
+    press_fuel(d); assert(!d.ui.plan_held()); settle(d, &engine);
+    assert(d.ui.model().prefs().history_count == 1);
+  }
+}
+
+// Another blend at the pump: the old amounts are wrong, so the plan ends. With
+// fuel in since, the level and the blend wait to be known, as after Cancel.
+void beta5_hold_ends_with_another_pump_blend() {
+  for (int filled = 0; filled < 2; ++filled) for (int row = 0; row < 2; ++row) {
+    MemoryStore store; load_record(store, kBeta5HeldDefaultPumps);
+    FakeEngine engine; Dial d(&engine); beta5_open(d, store, engine, filled ? 40 : 20);
+    beta5_pump(d, row ? "Flex fuel pump" : "Gasoline pump", -1);
+    assert(!d.ui.plan_held() && d.ui.model().prefs().history_count == 0);
+    assert(same(d.ui.notice(), filled ? "Old plan released. Fuel went in: check ethanol." : "Saved. The old plan was released."));
+    d.capture("pump-old-plan-released");
+    assert(!plans(d));
+    beta5_pump(d, row ? "Gasoline pump" : "Flex fuel pump", 0);
+    drive(d, engine, 10, 5000);
+    assert(!d.ui.pumps_pending() && plans(d) == !filled);
+    if (!filled) assert(!same(d.dashboard().flex, "7.32 gal"));
+    Dial r(&engine); beta5_open(r, store, engine, filled ? 40 : 20);
+    assert(!r.ui.plan_held());
+  }
+}
+
+// Everything the plan was made with was entered, or is MHD's: it goes on.
+void beta5_hold_with_confirmed_inputs_goes_on() {
+  MemoryStore store; load_record(store, kBeta5HeldEnteredPumps);
+  FakeEngine engine; Dial d(&engine); beta5_open(d, store, engine, 20);
+  const methanol::Dashboard x = d.dashboard();
+  assert(d.ui.plan_held() && same(x.flex, "7.26 gal") && same(x.gas, "3.31 gal"));
+  d.open(FuelMenu::Plan); assert(d.has("Done fueling: update tank") && d.has("Correct pumped amount"));
+}
+
+// The engine's own ethanol value can't be confirmed: only Cancel is left.
+void beta5_hold_from_engine_value_only_cancels() {
+  MemoryStore store; load_record(store, kBeta5HeldEngineValue);
+  for (int mhd = 0; mhd < 2; ++mhd) {                              // also with MHD's value there now
+    MemoryStore s = store; FakeEngine engine;
+    if (!mhd) engine.r.source = methanol::engine::Source::Bmw;
+    Dial d(&engine); beta5_open(d, s, engine, 20);
+    assert(!d.ui.pumps_pending());
+    beta5_kept_as_history(d, "Cancel old plan", "Old plan's ethanol is unconfirmed: cancel it.");
+    d.open(FuelMenu::Plan); d.press("Cancel held plan");
+    assert(!d.ui.plan_held() && d.ui.model().prefs().history_count == 0);
+    drive(d, engine, 10, 31000);
+    assert(plans(d) == !!mhd);
+  }
+}
+
+// Corrected mid-fill with Fuel in tank entered by hand: fuel is in that
+// nothing measures, so ending the plan asks for the level and the blend.
+void beta5_corrected_hold_can_end() {
+  for (int way = 0; way < 3; ++way) {
+    MemoryStore store; load_record(store, kBeta5HeldCorrected);
+    FakeEngine engine; Dial d(&engine); beta5_open(d, store, engine, 20);
+    beta5_kept_as_history(d, "Confirm pumps", "Old plan kept: confirm its pump blends.");
+    if (way == 0) {                                                // confirmed: the correction is back
+      beta5_pump(d, "Gasoline pump", 0); beta5_pump(d, "Flex fuel pump", 0);
+      assert(d.ui.plan_corrected() && same(d.dashboard().flex, "7.29 gal"));
+      continue;
+    }
+    if (way == 1) { d.open(FuelMenu::Plan); d.press("Cancel held plan"); }
+    else beta5_pump(d, "Flex fuel pump", 1);
+    assert(!d.ui.plan_held() && !plans(d) && same(d.dashboard().reason, "Enter fuel in tank"));
+    beta5_pump(d, "Gasoline pump", 0); beta5_pump(d, "Flex fuel pump", 0);
+    assert(!d.ui.pumps_pending() && !plans(d));
+    d.open(FuelMenu::Tank); d.press("Fuel in tank"); d.turn(40); d.key(kNavSelect);
+    now += 1000; engine.set(10); assert(!plans(d));                // then the blend
+    drive(d, engine, 30, 310000); assert(plans(d));
+  }
+}
+
 // Tank size and Max blend confirmed as they are (nothing else changed) are
 // written: the next launch doesn't ask again, on a first run or after a
 // damaged save.
@@ -7406,6 +7534,8 @@ int main(int argc, char** argv) {
   RUN(settings_are_kept);
   RUN(engine_answers); RUN(engine_without_mhd); RUN(engine_own_value_is_named);
   RUN(engine_own_value_makes_no_recipe); RUN(engine_own_value_after_a_held_plan); RUN(fresh_install_confirms_both_pumps);
+  RUN(beta5_hold_waits_for_its_pumps); RUN(beta5_hold_ends_with_another_pump_blend); RUN(beta5_hold_with_confirmed_inputs_goes_on);
+  RUN(beta5_hold_from_engine_value_only_cancels); RUN(beta5_corrected_hold_can_end);
   RUN(engine_answer_after_clock);
   RUN(hold_plan_while_fueling);
   RUN(dashboard_fueling_button);

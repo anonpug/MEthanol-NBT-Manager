@@ -10,6 +10,8 @@ Changes since 0.5.0-beta.5, all from NBTFoundry's review:
 
 - **Both pump blends must be confirmed before a recipe.** A new install used the default E10 and E75 without asking. Now each pump station's **Gasoline pump** and **Flex fuel pump** must be entered or confirmed once (Pump fuel page).
 - **The engine's own ethanol value no longer makes a recipe.** Without MHD, that value can be fixed and wrong on a car without a working ethanol sensor. It is still shown; set **Ethanol source** to **Manual** and enter the tank's blend to get a recipe. Nothing changes with MHD.
+- **A plan held by an older version isn't used until its inputs are confirmed.** Updating with a plan held (after **Start fill**) could show amounts made from default pump blends, or from the engine's own ethanol value. It is now kept as *Old plan kept*, without amounts or **Fill done**. Confirm the pump blends as they were and it can be used again; enter another value, or press **Cancel held plan**, and it ends. A plan made with the engine's own ethanol value can only be cancelled.
+- **Going back to a beta keeps that beta's settings.** This version saves to a new file, `methanol-settings-v16.bin`, reads 0.5.0-beta.5's once and never changes it ([going back to an older version](docs/preference-storage.md#going-back-from-100)).
 - **New mark beside the name:** the app icon's orange tile with an E replaces the three slanted bars.
 
 Installing:
