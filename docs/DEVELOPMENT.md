@@ -41,6 +41,27 @@ For the original NBT (Intel x86), add `QNX_CPU=x86`: the same program builds int
 
 This builds `build/methanol`, the native QNX program that is packaged for the car since 0.3.0, with the engine ethanol reading (`ME_ENGINE_DIAG`), and checks its shape and the package declaration. See [package and permissions](PACKAGE.md). To package it, run NBT Manager's `tools/package.py` with `@release/package.args`, `--icon release/icon.png --name MEthanol`, a version, a sequence higher than the installed one, your key and the program; the icon needs zstd compression, the default.
 
+## Release from a cloud build
+
+Since the release after 0.5.0-beta.4, GitHub builds both car programs and the owner's PC only checks, packages and signs them. The signing key never leaves that PC and is never given to GitHub.
+
+Every push to `main` that changes more than documentation runs the [Tests workflow](../.github/workflows/test.yml). It keeps the two unsigned programs with their checksums as the artifact `car-programs-<commit>` for 90 days, and once **all** its tests pass, GitHub signs a record of the commit and workflow that built them. A change to only `docs/` or `.md` files runs no tests and builds nothing, because neither the tests nor the programs read them. So release from the app commit that was tested, merge the release notes after it, and tag that merge; no second wait for tests is needed. If an app commit has no run, start the workflow by hand on `main` (`workflow_dispatch`).
+
+On the signing PC, in a fresh clone at the commit being released, with the GitHub CLI signed in:
+
+```sh
+COMMIT=<full commit on main>
+gh run list --workflow test.yml --branch main --commit "$COMMIT"   # wait until it has succeeded
+gh run download <run id> --name "car-programs-$COMMIT" --dir ../cloud-$COMMIT
+python tools/check_cloud_build.py ../cloud-$COMMIT "$COMMIT"
+```
+
+The check stops unless the checksums match, each file is a program for its head unit, and GitHub's record says this repository's workflow built exactly those bytes from that commit on `main`. If it stops, sign nothing. Don't go around it: fix the cause, or build both programs on the PC as below.
+
+Then [package](#package-for-your-car) as before, with `methanol-armle-v7` as the program for the NBT Evo and `methanol-x86` with `--platform qnx6.5-x86` for the original NBT, and check that the executable in each signed package is that file. Put the printed SHA-256 values and the run's link in the build record.
+
+The NBT Evo program built on Linux is a few bytes different from one built on Windows, because the two builds of the same compiler optimize `src/main.cpp` differently. Compare it with another Linux build, not a Windows one. The original NBT program is the same from both.
+
 ## Package for your car
 
 Use NBT Manager 0.45.0 or newer and install the `zstd` command. Set the version and sequence for your build; the sequence should be higher than the version already installed on the car. Keep your private signing key on your computer. Updates to an existing install need the same signing key.

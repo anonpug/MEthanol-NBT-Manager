@@ -104,6 +104,8 @@ A change is ready when all of these pass: `make test` (16,000 blend cases), `mak
 
 ## Releasing 0.5.0-beta.2 (owner's machine)
 
+> **Releases after 0.5.0-beta.4:** step 2 is replaced by GitHub's build of both programs, which the PC checks before signing: [Release from a cloud build](DEVELOPMENT.md#release-from-a-cloud-build). The other steps still apply, with the new version and the next sequence.
+
 Only the owner signs. Their private key never leaves their PC, is never printed, uploaded or copied, and only the owner's go-ahead publishes.
 
 1. Merge the PR once all tests pass (GitHub CI green).

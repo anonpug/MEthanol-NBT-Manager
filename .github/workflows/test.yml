@@ -6,12 +6,20 @@
 # package signed with a throwaway key. The memory job repeats the tests with
 # AddressSanitizer and UBSan. No job uses the owner's key, keeps a package or
 # installs anything.
+# On main, the two unsigned car programs are kept for a release, and once every
+# test has passed GitHub signs a record of the commit and workflow that built
+# them. The owner's PC checks that (tools/check_cloud_build.py) and signs the
+# packages itself (docs/DEVELOPMENT.md "Release from a cloud build").
 name: Tests
 
+# A change to only documentation runs nothing: no test or program reads it. A
+# release is built from the last commit that did run.
 on:
   pull_request:
+    paths-ignore: ['docs/**', '**.md']
   push:
     branches: [main]
+    paths-ignore: ['docs/**', '**.md']
   workflow_dispatch:
 
 permissions:
@@ -19,7 +27,8 @@ permissions:
 
 concurrency:
   group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  # A later merge must not cancel the build a release is waiting for.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   portable:
@@ -98,6 +107,24 @@ jobs:
           tools/verify_package.sh ../manager "$verify" build/methanol
           tools/verify_package.sh ../manager "$verify" build-x86/methanol qnx6.5-x86
 
+      - name: Collect the unsigned programs
+        if: github.event_name != 'pull_request'
+        run: |
+          mkdir programs
+          cp app/build/methanol programs/methanol-armle-v7
+          cp app/build-x86/methanol programs/methanol-x86
+          cd programs
+          sha256sum methanol-armle-v7 methanol-x86 | tee SHA256SUMS.txt
+
+      - name: Keep the unsigned programs
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: car-programs-${{ github.sha }}
+          path: programs/
+          if-no-files-found: error
+          retention-days: 90
+
   memory:
     name: All tests with memory-error detection
     runs-on: ubuntu-latest
@@ -126,3 +153,22 @@ jobs:
       - name: make test-asan
         working-directory: app
         run: make test-asan NBT_SDK_DIR="$GITHUB_WORKSPACE/sdk"
+
+  # Runs none of this repository's code: it only has GitHub sign the record.
+  attest:
+    name: Record where the car programs were built
+    if: github.event_name != 'pull_request'
+    needs: [portable, sdk, memory]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          name: car-programs-${{ github.sha }}
+          path: programs
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-path: programs/methanol-*
