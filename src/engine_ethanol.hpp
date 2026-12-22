@@ -25,6 +25,8 @@ const uint8_t kObdRequest[2] = {0x01, 0x52};
 // One read every 2 s. The planner drops a value 6.5 s after it was read, so
 // two missed answers in a row still keep it.
 const uint64_t kPollMs = 2000;
+// While another value stands in for MHD's, MHD's is asked for again this often.
+const uint64_t kMhdAgainMs = 30000;
 
 // What the latest attempt got.
 enum class Status {
@@ -91,7 +93,9 @@ inline Status parse_own(const uint8_t* request, size_t request_size, const uint8
 // Which value this engine gives, and the reading of it. MHD's is always asked
 // first; the others only once the engine has said it doesn't know MHD's
 // request, and never after MHD has answered in this launch (a passing refusal
-// must not swap the tune's value for another).
+// must not swap the tune's value for another). A refusal at startup can pass
+// too, so while another value is in use MHD's is asked for again every
+// kMhdAgainMs, and is the one used from its first answer on (review B2-03).
 class Reader {
  public:
   Source source() const { return source_; }
@@ -104,6 +108,15 @@ class Reader {
     uint8_t answer[64];
     size_t size = 0;
     if (source_ != Source::Mhd) {
+      if (now >= mhd_again_) {
+        mhd_again_ = now + kMhdAgainMs;
+        // Anything but a value leaves the one in use as it is.
+        unsigned mhd = 0;
+        if (send(ask, kRequest, sizeof kRequest, answer, &size) == Status::Ok && parse(answer, size, &mhd) == Status::Ok) {
+          source_ = Source::Mhd; mhd_ = true; *percent = mhd;
+          return Status::Ok;
+        }
+      }
       const Status s = own(ask, source_, percent);
       if (s == Status::NoMhd) source_ = Source::Mhd;  // it stopped giving it: start over
       return s;
@@ -128,7 +141,7 @@ class Reader {
         if (size != 6 || answer[0] != 0x41 || answer[1] != 0x40 || !(answer[4] & 0x40)) continue;
       }
       s = own(ask, other, percent);
-      if (s == Status::Ok) { source_ = other; return s; }
+      if (s == Status::Ok) { source_ = other; mhd_again_ = now + kMhdAgainMs; return s; }
       open = open || s == Status::NoAnswer || s == Status::Busy;
     }
     again_ = now + (open ? 10000 : 60000);
@@ -139,6 +152,7 @@ class Reader {
   Source source_ = Source::Mhd;
   bool mhd_ = false;     // MHD has answered in this launch
   uint64_t again_ = 0;   // when to look for another value again
+  uint64_t mhd_again_ = 0;  // another value in use: when to ask for MHD's again
 
   // Not supported: service, subfunction, length, out of range, or either in
   // this session. Anything else (conditions, for one) can pass.

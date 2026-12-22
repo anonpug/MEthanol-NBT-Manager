@@ -2,6 +2,26 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## Unreleased
+
+Fixes from the review of 0.5.0-beta.2 (B2-01 to B2-09). Not yet tested on the car.
+
+What you'll notice after updating:
+
+- **Tank size and Max blend may be asked for once.** Older versions could save the default 60 L tank and E100 limit without anyone confirming them. Whichever still has its default is asked for before the first recipe; a value you entered yourself is kept without asking, and so is everything else.
+- **The first recipe waits for a steady E%.** With Auto E%, the first time after updating, or after switching Ethanol source or the engine value's source, the reading has to hold for 30 seconds. The settled blend is then remembered, so later starts with the same reading plan at once.
+- **A forgotten Start fill is noticed with Auto E%.** If the car's level rises by 2 L or more without **Start fill**, recipes wait until the E% has held steady for 5 minutes, also when the fuel went in while the app was closed. Before, the app planned at once from the old E%.
+
+Fixes:
+
+- **One odd engine answer never makes a recipe** (B2-01). A reading 2 points or more off the settled blend is used only after about 4 seconds of matching answers; 4 points or more off starts the longer wait, as before.
+- **MHD's E% comes back** (B2-03). If MHD refused the first request and the app fell back to the engine's own value, it now asks MHD again every 30 seconds and returns to its value.
+- **Two ethanol sources are never compared** (B2-04). When the E% before a fill and the one after it come from different sources, History keeps the amount but doesn't mark the fill as checked, no pump blend is suggested from it, and the new reading must hold for 5 minutes. A fill 0.5.0-beta.2 was still checking ends unchecked, because its file doesn't say which source it used.
+- **Refused frames on the NBT Evo** (B2-06). The app now reads the display's answer to each frame, tries again for about 10 seconds instead of closing, and tries for about 2.5 seconds at the start before it reports ready. On the original NBT each frame is sent once instead of twice.
+- **A press acts only on what was lit on screen** (B2-08). Turning and pressing faster than the screen updates no longer picks a button or a setting you hadn't seen.
+- **Phone page** (B2-07): next to a recipe it says that it stops updating while the car shows another screen. NBT Manager pauses the app then and keeps showing the last page; marking that page as old needs a change in NBT Manager.
+- Settings move to `methanol-settings-v14.bin` (record `MEWE`). 0.5.0-beta.2's `methanol-settings-v13.bin` is read once and never written, so rolling back keeps its own settings.
+
 ## [0.5.0-beta.2](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.5.0-beta.2)
 
 Package sequence: **38**. NBT Evo package SHA-256 `d383bc3fc542e03a17711badf96873413f21c0cf995b89512876b01cd6b48d13`; original NBT package SHA-256 `12e662cfc46474065362ff270c0634dc787114c36aa2258e788deb89f1b36b23`. Not yet tested on the car.

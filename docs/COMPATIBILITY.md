@@ -14,14 +14,17 @@ NBT Manager doesn't support NBT Evo on the older ID4 menu, CIC, iDrive 7 or late
 ## Checked off the car
 
 - **Both programs** build and pass the native package check.
-- **Screens:** no label is cut at 800×480, 1280×480 or 1440×540, in the BMW, MINI and Supra looks, with the unit set to English, Chinese or Japanese. The app's own text is English in every language.
+- **Screens:** no label is cut at 800×480, 1024×480, 1280×480, 1440×540 or 1920×720, in the BMW, MINI and Supra looks, with the unit set to English, Chinese or Japanese. The app's own text is English in every language.
 - **Controllers:** NBT Manager turns both controller generations into the same key events. On the original NBT, OPTION goes to iDrive, so the settings open from **Custom**.
 - **Tank sizes:** 1 US gal to 200 L, and the car's level is accepted up to 150 L.
 - **Fuel level message:** only `tanklevel` is required. `range` and `reserve` may be missing, and a number the app doesn't know is ignored. A repeated field, text, a nested object or damaged JSON still makes the reading unusable.
-- **Original NBT display:** the program exports `kdMain`, in case the unit's display library asks for it, and the package check requires it. If the display refuses a frame, the app tries again every 250 ms and stops only after 40 refusals in a row (about 10 seconds). On the NBT Evo a failed frame still stops the app.
+- **Refused frames:** on both units, if the display refuses a frame, the app tries again every 250 ms and stops only after 40 refusals in a row (about 10 seconds). Before it reports ready it tries for about 2.5 seconds, inside NBT Manager's 5-second limit. SDK v0.22.0 ignores the display's answer, so the NBT Evo program reads `eglSwapBuffers`' result through the linker (`src/swap_result.c`), and the original NBT's posts each frame itself (`src/repaint.hpp`). Tested on a desktop window that refuses frames, not on a car.
+- **Original NBT display:** the program exports `kdMain`, in case the unit's display library asks for it, and the package check requires it.
 
 ## Only a car can show
 
+- **Refused frames:** whether a display ever refuses one (the reversing camera, for example), and that the app recovers.
+- **Fuel level on a slope or while cornering:** that it doesn't settle 2 L or more above a lower settled level with no fuel added. That would make Auto E% wait 5 minutes for nothing.
 - **Original NBT:** that the screen appears, the controller works, and fuel level and engine ethanol arrive. MEthanol has not been run on one.
 - **Engine ethanol:** the MHD reading is confirmed on a Gen 1 B58 only. Compare other engines (N55, S55, N20, B48 and so on) with MHD's own display before relying on it. Without MHD, the app tries the engine's own ethanol value (BMW's, then OBD's) and says that it isn't MHD's. No car has been seen giving one yet, and an engine without an ethanol sensor could report a fixed, wrong number: check it against a known fill, or use Manual. Manual ethanol doesn't use this reading.
 - **Fuel level:** that `tanklevel` is in liters and agrees with the gauge on each model, and that a car ever sends the shorter message above.

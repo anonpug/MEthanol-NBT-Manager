@@ -45,7 +45,7 @@ bool planner_selfcheck() {
 
 // True only for a frame the display took (src/repaint.hpp).
 bool repaint(nbt::ui::Window& window, nbt::ui::Page& page, uint64_t now) {
-  return methanol::repaint_frame<nbt::ui::Area>(window, page, now, nbt::app::kPixelsXrgb8888);
+  return methanol::repaint_frame<nbt::ui::Area>(window, page, now, nbt::app::kPixelsXrgb8888, methanol::Swap());
 }
 
 #if !defined(__arm__) && !defined(__QNXNTO__)
@@ -147,9 +147,18 @@ int main(int argc, char** argv) {
   // The manager treats READY (and later heartbeats) as a successful launch.
   // Test the real locked dashboard, not an empty page or a placeholder frame.
   if (lifecycle.stopping()) return 0;
-  if (!repaint(window, page, nbt::app::monotonic_ms())) {
-    nbt::app::log_info("startup: first dashboard frame failed (%dx%d)", window.width(), window.height());
-    return 1;
+  // The display can refuse it for a moment, as later: tried again for as long
+  // as the manager's READY deadline leaves room. A health check has no display.
+  methanol::RefusedFrames starting(methanol::RefusedFrames::kStartTries);
+  while (!repaint(window, page, nbt::app::monotonic_ms())) {
+    if (check || !starting.wait(nbt::app::monotonic_ms())) {
+      nbt::app::log_info("startup: first dashboard frame failed (%dx%d)", window.width(), window.height());
+      return 1;
+    }
+    if (starting.first()) nbt::app::log_info("startup: the display refused the first frame; trying again");
+    const timespec gap = {0, long(methanol::RefusedFrames::kGapMs) * 1000000L};
+    nanosleep(&gap, NULL);  // cut short by a signal, it is only tried sooner
+    if (lifecycle.stopping()) return 0;
   }
   preview.frame_presented();  // the fueling button a press now means
   // Digest the 2.34 MiB framebuffer only for diagnostic comparisons.
@@ -294,12 +303,14 @@ int main(int argc, char** argv) {
         refused.shown();
         if (!settings_visible) preview.frame_presented();  // the fueling button a press now means
         else preview.settings_presented();               // a warning on a settings page now seen
-      } else if (!window.video().cpu_only() || !refused.wait(now)) {
+      } else if (!refused.wait(now)) {
         nbt::app::log_info("dashboard repaint failed (%dx%d); stopping", window.width(), window.height());
         return 1;
       } else if (refused.first()) {
         nbt::app::log_info("the display refused a frame; trying again");
       }
+      // What is on screen is older than what a press would act on.
+      if (refused.waiting()) preview.frame_refused();
     }
     needs_frame = false;
     if (show_requested && !refused.waiting()) nbt::app::log_debug("SHOW: dashboard repainted");
