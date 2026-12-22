@@ -24,14 +24,28 @@ sensors.fuel
 accent|Accent color|orange|orange,blue,green,lavender,rose
 --setting
 debug_log|Debug log|off|off,on
+# What the phone app shows on MEthanol's page, under "What's new" (NBT Manager's
+# PROTOCOL.md, "Package information"): each --text is a line, --text= starts a
+# new paragraph. The rest of that page: docs/CATALOG.md, "The page in the app".
+--property
+Project|anonpug MEthanol-NBT-Manager
+--property
+Licence|MPL-2.0, MIT; LVGL MIT; Montserrat, Noto Sans CJK OFL-1.1
 --text
-MEthanol ethanol blend planner. Pump values are entered by hand.
+Pick a target like E40 and see how much gasoline and flex fuel to add for a full, partial or minimum fill.
 --text
-Reads the fuel level from the car (sensors.fuel) when car data is allowed.
+Save three pump stations and four targets, hold the recipe while you pump, and correct it if the amounts differ.
+--text=
 --text
-Reads the ethanol from the engine (MHD's value, else the engine's own; read only) when allowed.
+Reads the fuel level from iDrive and the ethanol percentage from an MHD flex-fuel tune, read-only.
 --text
-Shows the readings and recipes in the phone app (view only) when allowed.
+Without them, enter both by hand. Pump values are always entered by hand.
+--text=
+--text
+Not fully tested yet: check every recipe before adding fuel. Use while parked.
+--text=
+--text
+Source, licences and problems: https://github.com/anonpug/MEthanol-NBT-Manager
 # The icon and name shown in App Manager (paths from the repository root).
 --icon
 release/icon.png

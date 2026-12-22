@@ -114,7 +114,7 @@ class DeclarationTest(unittest.TestCase):
             ("--property\nOne|a|b\n", "property"),
             ("--text=" + "x" * 121 + "\n", "text lines"),
             ("--text=non-ASCII: é\n", "text lines"),
-            (("--text=" + "x" * 120 + "\n") * 16, "2048-byte manifest"),
+            (("--text=" + "x" * 120 + "\n") * 9, "2048-byte manifest"),
         ):
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
                 check_declaration(DECLARATION + trailer)

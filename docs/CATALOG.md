@@ -29,6 +29,37 @@ A submission is a pull request to community-apps that adds `apps/methanol.json`:
 
 **Not fully tested:** 1.0.0 is submitted before a full test in a car, and MEthanol has never run on an original NBT. The owner chose to include both head units with a notice saying so, in the release notes and the catalog summary. Remove it from both once each unit has been tested.
 
+## The page in the app
+
+MEthanol's page in the NBT Manager phone app is put together from three places:
+
+| Part of the page | Comes from |
+| --- | --- |
+| Name, line under it, category, first sentence, screenshot | The app's entry in `apps.json` in [NBTFoundry's website repository](https://github.com/NBTFoundry/NBTFoundry.github.io), with `cover` naming `site/screens/methanol.webp` there (8:3, WebP, at most 400 KB) |
+| Icon | `release/icon.png`, copied from the released commit |
+| What's new | `release/notes/X.Y.Z.md`: at most 24 lines of 300 characters; only `### ` headings and `- ` items keep their form |
+| Gray text, Project and Licence | `--text` and `--property` in `release/package.args`: at most 20 lines of 120 plain characters, and 2048 bytes with everything else in the package description |
+| Developer and the report button | This repository's owner and its issues, from the catalog entry |
+
+The app isn't listed until its `apps.json` entry is there, which NBTFoundry adds. The cover is `docs/assets/vehicle/dashboard-engine.png` as a lossless WebP.
+
+```json
+{
+  "id": "methanol",
+  "repo": "NBTFoundry/community-apps",
+  "name": "MEthanol",
+  "title": "Ethanol blend planner",
+  "summary": "Plans ethanol blends: how much gasoline and flex fuel to add for a target like E40. Not fully tested yet; please report problems on GitHub.",
+  "license": "MPL-2.0 AND MIT",
+  "category": "tool",
+  "cover": "screens/methanol.webp",
+  "iconSource": "release/icon.png",
+  "platforms": {
+    "qnx6.5-x86": {}
+  }
+}
+```
+
 ## Before each submission
 
 1. The version has been tried on a car, or its notes and summary say it hasn't.
