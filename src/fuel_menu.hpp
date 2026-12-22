@@ -290,6 +290,7 @@ class FuelMenu {
     const double parts[] = {r.has_level ? r.remaining : -1, r.has_ethanol ? r.ethanol : -1,
                             v.result.flex, v.result.gas};
     for (double x : parts) key = key * 1000003u + uint64_t(int64_t(x * 1000. + .5) & 0xffffffff);
+    if (range_over(v)) key = key * 1000003u + uint64_t(llround(v.result.max_pct * 1000.));
     if (held_ && (fix_.on || fix_unsure_))
       key = key * 1000003u + (uint64_t(fix_unsure_) | uint64_t(llround(fix_.flex * 1000.)) << 1 | uint64_t(llround(fix_.gas * 1000.)) << 24);
     return key;
@@ -482,11 +483,17 @@ class FuelMenu {
       if (!shown) { notice_ = kPageChanged; return; }
     }
     if (held_ && changes_plan(id)) { notice_ = "Cancel the held plan to change this."; return; }
-    if (id >= Button && id < Button + Workspace::Buttons) { start_edit(id); return; }
+    if ((id >= Button && id < Button + Workspace::Buttons) || range_row(id)) { start_edit(id); return; }
     switch (id) {
       case Target: case FillAmount: case Tolerance: case Capacity: case Gas: case Flex: case MaxBlend:
         start_edit(id); return;
       case Station: next_station(); return;
+      case Uncertainty:
+        x_.uncertainty = !x_.uncertainty;
+        plan_changed(Uncertainty);
+        notice_ = !x_.uncertainty ? "Off. The pump ranges are kept." : range_set(x_.range[x_.station]) ? "On." :
+                                    "On. Now set the ranges below.";
+        return;
       case UseSuggest: {
         // Only the estimate that was on screen, for the station shown, in a
         // row that was visible: a press queued before it was drawn waits.
@@ -647,6 +654,7 @@ class FuelMenu {
         // The closest blend must also be one whose amounts, as shown, can be
         // pumped: else the nearest whole blend that can, within Max blend.
         if (!pumpable_now()) {
+          const bool ranged = range_over(live_view());
           const double chosen = model_.prefs().target;
           bool found = false;
           for (int k = 1; k <= 100 && !found; ++k) {
@@ -659,7 +667,8 @@ class FuelMenu {
           }
           if (!found) {
             me_prefs q = model_.prefs(); q.target = before; model_.update_prefs(q);
-            notice_ = "No reachable blend can be pumped accurately with this fill.";
+            notice_ = ranged ? "No reachable blend stays within Max blend with these pump ranges." :
+                               "No reachable blend can be pumped accurately with this fill.";
             return;
           }
         }
@@ -915,6 +924,16 @@ class FuelMenu {
       else snprintf(planned_, sizeof planned_, "Planned %s", me_format_blend(v.input.target_pct, 2, scratch_, sizeof scratch_));
       d.planned = planned_;
     }
+    // Only for amounts on screen now, with the ranges they were made with.
+    if (!paused_now && !awaiting && !ask_again) {
+      const BlendRange r = range_of(last ? last_view_ : v, held_ || last ? plan_pumps_ : x_.range[x_.station]);
+      if (r.status == BlendRange::Unset) d.range = "Set pump ranges";
+      else if (r.status == BlendRange::Outside) d.range = "Check pump ranges";
+      else if (r.above(x_.max_blend)) {
+        snprintf(dash_range_, sizeof dash_range_, "Could pass Max: E%d", r.shown_hi());
+        d.range = dash_range_;
+      } else if (r.status == BlendRange::Known) d.range = range_words(r, dash_range_, sizeof dash_range_);
+    }
     drawn_key_ = key_now();
   }
 
@@ -987,6 +1006,8 @@ class FuelMenu {
         // can say so (review B2-07).
         page.text("%s", kPhoneAge);
       }
+      const char* const possible = range_text(range_of(held_ ? plan_view() : v, held_ || last ? plan_pumps_ : x_.range[x_.station]));
+      if (possible) page.text("%s", possible);
       if (last) page.text("%s", kLastPlan);
       if (held_ && !p.level_manual && current.has_level) {
         const me_view all = plan_view();
@@ -1029,7 +1050,8 @@ class FuelMenu {
             EthanolValue, LevelSource, Remaining, Capacity, Units, Gas, Flex, EthanolSource,
             StartFill, CancelFill, MaxBlend, Station, UseSuggest, NoFuel, SplitYes, SplitNo, Button = 24,
             Correct = 28, AddedFlex, AddedGas, FixFuels, FixReview, FixChange, FixTotal, FixReach, FixEnd, FixCancel,
-            Accent = 40, RestoreAccent = Accent + theme::Count };
+            Uncertainty = 38, Accent = 40, RestoreAccent = Accent + theme::Count,
+            Range = RestoreAccent + 1 };  // Range + 0..3: gasoline low, high, flex low, high
   enum { Rows = 16, Lines = 3, CarText = 201 };
   // The dashboard's target presets; the fueling button takes the fifth place.
   enum { FuelButton = 4 };
@@ -1088,9 +1110,11 @@ class FuelMenu {
     return id == StartFill || id == Filled || id == NoFuel || id == SplitYes || id == SplitNo || id == CancelFill ||
            id == Correct || (id >= FixFuels && id <= FixCancel);
   }
+  static bool range_row(unsigned id) { return id >= Range && id < Range + 4; }
   static bool opens_editor(unsigned id) {
     return id == Target || id == FillAmount || id == Tolerance || id == Capacity || id == Gas || id == Flex ||
-           id == MaxBlend || id == EthanolValue || id == Remaining || id == AddedFlex || id == AddedGas || (id >= Button && id < Button + Workspace::Buttons);
+           id == MaxBlend || id == EthanolValue || id == Remaining || id == AddedFlex || id == AddedGas || range_row(id) ||
+           (id >= Button && id < Button + Workspace::Buttons);
   }
   bool dash_drew_warning_ = false, page_drew_warning_ = false;  // the No fuel warning was drawn
   // A failed save is tried again a few times, kRetryMs apart.
@@ -1145,6 +1169,10 @@ class FuelMenu {
   double fix_in_[2] = {-1, -1};  // flex, gas entered this time; -1 = not yet
   correction::Fuels fix_fuels_ = correction::Fuels::Both;
   char fix_text_[3][160] = {};
+  // Blend uncertainty: the pump ranges the held or last plan was made with.
+  // Changing them, or the switch, waits while a plan is held.
+  PumpRange plan_pumps_;
+  char range_line_[128] = {}, dash_range_[48] = {};
   const char* dash_notice_ = NULL;  // what the last dashboard press did, in the footer
   uint64_t drawn_key_ = 0;          // key_now() of the last frame drawn
   Screen shown_screen_ = Menu;      // the page the last render drew
@@ -1469,7 +1497,7 @@ class FuelMenu {
     const me_view kept = as_saved(v);
     if (!actionable(kept)) { notice_ = kNoPlanToHold; return; }
     held_ = true; held_view_ = kept; held_at_ = now_; check_new_ = false; rose_ = false;
-    plan_from_ = origin_now();
+    plan_from_ = origin_now(); plan_pumps_ = x_.range[x_.station];
     held_peak_ = kept.remaining;
     painted_plan_ = false;  // a queued second press waits for a frame
     notice_ = "Plan held until Done fueling or Cancel.";
@@ -1522,7 +1550,9 @@ class FuelMenu {
     return *added - in > (in * 0.1 > 2 ? in * 0.1 : 2);
   }
   // The ways to finish from the amounts entered, as they can be shown and pumped.
-  correction::Review fix_review() const {
+  // `ranged`: how many were left out because, with the pump ranges, they could
+  // end above Max blend.
+  correction::Review fix_review(unsigned* ranged = NULL) const {
     correction::Review r = correction::review(fix_plan(), fix_in_[0], fix_in_[1], fix_fuels_);
     double added;
     if (r.problem != correction::Problem::None || gauge_shows_more(&added)) { r.count = 0; return r; }
@@ -1536,6 +1566,7 @@ class FuelMenu {
       me_view more = {};
       more.result.flex = f.flex; more.result.gas = f.gas;
       if (rounds_to_nothing(more) || !actionable(fixed_view(fix_in_[0] + f.flex, fix_in_[1] + f.gas))) continue;
+      if (may_pass_max(fixed_view(fix_in_[0] + f.flex, fix_in_[1] + f.gas), plan_pumps_)) { if (ranged) ++*ranged; continue; }
       r.finish[n++] = f;
     }
     r.count = n;
@@ -1581,6 +1612,36 @@ class FuelMenu {
     const int extra = int(floor(x + y + .5)) - *fx - *gx;
     if (extra == 2) { ++*fx; ++*gx; } else if (extra == 1) { if (x - *fx >= y - *gx) ++*fx; else ++*gx; }
   }
+  // Blend uncertainty (off: always None). For a recipe to add, a held plan or
+  // a corrected fill: the amounts are the whole fill's.
+  BlendRange range_of(const me_view& v, const PumpRange& pumps) const {
+    const BlendRange none = {BlendRange::None, 0, 0};
+    if (!x_.uncertainty || v.phase != ME_READY || !pumps_known(v)) return none;
+    return blend_range(v.remaining, v.ethanol, v.result.flex, v.result.gas, v.input.flex_pct, v.input.gas_pct,
+                       v.input.target_pct, pumps);
+  }
+  bool may_pass_max(const me_view& v, const PumpRange& pumps) const { return range_of(v, pumps).above(x_.max_blend); }
+  // live_view() withheld a recipe for that.
+  static bool range_over(const me_view& v) { return v.phase == ME_IMPOSSIBLE && v.result.min_pct < -1.5; }
+  static bool range_set(const PumpRange& r) { return r.gas_lo >= 0 && r.gas_hi >= 0 && r.flex_lo >= 0 && r.flex_hi >= 0; }
+  static const char* range_words(const BlendRange& r, char* out, size_t n) {
+    if (r.shown_lo() == r.shown_hi()) snprintf(out, n, "Possible E%d", r.shown_lo());
+    else snprintf(out, n, "Possible E%d to E%d", r.shown_lo(), r.shown_hi());
+    return out;
+  }
+  // The Plan page's line about it, and the phone's. NULL = nothing to say.
+  const char* range_text(const BlendRange& r) {
+    char words[48];
+    switch (r.status) {
+      case BlendRange::None: return NULL;
+      case BlendRange::Unset: return "Possible blend: set pump ranges (Pump fuel page).";
+      case BlendRange::Outside: return "Possible blend: a pump is outside its range (Pump fuel page).";
+      default: break;
+    }
+    if (r.above(x_.max_blend)) snprintf(range_line_, sizeof range_line_, "Could reach E%d, above Max blend E%u.", r.shown_hi(), x_.max_blend);
+    else snprintf(range_line_, sizeof range_line_, "%s: estimate from your pump ranges.", range_words(r, words, sizeof words));
+    return range_line_;
+  }
   me_view live_view() const {
     me_view v = capped_view();
     if (v.phase == ME_READY) {
@@ -1590,6 +1651,10 @@ class FuelMenu {
       // Max blend exactly, the display's rounding with the kept drift.
       if (!measurable_saved(kept) || rounds_to_nothing(kept)) {
         v.phase = ME_IMPOSSIBLE; v.result.min_pct = v.result.max_pct = -1;  // too_small(v)
+      } else if (!held_ && may_pass_max(kept, x_.range[x_.station])) {
+        // With these pump ranges it could end above Max blend: withheld. It
+        // counts as too_small() (a target nearby may do), with its high end.
+        v.phase = ME_IMPOSSIBLE; v.result.max_pct = range_of(kept, x_.range[x_.station]).hi; v.result.min_pct = -2;
       }
     }
     return v;
@@ -1693,7 +1758,7 @@ class FuelMenu {
   // started) only while the car still reports the level it was planned on,
   // within Tank size, and the plan is within Max blend.
   bool last_shown() const {
-    return last_ok_ && after_fill_ && !held_ && !model_.prefs().level_manual && actionable(last_view_);
+    return last_ok_ && !may_pass_max(last_view_, plan_pumps_) && after_fill_ && !held_ && !model_.prefs().level_manual && actionable(last_view_);
   }
   // Nor once the car has reported more fuel since the plan was held: a dip
   // or a gap after that is no proof that none went in.
@@ -1820,7 +1885,8 @@ class FuelMenu {
   static bool changes_plan(unsigned id) {
     return id == Target || id == FillMode || id == FillAmount || id == Tolerance || id == Closest ||
            id == Capacity || id == Gas || id == Flex || id == EthanolValue || id == EthanolSource ||
-           id == Remaining || id == LevelSource || id == MaxBlend || id == Station || id == UseSuggest;
+           id == Remaining || id == LevelSource || id == MaxBlend || id == Station || id == UseSuggest ||
+           id == Uncertainty || range_row(id);
   }
 
   void refresh() {
@@ -1929,6 +1995,7 @@ class FuelMenu {
     m.e_alt = e_alt_;
     if (held_ || last_ok_) {
       const me_view& v = held_ ? held_view_ : last_view_;
+      m.plan_range = plan_pumps_;
       m.plan_remaining = v.remaining; m.plan_final = v.input.final_volume; m.plan_target = v.input.target_pct;
       m.plan_ethanol = v.ethanol; m.plan_flex = v.result.flex; m.plan_gas = v.result.gas;
       if (pumps_known(v)) { m.plan_gas_pct = v.input.gas_pct; m.plan_flex_pct = v.input.flex_pct; }
@@ -2066,6 +2133,7 @@ class FuelMenu {
     if ((m.flags & F::Held) && !(m.v13 && m.low >= 0)) retire_check();
     // The fill's reference, whatever else is restored (zero when not saved).
     fill_ref_ = m.fill_ref; fill_added_ = m.fill_added; fill_blend_ = m.fill_blend; e_ref_ = m.e_ref;
+    plan_pumps_ = m.plan_range;
     me_view v = {};
     v.phase = ME_READY; v.has_ethanol = 1; v.has_level = 1;
     v.remaining = m.plan_remaining; v.ethanol = m.plan_ethanol;
@@ -2545,6 +2613,7 @@ class FuelMenu {
     x_.check_flex = v.input.flex_pct > 0 ? v.input.flex_pct : p.flex;
     x_.check_flex_l = v.result.flex; x_.check_gas_l = v.result.gas;
     const bool was_held = held_;
+    if (!was_held) plan_pumps_ = x_.range[x_.station];
     held_ = false; fix_clear();
     mismatch_ = false; e_entered_ = false; cancelled_ = false;
     // An earlier fill's watches (after Yes, or a short fill) stay until this
@@ -3226,6 +3295,7 @@ class FuelMenu {
                  tenth(v.input.target_pct, e));
         line(fix_text_[0]);
       } else line("Fuel in tank still updates; the amounts do not.");
+      if (!paused() && !fix_unsure_) line(range_text(range_of(v, plan_pumps_)));
       row("Held target", None, me_format_blend(held_view_.input.target_pct, 0, value_, sizeof value_), true);
       if (fix_.on) row("Still to add", None, pair_text(fix_.flex, fix_.gas), true);
       row("Done fueling: update tank", Filled);
@@ -3237,6 +3307,8 @@ class FuelMenu {
       snprintf(range_, sizeof range_, "Reachable with this fill: E%.1f to E%.1f", v.result.min_pct, v.result.max_pct);
       line(range_);
     }
+    if (resumable() || (!awaiting_level() && !last_shown()))
+      line(range_text(resumable() ? range_of(last_view_, plan_pumps_) : range_of(v, x_.range[x_.station])));
     number_row("Target blend", Target, p.target);
     row("Fill", FillMode, mode_name());
     if (model_.mode() == Workspace::Mode::Partial) number_row("Fill amount", FillAmount, p.fill);
@@ -3277,7 +3349,8 @@ class FuelMenu {
   }
   void fix_choose_rows() {
     using correction::Kind;
-    const correction::Review r = fix_review();
+    unsigned ranged = 0;
+    const correction::Review r = fix_review(&ranged);
     char e[32], v[32];
     const me_view& h = held_view_;
     snprintf(fix_text_[0], sizeof *fix_text_, "Planned %s (flex + gas): %s at %s.", amounts_text(h),
@@ -3297,6 +3370,7 @@ class FuelMenu {
     blend(h.input.target_pct, e);
     if (r.problem != correction::Problem::None) snprintf(why, n, "That is more than Tank size: check the amounts.");
     else if (gauge_shows_more(&added)) snprintf(why, n, "The car shows %s added: check the amounts.", volume(added, v));
+    else if (ranged) snprintf(why, n, "With these pump ranges, %s could pass Max E%u.", total || reach ? "one way to finish" : "more fuel", x_.max_blend);
     else if (r.both_met && total) snprintf(why, n, "The plan can still be met. Press it to use it.");
     else if (r.both_met) snprintf(why, n, "The plan is met: nothing more to add.");
     else if (total && reach) snprintf(why, n, "%s and %s can't both be met: choose one.", e, volume(h.input.final_volume, v));
@@ -3318,7 +3392,8 @@ class FuelMenu {
     }
     if (end) {
       snprintf(label, sizeof label, "Stop here: %s", tenth(end->blend, e));
-      row(label, FixEnd, end->over_max ? "Above Max blend" : "Nothing more");
+      row(label, FixEnd, end->over_max ? "Above Max blend" :
+          may_pass_max(fixed_view(fix_in_[0], fix_in_[1]), plan_pumps_) ? "Could pass Max blend" : "Nothing more");
     }
     row("Cancel correction", FixCancel);
   }
@@ -3358,10 +3433,26 @@ class FuelMenu {
     line("Enter the ethanol content posted on each pump.");
     const bool suggest = suggest_valid();
     if (suggest) line(suggest_help());
+    if (x_.uncertainty) line("What each pump may hold. If known: same value twice.");
     snprintf(scratch_, sizeof scratch_, "Station %u of %u", x_.station + 1, unsigned(Workspace::Stations));
     row("Pump station", Station, scratch_);
     number_row("Gasoline pump", Gas, p.gas);
     number_row("Flex fuel pump", Flex, p.flex);
+    // Here, with the ranges it needs, so that the Plan page is as it was.
+    row("Blend uncertainty", Uncertainty, x_.uncertainty ? "On" : "Off");
+    if (x_.uncertainty) {
+      static const char* const names[] = {"Gasoline, lowest", "Gasoline, highest", "Flex fuel, lowest", "Flex fuel, highest"};
+      const PumpRange& r = x_.range[x_.station];
+      for (unsigned i = 0; i < 4; ++i) {
+        const double posted = i < 2 ? p.gas : p.flex;
+        const bool outside = r.at(i) >= 0 && (i % 2 ? r.at(i) < posted : r.at(i) > posted);
+        if (r.at(i) < 0 && adjust_ != Range + i) row(names[i], Range + i, "Not set");
+        else if (outside && adjust_ != Range + i) {
+          snprintf(scratch_, sizeof scratch_, "E%d: check", r.at(i));
+          row(names[i], Range + i, scratch_);
+        } else number_row(names[i], Range + i, r.at(i));
+      }
+    }
     if (suggest) {
       // An estimate, for the station that fill used, that holds only if
       // the pumps gave the planned amounts: the car's level measures the
@@ -3440,7 +3531,8 @@ class FuelMenu {
     const bool saved = x_.station_mask & (1u << next);
     p.gas = saved ? x_.station_gas[next] : d.gas;
     p.flex = saved ? x_.station_flex[next] : d.flex;
-    const bool pumps_change = !same_value(Gas, p.gas) || !same_value(Flex, p.flex);
+    const bool pumps_change = !same_value(Gas, p.gas) || !same_value(Flex, p.flex) ||
+                              (x_.uncertainty && !(x_.range[x_.station] == x_.range[next]));
     if (!model_.update_prefs(p)) { notice_ = "Station not changed."; return; }
     // Other pumps make another recipe: the last plan no longer applies.
     if (pumps_change) plan_changed(Station);
@@ -3746,6 +3838,10 @@ class FuelMenu {
       case ME_READY: return "Plan ready. Amounts are on the dashboard.";
       case ME_ALREADY_IN_BAND: return "The tank is already within tolerance of the target.";
       case ME_IMPOSSIBLE:
+        if (range_over(v)) {
+          snprintf(status_, sizeof status_, "Could reach E%d with these pump ranges, over Max E%u.", int(ceil(v.result.max_pct - 1e-9)), x_.max_blend);
+          return status_;
+        }
         if (too_small(v))
           return model_.mode() == Workspace::Mode::Partial ? "Too small to pump reliably. Raise Fill amount or the target." :
                                                              "Too small to pump reliably. Choose another target.";
@@ -3783,6 +3879,7 @@ class FuelMenu {
         else { *what = "Not enough room"; *detail = "for this target"; }
         return;
       case ME_IMPOSSIBLE:
+        if (range_over(v)) { *what = "Could pass Max"; *detail = "Choose a lower target"; return; }
         if (too_small(v)) {
           *what = "Too small to pump";
           *detail = model_.mode() == Workspace::Mode::Partial ? "Raise the Fill amount" : "Choose another target";
@@ -3921,6 +4018,17 @@ class FuelMenu {
         break;
       default:
         if (id >= Button && id < Button + Workspace::Buttons) { draft_ = x_.buttons[id - Button]; break; }
+        if (range_row(id)) {
+          double lo, hi;
+          range_limits(id, &lo, &hi);
+          const int set = x_.range[x_.station].at(id - Range);
+          // Not set: from the posted value; a press without a turn keeps it to that.
+          draft_ = set >= 0 ? set : (id - Range) % 2 ? lo : hi;
+          if (draft_ < lo) draft_ = lo;
+          if (draft_ > hi) draft_ = hi;
+          notice_ = "Turn to the value, then press.";
+          break;
+        }
         return;
     }
     // The exact value until the knob turns: pressing without a turn keeps it.
@@ -3951,6 +4059,8 @@ class FuelMenu {
       hi = x_.max_blend;
     } else if (adjust_ == MaxBlend) {
       lo = 1;
+    } else if (range_row(adjust_)) {
+      range_limits(adjust_, &lo, &hi);
     }
     // Move to the next step in the units shown: from 60 L in gallons, one
     // click up is 15.9 gal, not 15.85 + 0.1.
@@ -3958,6 +4068,13 @@ class FuelMenu {
     draft_ = (dir > 0 ? floor(n + 1e-6) + times : ceil(n - 1e-6) - times) * unit;
     if (draft_ < lo) draft_ = lo;
     if (draft_ > hi) draft_ = hi;
+  }
+  // A pump's lowest value is at most the one the recipe uses, its highest at
+  // least that: so a range is never reversed.
+  void range_limits(unsigned id, double* lo, double* hi) const {
+    const unsigned i = id - Range;
+    const double posted = i < 2 ? model_.prefs().gas : model_.prefs().flex;
+    *lo = i % 2 ? ceil(posted - 1e-9) : 0; *hi = i % 2 ? 100 : floor(posted + 1e-9);
   }
   bool same_value(unsigned id, double value) const {
     const me_prefs& p = model_.prefs();
@@ -3973,7 +4090,9 @@ class FuelMenu {
       case EthanolValue:
         if (!model_.state.manual_ethanol_set) return false;
         now = model_.state.manual_ethanol; break;
-      default: return false;
+      default:
+        if (!range_row(id)) return false;
+        now = x_.range[x_.station].at(id - Range); break;
     }
     return !far(value, now, 1e-6);
   }
@@ -4070,6 +4189,13 @@ class FuelMenu {
           const unsigned e = unsigned(value + .5);
           if (e > 100) return false;
           x_.buttons[id - Button] = e;
+          return true;
+        }
+        if (range_row(id)) {
+          double lo, hi;
+          range_limits(id, &lo, &hi);
+          if (!(value >= lo && value <= hi)) return false;
+          x_.range[x_.station].at(id - Range) = int(value + .5);
           return true;
         }
         return false;

@@ -2,6 +2,7 @@
 #ifndef ME_WORKSPACE_HPP
 #define ME_WORKSPACE_HPP
 #include "core/methanol_state.h"
+#include "blend_range.hpp"
 #include "theme.hpp"
 #include <string.h>
 
@@ -37,11 +38,12 @@ struct Workspace {
   // (MewEWords): whether Tank size and Max blend were confirmed, which source
   // each kept ethanol value came from, the engine's blend last accepted as
   // the tank's, and the fuel level since then. It too has its own file.
-  // MEWF is MEWE plus eight words before the checksum (MewFWords): a held
+  // MEWF is MEWE plus ten words before the checksum (MewFWords): a held
   // plan's mid-fill correction (what the driver entered as pumped so far and
-  // what is still to add), and which History entries were corrected. The last
-  // two are reserved, zero. Its own file too.
-  enum { FillMemoWords = 12, Mew5ExtraWords = 16, ExtraWords = 34, Mew9Words = 8, MewEWords = 4, MewFWords = 8, Mew3Bytes = ME_PREF_BYTES + 20,
+  // what is still to add), which History entries were corrected, each
+  // station's pump ranges, the ones the kept plan was made with, and whether
+  // Blend uncertainty is on. Its own file too.
+  enum { FillMemoWords = 12, Mew5ExtraWords = 16, ExtraWords = 34, Mew9Words = 8, MewEWords = 4, MewFWords = 10, Mew3Bytes = ME_PREF_BYTES + 20,
          Mew4Bytes = Mew3Bytes + FillMemoWords * 4, Mew5Bytes = Mew4Bytes + Mew5ExtraWords * 4,
          Mew8Bytes = Mew4Bytes + ExtraWords * 4, MewDBytes = Mew8Bytes + Mew9Words * 4,
          MewEBytes = MewDBytes + MewEWords * 4, PreferenceBytes = MewEBytes + MewFWords * 4,
@@ -78,6 +80,10 @@ struct Workspace {
     // MEWF: Note for each History entry, and for the fill not in it yet.
     unsigned note[ME_HISTORY_COUNT] = {};
     unsigned check_note = 0;
+    // MEWF: Blend uncertainty (off unless turned on) and each station's pump
+    // ranges, kept while it is off.
+    bool uncertainty = false;
+    PumpRange range[Stations];
   };
   const Extras& extras() const { return extras_; }
   void set_extras(const Extras& x) { extras_ = x; }
@@ -139,6 +145,7 @@ struct Workspace {
     enum { FixOn = 1, FixUnsure = 2, FixKindShift = 2, FixFuelsShift = 4 };
     unsigned fix = 0;
     double fix_flex_in = 0, fix_gas_in = 0, fix_flex = 0, fix_gas = 0;
+    PumpRange plan_range;  // the pump ranges the held or last plan was made with
   };
   const FillMemo& fill_memo() const { return memo_; }
   void set_fill_memo(const FillMemo& m) { memo_ = m; }
@@ -264,7 +271,9 @@ struct Workspace {
       const double in[4] = {memo_.fix_flex_in, memo_.fix_gas_in, memo_.fix_flex, memo_.fix_gas};
       put32(n, memo_.fix | extras_.check_note << 8 | notes << 16);
       for (unsigned i = 0; i < 4; ++i) put32(n + 4 + i * 4, milli(in[i]));
-      for (unsigned i = 5; i < MewFWords; ++i) put32(n + i * 4, 0);
+      for (unsigned i = 0; i < Stations; ++i) if (!put_range(n + 20 + i * 4, extras_.range[i])) return false;
+      if (!put_range(n + 32, memo_.plan_range)) return false;
+      put32(n + 36, extras_.uncertainty);
     }
     put32(out + 4, accent_);
     put32(out + 12, manager_accent_);
@@ -347,7 +356,9 @@ struct Workspace {
           if (v > uint32_t(kMemoMax * 1000.)) return false;
           *in[i] = v / 1000.;
         }
-        for (unsigned i = 5; i < MewFWords; ++i) if (get32(n + i * 4)) return false;
+        for (unsigned i = 0; i < Stations; ++i) if (!get_range(n + 20 + i * 4, &extras.range[i])) return false;
+        if (!get_range(n + 32, &memo.plan_range) || get32(n + 36) > 1) return false;
+        extras.uncertainty = get32(n + 36) != 0;
       }
       if (v8 && !unpump_word(get32(data + Mew4Bytes - 4 + 132), &memo.plan_gas_pct, &memo.plan_flex_pct)) return false;
       const unsigned char* m = data + Mew3Bytes - 4;
@@ -396,6 +407,19 @@ private:
     const unsigned kind = (fix >> FillMemo::FixKindShift) & 3u, fuels = (fix >> FillMemo::FixFuelsShift) & 3u;
     return note < Notes && (!fix || fix == FillMemo::FixUnsure ||
                             (fix < 64 && (fix & 3u) == FillMemo::FixOn && kind < 3 && fuels < 3));
+  }
+  // One byte each for gasoline low, high, flex low, high: percent + 1, 0 = not set.
+  static bool range_ok(const PumpRange& r) {
+    for (unsigned i = 0; i < 4; ++i) if (r.at(i) < -1 || r.at(i) > 100) return false;
+    return (r.gas_lo < 0 || r.gas_hi < 0 || r.gas_lo <= r.gas_hi) && (r.flex_lo < 0 || r.flex_hi < 0 || r.flex_lo <= r.flex_hi);
+  }
+  static bool put_range(unsigned char* out, const PumpRange& r) {
+    for (unsigned i = 0; i < 4; ++i) out[i] = static_cast<unsigned char>(r.at(i) + 1);
+    return range_ok(r);
+  }
+  static bool get_range(const unsigned char* in, PumpRange* r) {
+    for (unsigned i = 0; i < 4; ++i) r->at(i) = int(in[i]) - 1;
+    return range_ok(*r);
   }
   static uint32_t milli(double v) { return v >= 0 && v <= kMemoMax ? uint32_t(v * 1000. + .5) : 0; }
   // A blend that may be absent: milli-percent + 1, 0 = none.

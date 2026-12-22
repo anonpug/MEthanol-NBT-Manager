@@ -35,12 +35,13 @@ struct Dashboard {
   const char* reason_detail;
   // The four target buttons' labels (car: the driver's own); NULL keeps E30..E60.
   const char* buttons[4];
+  const char* range;  // Blend uncertainty: a second line under the target; NULL when off
   Dashboard(const char* e, const char* r, const char* t, const char* c, const char* f,
             const char* g, const char* total_text, int marks, int picked, bool closed)
       : ethanol(e), remaining(r), target(t), capacity(c), flex(f), gas(g), total(total_text),
         ticks(marks), selected(picked), locked(closed), accent(theme::DefaultAccent), focus(-1), planned(NULL),
         plan_locked(false), info(NULL), flex_label("FLEX FUEL"), gas_label("GASOLINE"), footer(NULL),
-        fuel_button(NULL), fuel_active(false), reason(NULL), reason_detail(NULL), buttons{NULL, NULL, NULL, NULL} {}
+        fuel_button(NULL), fuel_active(false), reason(NULL), reason_detail(NULL), buttons{NULL, NULL, NULL, NULL}, range(NULL) {}
 };
 
 // The original NBT (x86) hands OPTION and MENU to iDrive, so there the Custom
@@ -211,7 +212,8 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
   text(36, 293, 384, "EST. FUEL REMAINING", ff.line, muted, LV_TEXT_ALIGN_CENTER);
   text(36, 327, 384, d.remaining, ff.item, white, LV_TEXT_ALIGN_CENTER);
   text(475, 192, 315, d.target, ff.title, white, LV_TEXT_ALIGN_CENTER);
-  if (d.planned) text(475, 240, 315, d.planned, ff.line, muted, LV_TEXT_ALIGN_CENTER);
+  if (d.range) text(475, 240, 315, d.range, ff.line, muted, LV_TEXT_ALIGN_CENTER);
+  if (d.planned) text(475, d.range ? 143 : 240, 315, d.planned, ff.line, muted, LV_TEXT_ALIGN_CENTER);
   text(435, 308, 395, "TANK CAPACITY", ff.line, muted, LV_TEXT_ALIGN_CENTER);
   text(435, 337, 395, d.capacity, ff.line, white, LV_TEXT_ALIGN_CENTER);
   if (d.reason) {

@@ -12,6 +12,13 @@ New: **mid-fill correction.** Pumped a different amount than the recipe said? Wh
 - If the car's level has risen clearly more than the amounts entered, no recipe is shown until they are checked.
 - The correction survives a restart. History marks such fills *adjusted* or *entered*, and no pump blend is suggested from them.
 
+New: **blend uncertainty** (off unless you turn it on, on the **Pump fuel** page). Pumps rarely hold exactly what they post. Enter the lowest and highest ethanol content each pump may hold, and the dashboard, Plan page and phone page add the blends the recipe could end at, such as *Possible E38 to E42*.
+
+- The recipe itself still uses the posted pump values. The range is an estimate from what you entered, with the tank's blend and the amounts taken as exact.
+- Each station keeps its own ranges, also while it is off. Until both pumps have one, it says **Set pump ranges** instead of guessing.
+- If the recipe could end above Max blend, it is withheld and says so. Target, pump values and limit are never changed for you.
+- It follows a mid-fill correction. While a fill is held, it keeps the ranges the fill started with.
+
 Fixes from the review of 0.5.0-beta.2 (B2-01 to B2-09). Not yet tested on the car.
 
 What you'll notice after updating:

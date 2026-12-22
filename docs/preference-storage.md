@@ -65,15 +65,18 @@ of steady engine readings (neither the plan's blend nor the blends before it
 are trusted), and a History entry it recorded is never reopened from its
 measured volume alone.
 
-The record is now `MEWF`: `MEWE` (below) with eight more words before the
-checksum, for mid-fill correction. The first holds the held plan's correction in
+The record is now `MEWF`: `MEWE` (below) with ten more words before the
+checksum, for mid-fill correction and blend uncertainty. The first holds the held plan's correction in
 its low 8 bits (bit 0 on, bit 1 entered but to be entered again, then two bits
 each for how to finish and which fuels are left), from bit 8 the same mark as
 History's for the fill not in it yet, and from bit 16 two bits for each History
 entry (0 the plan's amounts, 1 adjusted, 2 entered). Four words follow in
 thousandths of a liter: flex and gasoline entered so far, then flex and gasoline
-still to add. The last three are reserved and must be zero. A `MEWE` record
-loads with no correction.
+still to add. Then one word for each station's pump ranges and one for the
+ranges the held or last plan was made with, each four bytes (gasoline lowest and
+highest, flex lowest and highest; percent plus 1, 0 when not set). The last word
+is 1 when Blend uncertainty is on. A `MEWE` record loads with no correction, no
+ranges and Blend uncertainty off.
 
 After 0.5.0-beta.2 the record first became `MEWE`: `MEWD` with four
 more words before the checksum. The first holds three flags (Tank size
