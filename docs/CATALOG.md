@@ -1,0 +1,53 @@
+# NBTFoundry's community catalog
+
+How MEthanol is released through [NBTFoundry's community catalog](https://github.com/NBTFoundry/community-apps). NBTFoundry builds the app from a pinned commit of this repository and signs it with its own key, so it installs on any car with NBT Manager and no developer key. Checked 2026-12-22 against community-apps `688b9b1` and NBT Manager `ebb10d6`, the release workflow it uses.
+
+## The entry
+
+A submission is a pull request to community-apps that adds `apps/methanol.json`:
+
+```json
+{
+  "repository": "anonpug/MEthanol-NBT-Manager",
+  "commit": "<the 40-digit commit to build>",
+  "version": "1.0.0",
+  "sdk": "c3399906da518ff4d2f926921561b990761aa5e0",
+  "build": "make -j\"$(nproc)\" check-native BUILD_DIR=build",
+  "payload": "build/methanol",
+  "name": "MEthanol",
+  "summary": "Plans ethanol blends: how much gasoline and flex fuel to add for a target like E40, from the car's fuel level and the engine's ethanol reading.",
+  "license": "MPL-2.0 AND MIT",
+  "category": "tool"
+}
+```
+
+- `sdk` must be the commit in `tools/check_build.py`.
+- `version` is `X.Y.Z` with no suffix. The catalog makes the package sequence from it (1.0.0 is 1000000).
+- `release/notes/X.Y.Z.md` tops the release page, and `release/icon.png` is the catalog's icon.
+- `BUILD_DIR=build` matters once the original NBT is included: the catalog reruns the same command with `QNX_CPU=x86` and takes the program from the same path, while the Makefile's default there is `build-x86`.
+
+**Original NBT:** adding `"x86": true` also publishes that package. It builds and packages correctly this way, but MEthanol has never run on an original NBT, so it is left out until someone has tried it on one. Adding it later needs a new version number.
+
+## Before each submission
+
+1. The version has been tried on a car.
+2. `release/notes/X.Y.Z.md` and the changelog are on `main`, and the Tests workflow passed for the app code.
+3. In a community-apps checkout with the entry added, their own checks pass:
+
+   ```sh
+   python3 -B -I tools/check_entries.py --reserved /path/to/NBTFoundry.github.io/apps.json --only methanol >matrix.json
+   python3 -B -I tools/scan_sources.py --work /tmp/scan @matrix.json
+   ```
+
+An update is another pull request that changes `commit` and raises `version`. Every catalog release starts as a beta, whatever its number, until an NBTFoundry maintainer marks it stable.
+
+## Moving from a developer-signed beta
+
+NBT Manager updates an app only with packages signed by the key that first installed it. The catalog's key is not the key the 0.x betas were signed with, so the catalog version can't install over a beta. The beta has to be uninstalled first, and that erases the app's data folder: settings, pump stations and History. NBT Manager has no backup or export of that folder, and there is no supported way to carry it over.
+
+1. Finish any open fill, so no recipe is held.
+2. Write down, or photograph: Tank size, Units, Max blend and the source settings (**Tank**); each station's pump values and ranges (**Pump fuel**); fill type and tolerance (**Plan**); accent and target buttons (**Display**); and **History**, which can't be entered again.
+3. Wait until the catalog version is available to install, then uninstall the beta in NBT Manager.
+4. Install MEthanol from the phone app's Apps tab, approve its permissions, and enter the settings again.
+
+The same applies in the other direction, so after 1.0.0 stay with one signing key.
