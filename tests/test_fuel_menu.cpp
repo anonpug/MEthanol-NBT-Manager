@@ -291,10 +291,12 @@ struct Dial {
   }
 };
 
-// A store as most tests use it: Tank size and Max blend already confirmed
-// (a first run or an unusable save asks for them; see review_g2_f9_*).
+// A store as most tests use it: Tank size, Max blend and the pump blends
+// already confirmed (a first run or an unusable save asks for them; see
+// review_g2_f9_* and fresh_install_confirms_both_pumps).
 static void attach(Dial& d, MemoryStore* store) {
   d.ui.use_store(store);
+  d.ui.confirm_pumps();
   if (d.ui.setup_pending()) { const int before = store->saves; d.ui.confirm_setup(); store->saves = before; }  // tests count their own saves
 }
 
@@ -711,10 +713,10 @@ void engine_without_mhd() {
 void engine_own_value_is_named() {
   FakeEngine engine; Dial d(&engine);
   d.feed.set(1, 30); engine.r.source = methanol::engine::Source::Bmw; engine.set(10); now += 1000;
-  assert(same(d.dashboard().ethanol, "E10") && same(d.dashboard().footer, "Engine's own ethanol, not MHD's: check it"));
+  assert(same(d.dashboard().ethanol, "E10") && same(d.dashboard().footer, "Not MHD's ethanol: set Manual (Tank page)."));
   d.capture_dashboard("dashboard-engine-own");
   methanol::PhonePage page; d.ui.phone_page(page);
-  assert(same(phone_row(page, "Ethanol"), "Ethanol in tank: E10, the engine's own value, not MHD's: check it"));
+  assert(same(phone_row(page, "Ethanol"), "Ethanol in tank: E10, the engine's own value, not MHD's: not used"));
   d.open(FuelMenu::Tank); d.capture("tank-engine-own");
   assert(d.ui.ethanol() == FuelMenu::Ethanol::Ready && same(d.value("Ethanol in tank"), "E10"));
   // MHD answers after all: its value counts from here, once it has held.
@@ -722,6 +724,53 @@ void engine_own_value_is_named() {
   assert(same(d.dashboard().footer, "Waiting for a steady E% from the engine"));
   drive(d, engine, 10, 31000);
   assert(same(d.dashboard().footer, "Ethanol from engine, fuel level from car"));
+}
+
+static void partial(Dial& d, double target, double liters);
+static void press_fuel(Dial& d);
+static bool plans(Dial& d);
+
+// An engine without a working ethanol sensor can report a fixed, wrong number,
+// so its own value never makes a recipe, however steady: not on the dashboard,
+// the Plan page or the phone. Manual, entered by the driver, does; so does
+// MHD's value, the control.
+void engine_own_value_makes_no_recipe() {
+  using methanol::engine::Source;
+  const Source all[] = {Source::Bmw, Source::Obd, Source::Mhd};
+  for (Source source : all) {
+    FakeEngine engine; Dial d(&engine);
+    engine.r.source = source; d.feed.set(1, 20); engine.set(10); now += 1000; d.dashboard();
+    partial(d, 30, 20);
+    drive(d, engine, 10, 600000);
+    const bool mhd = source == Source::Mhd;
+    assert(plans(d) == mhd);
+    methanol::PhonePage page; d.ui.phone_page(page);
+    assert(!mhd == (phone_row(page, "Flex fuel") == NULL));
+    d.open(FuelMenu::Plan); assert(d.has("Done fueling: update tank") == mhd);
+    press_fuel(d); assert(d.ui.plan_held() == mhd);
+    if (mhd) continue;
+    assert(same(d.dashboard().reason, "Enter ethanol") && same(d.dashboard().reason_detail, "Set Manual on Tank page"));
+    d.open(FuelMenu::Tank); d.press("Ethanol source");
+    assert(!plans(d));                                                   // Manual, nothing entered: its value isn't taken over
+    d.open(FuelMenu::Tank); d.press("Ethanol in tank"); d.turn(5); d.key(kNavSelect);
+    assert(same(d.dashboard().ethanol, "E15") && plans(d));
+    d.open(FuelMenu::Tank); d.press("Ethanol source"); assert(!plans(d));  // back to Auto: not used again
+  }
+}
+
+// A plan made with MHD's value and held stays usable if the engine then
+// answers only with its own; the next recipe doesn't use that value.
+void engine_own_value_after_a_held_plan() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000; d.dashboard();
+  partial(d, 30, 20); press_fuel(d); assert(d.ui.plan_held());
+  engine.r.source = methanol::engine::Source::Bmw;
+  drive(d, engine, 10, 5000);
+  assert(d.ui.plan_held() && !same(d.dashboard().flex, "--"));
+  press_fuel(d); assert(!d.ui.plan_held());
+  now += 1000; d.feed.set(2, 40); settle(d, &engine);
+  drive(d, engine, 30, 900000);
+  assert(!plans(d) && d.ui.model().prefs().history[0].status != ME_FILL_VERIFIED);
 }
 
 // The engine thread can store an answer just after the menu read its clock.
@@ -1916,6 +1965,9 @@ void review_f8_messages_fit_each_screen() {
       "Less fuel than the plan: enter Ethanol in tank.", "More fuel than the plan: enter Ethanol in tank.",
       "Less fuel than the plan: waiting for ethanol.", "More fuel than the plan: waiting for ethanol.",
       "The car reported more fuel: enter Fuel in tank.", "No fuel added: planning from the tank as it is.",
+      "Confirm both pump blends (Pump fuel page).", "Confirm Gasoline pump (Pump fuel page).",
+      "Confirm Flex fuel pump (Pump fuel page).", "Not MHD's ethanol: set Manual (Tank page).",
+      "Station 2: confirm both pump blends.",
       "Confirm Tank size (Tank page).", "Confirm Max blend (Tank page).", "Page changed: check and press again.",
       "Fill not checked: E% source changed.",
       "Enter the pumped amounts again: Plan page.", "Corrected: add these amounts, then Fill done",
@@ -6094,14 +6146,12 @@ void review_b2_03_mhd_is_asked_again() {
 void review_b2_04_two_sources_never_verify() {
   for (int change = 0; change < 2; ++change) {
     FakeEngine engine; Dial d(&engine);
-    engine.r.source = methanol::engine::Source::Bmw;
     auto_partial_done(d, engine);
     now += 1000; d.feed.set(2, 40); engine.set(10); settle(d, &engine);
-    if (change) engine.r.source = methanol::engine::Source::Mhd;
-    drive(d, engine, 25, 200000);
-    if (change) assert(!plans(d));                                       // 5 min: nothing to compare it with
-    drive(d, engine, 25, 300000);
-    assert(plans(d) == true && same(d.dashboard().ethanol, "E25"));
+    if (change) engine.r.source = methanol::engine::Source::Bmw;
+    drive(d, engine, 25, 500000);
+    assert(plans(d) == !change &&                                        // the engine's own value makes no recipe
+            same(d.dashboard().ethanol, "E25"));
     const me_prefs& p = d.ui.model().prefs();
     assert((p.history[0].status == ME_FILL_VERIFIED) == !change);
     assert((d.ui.extras().suggest_flex >= 0) == !change && d.ui.extras().check == 0);
@@ -6144,7 +6194,7 @@ void review_b2_05_old_defaults_are_confirmed_once() {
       d.dashboard();
     }
     relabel(store, "MEWD", 0xffffffffu);
-    FakeEngine engine; Dial d(&engine); d.ui.use_store(&store);
+    FakeEngine engine; Dial d(&engine); d.ui.use_store(&store); d.ui.confirm_pumps();
     d.feed.set(1, 20); engine.set(10); now += 1000;
     assert(d.ui.restored() && d.ui.model().prefs().target == 30 && d.ui.model().prefs().fill == 20);  // all kept
     assert(d.ui.setup_pending() == (own != 3));
@@ -6417,7 +6467,7 @@ void review_g2_f9_unconfirmed_setup_holds_plans() {
     if (kind == 2) { Dial s(&engine); attach(s, &store); s.open(FuelMenu::Tank); s.press("Units"); }
     const std::vector<unsigned char> before = store.bytes;
     for (int launch = 0; launch < 2; ++launch) {  // a restart before confirming asks again
-      Dial d(&engine); d.ui.use_store(&store);
+      Dial d(&engine); d.ui.use_store(&store); d.ui.confirm_pumps();
       assert(d.ui.setup_pending() == (kind != 2));
       d.feed.set(1, 20); engine.set(10); now += 1000; d.dashboard();
       partial(d, 30, 20); now += 1000; engine.set(10); d.dashboard();
@@ -6427,7 +6477,7 @@ void review_g2_f9_unconfirmed_setup_holds_plans() {
       assert(store.bytes == before);
     }
     if (kind == 2) continue;
-    Dial d(&engine); d.ui.use_store(&store);
+    Dial d(&engine); d.ui.use_store(&store); d.ui.confirm_pumps();
     d.feed.set(1, 20); engine.set(10); now += 1000; d.dashboard();
     partial(d, 30, 20);
     d.open(FuelMenu::Tank); d.press("Tank size"); d.key(kNavSelect);
@@ -6441,6 +6491,68 @@ void review_g2_f9_unconfirmed_setup_holds_plans() {
   }
 }
 
+// A fresh install, opened in the planner before and after its pump blends are
+// confirmed. Tank size and Max blend are done and both readings are there, so
+// the default pump blends are all that is missing: no recipe on the dashboard,
+// the Plan page or the phone, and nothing to hold or record, until the driver
+// has entered or confirmed both (turned or not, in either order). A restart in
+// between keeps the one confirmed and asks for the other.
+void fresh_install_confirms_both_pumps() {
+  for (int way = 0; way < 4; ++way) {  // bit 0: flex first; bit 1: values turned, not only confirmed
+    MemoryStore store; FakeEngine engine;
+    const char* const rows[2] = {way & 1 ? "Flex fuel pump" : "Gasoline pump", way & 1 ? "Gasoline pump" : "Flex fuel pump"};
+    const auto none = [](Dial& d) {
+      drive(d, *d.engine_feed, 10, 31000);
+      methanol::Dashboard x = d.dashboard();
+      assert(same(x.flex, "--") && same(x.gas, "--") && same(x.total, "--"));
+      methanol::PhonePage page; d.ui.phone_page(page);
+      assert(!phone_row(page, "Flex fuel") && !phone_row(page, "E40"));
+      d.open(FuelMenu::Plan);
+      assert(!d.has("Done fueling: update tank") && !d.has("Start fueling: hold plan"));
+      press_fuel(d); assert(!d.ui.plan_held() && d.ui.model().prefs().history_count == 0);
+    };
+    {
+      Dial d(&engine); d.ui.use_store(&store);
+      d.feed.set(1, 20); engine.set(10); now += 1000; d.dashboard();
+      partial(d, 30, 20);
+      d.open(FuelMenu::Tank); d.press("Tank size"); d.key(kNavSelect);
+      d.press("Max blend (tune)"); d.key(kNavSelect);
+      assert(!d.ui.setup_pending() && d.ui.pumps_pending() && same(d.ui.notice(), "Confirm both pump blends (Pump fuel page)."));
+      none(d);                                                           // before
+      assert(same(d.dashboard().reason, "Confirm pumps") &&
+             same(d.dashboard().footer, "Confirm both pump blends (Pump fuel page)."));
+      if (!way) d.capture_dashboard("dashboard-confirm-pumps");
+      d.open(FuelMenu::Pumps);
+      assert(same(d.value("Gasoline pump"), "E10: confirm") && same(d.value("Flex fuel pump"), "E75: confirm"));
+      if (!way) d.capture("pump-confirm");
+      d.press(rows[0]); d.key(kNavBack); assert(same(d.ui.notice(), "Not changed.") && d.ui.pumps_pending());
+      none(d); assert(same(d.dashboard().reason, "Confirm pumps"));  // looked at, not confirmed
+      d.open(FuelMenu::Pumps); d.press(rows[0]); if (way & 2) d.turn(1); d.key(kNavSelect);
+      assert(d.ui.pumps_pending());
+      none(d);                                                           // one of two
+      assert(same(d.dashboard().reason, way & 1 ? "Confirm gas pump" : "Confirm flex pump"));
+    }
+    Dial d(&engine); d.ui.use_store(&store);
+    d.feed.set(1, 20); engine.set(10); now += 1000; d.dashboard();
+    assert(!d.ui.setup_pending() && d.ui.pumps_pending());
+    none(d);                                                             // a restart confirms nothing
+    assert(same(d.dashboard().footer, way & 1 ? "Confirm Gasoline pump (Pump fuel page)." : "Confirm Flex fuel pump (Pump fuel page)."));
+    d.open(FuelMenu::Pumps); d.press(rows[1]); if (way & 2) d.turn(1); d.key(kNavSelect);
+    assert(!d.ui.pumps_pending() && same(d.ui.notice(), "Saved."));
+    drive(d, engine, 10, 5000);
+    assert(plans(d));                                                    // after
+    d.open(FuelMenu::Plan); assert(d.has("Done fueling: update tank"));
+    // Another station's pumps are defaults of their own.
+    d.open(FuelMenu::Pumps); d.press("Pump station");
+    assert(d.ui.pumps_pending() && !plans(d) && same(d.dashboard().reason, "Confirm pumps"));
+    d.open(FuelMenu::Pumps); d.press("Pump station"); d.press("Pump station");
+    assert(!d.ui.pumps_pending() && plans(d));                           // back at station 1
+    Dial r(&engine); r.ui.use_store(&store);
+    assert(!r.ui.setup_pending() && !r.ui.pumps_pending());              // asked once
+    press_fuel(d); assert(d.ui.plan_held());
+  }
+}
+
 // Tank size and Max blend confirmed as they are (nothing else changed) are
 // written: the next launch doesn't ask again, on a first run or after a
 // damaged save.
@@ -6448,7 +6560,7 @@ void unchanged_setup_is_saved() {
   for (int damaged = 0; damaged < 2; ++damaged) {
     MemoryStore store;
     if (damaged) store.bytes.assign(methanol::Workspace::PreferenceBytes, 0x5a);
-    Dial d; d.ui.use_store(&store); assert(d.ui.setup_pending());
+    Dial d; d.ui.use_store(&store); d.ui.confirm_pumps(); assert(d.ui.setup_pending());
     d.open(FuelMenu::Tank); d.press("Tank size"); d.key(kNavSelect);
     assert(store.saves == 0);
     d.press("Max blend (tune)"); d.key(kNavSelect);
@@ -7293,6 +7405,7 @@ int main(int argc, char** argv) {
   RUN(live_redraw_key);
   RUN(settings_are_kept);
   RUN(engine_answers); RUN(engine_without_mhd); RUN(engine_own_value_is_named);
+  RUN(engine_own_value_makes_no_recipe); RUN(engine_own_value_after_a_held_plan); RUN(fresh_install_confirms_both_pumps);
   RUN(engine_answer_after_clock);
   RUN(hold_plan_while_fueling);
   RUN(dashboard_fueling_button);

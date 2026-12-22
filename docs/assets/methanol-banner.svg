@@ -2,8 +2,8 @@
 <title id="title">MEthanol for NBT Manager</title><desc id="desc">The graphite and cyan MEthanol dashboard styling with a segmented gauge.</desc>
 <rect x="1" y="1" width="1278" height="248" rx="8" fill="#0d1013" stroke="#3f484f" stroke-width="2"/>
 <rect x="36" y="32" width="1208" height="186" rx="5" fill="#1a1f23" stroke="#3f484f"/>
-<g transform="translate(64 58)"><path d="M15 0h13L14 32H1z" fill="#63b8ed"/><path d="M33 0h13L32 32H19z" fill="#18539a"/><path d="M51 0h13L50 32H37z" fill="#ed3638"/></g>
-<g font-family="Arial, sans-serif"><text x="142" y="85" fill="#eff3f7" font-size="34" font-weight="700">MEthanol</text>
+<g transform="translate(64 58)"><rect width="32" height="32" rx="6" fill="#ff5500"/><path d="M9 6h15v4H13v4h9v4h-9v4h11v4H9z" fill="#fff"/></g>
+<g font-family="Arial, sans-serif"><text x="108" y="85" fill="#eff3f7" font-size="34" font-weight="700">MEthanol</text>
 <text x="63" y="146" fill="#eff3f7" font-size="39" font-weight="700">Plan your blend</text>
 <text x="65" y="184" fill="#a6b0b9" font-size="22">NBT Manager · iDrive 6</text>
 <text x="1060" y="144" text-anchor="middle" fill="#eff3f7" font-size="47" font-weight="700">E%</text></g>

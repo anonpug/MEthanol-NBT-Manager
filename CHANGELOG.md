@@ -6,7 +6,14 @@ Release history for MEthanol for iDrive 6, newest first. For package hashes, bui
 
 The first official release, for NBTFoundry's community catalog, for NBT Evo and the original NBT. **Not fully tested yet:** it has not had a full test in a car, and MEthanol has never been run on an original NBT. Please [open an issue](https://github.com/anonpug/MEthanol-NBT-Manager/issues) for any problem.
 
-- The app is the same as 0.5.0-beta.5.
+Changes since 0.5.0-beta.5, all from NBTFoundry's review:
+
+- **Both pump blends must be confirmed before a recipe.** A new install used the default E10 and E75 without asking. Now each pump station's **Gasoline pump** and **Flex fuel pump** must be entered or confirmed once (Pump fuel page).
+- **The engine's own ethanol value no longer makes a recipe.** Without MHD, that value can be fixed and wrong on a car without a working ethanol sensor. It is still shown; set **Ethanol source** to **Manual** and enter the tank's blend to get a recipe. Nothing changes with MHD.
+- **New mark beside the name:** the app icon's orange tile with an E replaces the three slanted bars.
+
+Installing:
+
 - NBTFoundry builds and signs it, so no developer key is needed.
 - It can't install over a 0.x beta, which has a different signing key. Uninstall the beta first; that erases its settings and History ([how to move](docs/CATALOG.md#moving-from-a-developer-signed-beta)).
 

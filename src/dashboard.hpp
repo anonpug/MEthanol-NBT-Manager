@@ -57,7 +57,7 @@ struct Dashboard {
 namespace dash_art {
 static const uint32_t border = 0x3f484f, cyan = 0x74cdef;
 struct Bounds { int x, y, w, h; };
-constexpr Bounds logo = {36, 14, 56, 24}, gauge = {120, 96, 216, 184};
+constexpr Bounds logo = {36, 14, 26, 26}, gauge = {120, 96, 216, 184};
 
 inline double scale_for(int32_t w, int32_t h) {
   const double sx = w / 1280.0, sy = h / 480.0;
@@ -78,7 +78,7 @@ inline nbt::ui::Fonts layout_fonts(bool compact, const nbt::ui::Fonts& fallback)
   return out;
 }
 
-// Two bounded paint objects replace the 36 logo slices and 126 gauge dots.
+// Two bounded paint objects replace the logo pieces and 126 gauge dots.
 // Use LVGL's native (anti-aliased) fill, not a bitmap or a second framebuffer.
 // Both fills respect the renderer's clips and keep their original stacking order.
 inline void paint(lv_event_t* e) {
@@ -101,11 +101,14 @@ inline void paint(lv_event_t* e) {
     if (a.x2 >= a.x1 && a.y2 >= a.y1) lv_draw_fill(layer, &fill, &a);
   };
   if (!ticks) {
-    static const uint32_t stripes[] = {0x63b8ed, 0x18539a, 0xed3638};
-    for (int i = 0; i < 3; ++i) {
-      fill.color = lv_color_hex(stripes[i]);
-      for (int row = 0; row < 24; row += 2) draw(49 + 15 * i - row / 2, 14 + row, 11, 2);
-    }
+    // The app icon's tile and "E", in its orange whatever the accent.
+    fill.color = lv_color_hex(0xff5500);
+    fill.radius = px(5);
+    draw(36, 14, 26, 26);
+    fill.color = lv_color_hex(0xffffff);
+    fill.radius = 0;
+    draw(43, 19, 4, 16);
+    draw(43, 19, 12, 3); draw(43, 25.5, 10, 3); draw(43, 32, 12, 3);
     return;
   }
   // Start at 135 degrees. Rotate once per mark by 270/41 degrees instead of
@@ -192,7 +195,7 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
                        px(b.x + b.w) - px(b.x), px(b.y + b.h) - px(b.y), marks) && ok;
   };
   art(dash_art::logo, -1);
-  text(100, 27, 440, "MEthanol", ff.item, white, LV_TEXT_ALIGN_LEFT);
+  text(74, 27, 440, "MEthanol", ff.item, white, LV_TEXT_ALIGN_LEFT);
   // Let the source/mode line use more of the empty space after the wordmark.
   // Keep the previous pixel-rounded right edge, including at fractional scales.
   if (d.info) {
