@@ -2,6 +2,12 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## Unreleased
+
+- **Faster response to the knob:** turns and presses are handled as they come.
+- **Screens no longer keep an old message.** The dashboard could still say *Level still settling* when it was already waiting for the ethanol reading. The Tank page could name the wrong source for the engine's ethanol value. The correction review could miss that the car's level shows more fuel than was entered.
+- **Five texts that were cut off** on 800x480 screens are shorter.
+
 ## [0.5.0-beta.4](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.5.0-beta.4)
 
 Package sequence: **40**. NBT Evo package SHA-256 `710d81a573f6c1fa061b9b70bfe4d440474147c054cc1caca95f92fceb1ae341`; original NBT package SHA-256 `c26a940823f526b125bc7f6b76a0ce01aeff0c27bfa0bdd6b7c580634198cadb`. Not yet tested on the car.
