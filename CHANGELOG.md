@@ -2,6 +2,14 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## 1.0.0
+
+The first official release, for NBTFoundry's community catalog, for NBT Evo and the original NBT. **Not fully tested yet:** it has not had a full test in a car, and MEthanol has never been run on an original NBT. Please [open an issue](https://github.com/anonpug/MEthanol-NBT-Manager/issues) for any problem.
+
+- The app is the same as 0.5.0-beta.5.
+- NBTFoundry builds and signs it, so no developer key is needed.
+- It can't install over a 0.x beta, which has a different signing key. Uninstall the beta first; that erases its settings and History ([how to move](docs/CATALOG.md#moving-from-a-developer-signed-beta)).
+
 ## [0.5.0-beta.5](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.5.0-beta.5)
 
 Package sequence: **41**. NBT Evo package SHA-256 `585d2dedd3b9b40372ed4cd3238d996d1e02419b96f162605c40b003f2f0faf0`; original NBT package SHA-256 `55154ae4538b5cc204b29270809af4fa655ec105d5c2b05021ce49f44a0b2376`. Not yet tested on the car.
