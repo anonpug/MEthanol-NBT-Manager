@@ -45,7 +45,7 @@ This builds `build/methanol`, the native QNX program that is packaged for the ca
 
 Since the release after 0.5.0-beta.4, GitHub builds both car programs and the owner's PC only checks, packages and signs them. The signing key never leaves that PC and is never given to GitHub.
 
-Every push to `main` runs the [Tests workflow](../.github/workflows/test.yml). It keeps the two unsigned programs with their checksums as the artifact `car-programs-<commit>` for 90 days, and once **all** its tests pass, GitHub signs a record of the commit and workflow that built them. If the commit has no such run, start the workflow by hand on `main` (`workflow_dispatch`).
+Every push to `main` that changes more than documentation runs the [Tests workflow](../.github/workflows/test.yml). It keeps the two unsigned programs with their checksums as the artifact `car-programs-<commit>` for 90 days, and once **all** its tests pass, GitHub signs a record of the commit and workflow that built them. A change to only `docs/` or `.md` files runs no tests and builds nothing, because neither the tests nor the programs read them. So release from the app commit that was tested, merge the release notes after it, and tag that merge; no second wait for tests is needed. If an app commit has no run, start the workflow by hand on `main` (`workflow_dispatch`).
 
 On the signing PC, in a fresh clone at the commit being released, with the GitHub CLI signed in:
 

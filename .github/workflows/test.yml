@@ -12,10 +12,14 @@
 # packages itself (docs/DEVELOPMENT.md "Release from a cloud build").
 name: Tests
 
+# A change to only documentation runs nothing: no test or program reads it. A
+# release is built from the last commit that did run.
 on:
   pull_request:
+    paths-ignore: ['docs/**', '**.md']
   push:
     branches: [main]
+    paths-ignore: ['docs/**', '**.md']
   workflow_dispatch:
 
 permissions:
