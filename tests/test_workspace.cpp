@@ -77,6 +77,41 @@ int main() {
   const bool entered = w.prefs().ethanol_manual && w.state.manual_ethanol_set;
   assert(restored.saved_ethanol(&kept) == entered && (!entered || kept == w.state.manual_ethanol));
 
+  {  // MEWE's words: confirmations, where each ethanol value came from, the
+     // accepted blend and the level since. A record that breaks them is refused.
+    Workspace a = w;
+    Workspace::Extras x = a.extras();
+    x.check_from = Workspace::FromMhd; x.prev_from = Workspace::FromBmw;
+    a.set_extras(x);
+    Workspace::FillMemo m = a.fill_memo();
+    m.tank_confirmed = true; m.unlogged = true;
+    m.e_ref_from = Workspace::FromObd; m.owed_from = Workspace::ByHand; m.settled_from = Workspace::FromMhd;
+    m.settled = 41; m.settled_low = 12.345;
+    a.set_fill_memo(m);
+    unsigned char rec[Workspace::PreferenceBytes], again[Workspace::PreferenceBytes];
+    assert(a.encode(rec, sizeof rec) && !memcmp(rec, "MEWE", 4));
+    Workspace b;
+    assert(b.decode(rec, sizeof rec));
+    const Workspace::FillMemo& n = b.fill_memo();
+    assert(n.v14 && n.v13 && n.tank_confirmed && !n.max_confirmed && n.unlogged);
+    assert(b.extras().check_from == Workspace::FromMhd && b.extras().prev_from == Workspace::FromBmw);
+    assert(n.e_ref_from == Workspace::FromObd && n.owed_from == Workspace::ByHand && n.plan_from == Workspace::Unknown &&
+           n.settled_from == Workspace::FromMhd);
+    assert(n.settled == 41 && n.settled_low > 12.3449 && n.settled_low < 12.3451);
+    assert(b.encode(again, sizeof again) &&
+           !memcmp(rec + Workspace::MewDBytes - 4, again + Workspace::MewDBytes - 4, Workspace::MewEWords * 4));
+    const struct { unsigned at; unsigned char value; } bad[] = {
+        {0, 0x0f}, {1, 0x51}, {3, 0xf0}, {7, 0x7f}, {11, 0x7f}, {12, 1}};
+    for (const auto& c : bad) {
+      memcpy(again, rec, sizeof rec);
+      again[Workspace::MewDBytes - 4 + c.at] = c.value;
+      uint32_t sum = 2166136261u;
+      for (unsigned i = 0; i < sizeof again - 4; ++i) { sum ^= again[i]; sum *= 16777619u; }
+      for (unsigned i = 0; i < 4; ++i) again[sizeof again - 4 + i] = static_cast<unsigned char>(sum >> (i * 8));
+      assert(!Workspace().decode(again, sizeof again));
+    }
+  }
+
   // The previous wrapped record (MEW1: no tank ethanol) still decodes.
   unsigned char legacy[Workspace::LegacyPreferenceBytes];
   assert(w.encode(bytes, sizeof bytes));

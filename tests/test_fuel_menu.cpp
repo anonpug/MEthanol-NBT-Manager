@@ -114,6 +114,10 @@ static bool last_plan(const methanol::Dashboard& x) {
 struct FakeEngine : methanol::EthanolFeed {
   methanol::engine::Reading r;
   int asks = 0;
+  // Most tests start in a car whose blend the app has already accepted: the
+  // first page or dashboard drawn after the first reading is preceded by 31 s
+  // of it (Dial::warm). A test of the start itself clears this.
+  bool warm = true;
   methanol::engine::Reading latest() override { ++asks; return r; }
   void set(unsigned percent) {
     r.status = methanol::engine::Status::Ok; r.percent = percent; r.at = now; ++r.sequence;
@@ -181,19 +185,30 @@ static void phone_matches(FuelMenu& ui, const methanol::Dashboard& d) {
 }
 
 struct Dial {
+  FakeEngine* engine_feed;
   FakeFeed feed;
   FuelMenu ui;
   Page page;
   PageRenderer renderer;
   std::vector<unsigned char> pixels;
   Frame frame;
-  explicit Dial(methanol::EthanolFeed* engine = NULL)
-      : ui(clock_ms, &feed, engine), pixels(1280 * 480 * 4), frame{pixels.data(), 1280, 480, 1280 * 4} {}
+  explicit Dial(FakeEngine* engine = NULL)
+      : engine_feed(engine), ui(clock_ms, &feed, engine), pixels(1280 * 480 * 4), frame{pixels.data(), 1280, 480, 1280 * 4} {}
+  void warm() {
+    if (!engine_feed || !engine_feed->warm || engine_feed->r.status != methanol::engine::Status::Ok) return;
+    engine_feed->warm = false;
+    for (int i = 0; i < 31; ++i) {
+      now += 1000; engine_feed->set(engine_feed->r.percent);
+      methanol::Dashboard d("--", "--", "--", "--", "--", "--", "--", 0, -1, true);
+      ui.update_dashboard(d);
+    }
+  }
   void draw() {
+    warm();
     page = Page(); ui.render(page);
     renderer.invalidate(); assert(renderer.render(page, frame));
   }
-  void open(FuelMenu::Screen s) { ui.open(s); draw(); }
+  void open(FuelMenu::Screen s) { ui.open(s); draw(); present_page(ui, 0); }
   void key(NavKey k, uint64_t gap = 200) {
     now += gap;
     const NavEvent ev = {k, 0, 0};
@@ -223,6 +238,7 @@ struct Dial {
     Item item = {}; page.items->get(i, item); return item.value ? item.value : "";
   }
   void press(const char* label) {
+    draw(); present_page(ui, 0);  // this page is the one on screen when the driver looks for the row
     const size_t i = row(label);
     if (i >= page.item_count()) fprintf(stderr, "no row \"%s\" on this page\n", label);
     assert(i < page.item_count());
@@ -231,6 +247,7 @@ struct Dial {
   }
   void turn(int clicks) { for (int i = 0; i < (clicks < 0 ? -clicks : clicks); ++i) key(clicks < 0 ? kNavPrev : kNavNext); }
   methanol::Dashboard dashboard() {
+    warm();
     methanol::Dashboard d("--", "--", "--", "--", "--", "--", "--", 0, -1, true);
     ui.update_dashboard(d); present(ui, 0); phone_matches(ui, d); return d;
   }
@@ -698,7 +715,10 @@ void engine_own_value_is_named() {
   assert(same(phone_row(page, "Ethanol"), "Ethanol in tank: E10, the engine's own value, not MHD's: check it"));
   d.open(FuelMenu::Tank); d.capture("tank-engine-own");
   assert(d.ui.ethanol() == FuelMenu::Ethanol::Ready && same(d.value("Ethanol in tank"), "E10"));
+  // MHD answers after all: its value counts from here, once it has held.
   engine.r.source = methanol::engine::Source::Mhd; now += 1000; engine.set(10);
+  assert(same(d.dashboard().footer, "Waiting for a steady E% from the engine"));
+  drive(d, engine, 10, 31000);
   assert(same(d.dashboard().footer, "Ethanol from engine, fuel level from car"));
 }
 
@@ -833,7 +853,8 @@ void dashboard_save_warning() {
   Dial d(&engine);
   MemoryStore store;
   attach(d, &store);
-  d.feed.set(1, 20); engine.set(10); now += 1000;
+  d.feed.set(1, 20); engine.set(10); now += 1000; d.dashboard();
+  store.saves = 0;  // the accepted blend was saved; count from here
   store.next = methanol::SettingsStore::Saved::Failed;
   assert((d.dashboard(), d.ui.dashboard_event(kNavSelect)) && d.ui.model().prefs().target == 30 && store.saves == 1);
   assert(same(d.dashboard().footer, "Changed, but not saved on the head unit."));
@@ -865,7 +886,8 @@ void dashboard_save_warning() {
 // Display page stops saying settings could not be saved.
 void save_line_clears_on_revert() {
   FakeEngine engine; Dial d(&engine); MemoryStore store; attach(d, &store);
-  d.feed.set(1, 20); engine.set(10); now += 1000;
+  d.feed.set(1, 20); engine.set(10); now += 1000; d.dashboard();
+  store.saves = 0;  // the accepted blend was saved; count from here
   d.open(FuelMenu::Plan); d.press("Target blend"); d.turn(1); d.key(kNavSelect);
   assert(store.saves == 1 && same(d.ui.save_line(), "Settings are kept between launches."));
   store.next = methanol::SettingsStore::Saved::Failed;
@@ -1039,6 +1061,7 @@ void accidental_start_and_done() {
     (fresh.dashboard(), fresh.ui.dashboard_event(kNavSelect));
     const methanol::Dashboard y = fresh.dashboard();
     assert(same(x.flex, y.flex) && same(x.gas, y.gas) && same(x.total, y.total));
+    now += 1000; engine.set(10); d.dashboard();                      // read meanwhile
     (d.dashboard(), d.ui.dashboard_event(kNavSelect));                              // Start fill holds it
     assert(d.ui.plan_held() && same(d.dashboard().flex, x.flex));
   }
@@ -1210,16 +1233,16 @@ void after_fill_level_cases() {
 
 // Start fill and Fill done never act on a level the planner hasn't taken yet.
 void presses_wait_for_a_pending_level() {
-  {  // a new 25 L arrives in the millisecond of the last value fed
+  {  // a new 15 L arrives in the millisecond of the last value fed
     FakeEngine engine; Dial d(&engine);
     d.feed.set(1, 20); engine.set(10); now += 1000;
     for (int i = 0; i < 4; ++i) d.ui.dashboard_event(kNavNext);
     now += 6000; engine.set(10); d.dashboard();   // feeds the 20 L resend at this ms
-    d.feed.set(5, 25);
+    d.feed.set(5, 15);  // fuel used: a rise would be a refill nobody logged
     (d.dashboard(), d.ui.dashboard_event(kNavSelect));             // Start fill in the same ms
     assert(!d.ui.plan_held() && same(d.dashboard().footer, "Fuel level just changed. Press again."));
     now += 1000; engine.set(10);
-    assert(same(d.dashboard().remaining, "6.60 gal  (42%)"));  // the 25 L is in now
+    assert(same(d.dashboard().remaining, "3.96 gal  (25%)"));  // the 15 L is in now
     (d.dashboard(), d.ui.dashboard_event(kNavSelect));
     assert(d.ui.plan_held());
   }
@@ -1377,7 +1400,8 @@ void saved_only_when_written() {
   FakeEngine engine;
   {
     Dial d(&engine); MemoryStore store; attach(d, &store);
-    d.feed.set(1, 20); engine.set(10); now += 1000;
+    d.feed.set(1, 20); engine.set(10); now += 1000; d.dashboard();
+    store.saves = 0;  // the accepted blend was saved; count from here
     store.next = methanol::SettingsStore::Saved::Failed;
     d.open(FuelMenu::Plan); d.press("Target blend"); d.turn(1); d.key(kNavSelect);
     assert(store.saves == 1 && same(d.ui.notice(), "Changed, but not saved on the head unit."));
@@ -1704,7 +1728,7 @@ void engine_ethanol_settings() {
     d.open(FuelMenu::Tank);
     d.press("Ethanol source");
     d.press("Ethanol in tank"); d.turn(5); d.key(kNavSelect);
-    assert(same(d.value("Ethanol in tank"), "E15") && !memcmp(store.bytes.data(), "MEWD", 4));
+    assert(same(d.value("Ethanol in tank"), "E15") && !memcmp(store.bytes.data(), "MEWE", 4));
   }
   {
     // MEW3: Manual was picked, and is kept.
@@ -1761,6 +1785,7 @@ void engine_ethanol_settings() {
     d.press("Ethanol in tank"); d.turn(5); d.key(kNavSelect);
     assert(same(d.value("Ethanol in tank"), "E15"));
     d.press("Ethanol source");                        // back to Auto
+    drive(d, engine, 10, 31000);                      // the engine's blend counts once it has held
     d.open(FuelMenu::Plan);
     d.press("Done fueling: update tank");
     d.feed.set(2, 60); now += 1000; engine.set(10); d.draw();  // the car confirms the fill
@@ -1889,6 +1914,8 @@ void review_f8_messages_fit_each_screen() {
       "Less fuel than the plan: enter Ethanol in tank.", "More fuel than the plan: enter Ethanol in tank.",
       "Less fuel than the plan: waiting for ethanol.", "More fuel than the plan: waiting for ethanol.",
       "The car reported more fuel: enter Fuel in tank.", "No fuel added: planning from the tank as it is.",
+      "Confirm Tank size (Tank page).", "Confirm Max blend (Tank page).", "Page changed: check and press again.",
+      "Fill not checked: E% source changed.",
       "Button changed: check and press again.", "Plan held: press Fill done first.", "No plan to hold yet.",
       "E100 is above Max blend E99 (Tank page)", "Engine E100, planned E100: see Pump fuel",
       "Blend check: planned E100, engine E100",
@@ -2266,7 +2293,7 @@ void mew6_round_trip_and_mew5_load() {
     now += 1500; engine.set(37); d.dashboard();
     (d.dashboard(), d.ui.dashboard_event(kNavSelect)); assert(!d.ui.plan_held());        // a Fill done, unresolved
   }
-  assert(store.bytes.size() == methanol::Workspace::PreferenceBytes && !memcmp(store.bytes.data(), "MEWD", 4));
+  assert(store.bytes.size() == methanol::Workspace::PreferenceBytes && !memcmp(store.bytes.data(), "MEWE", 4));
   methanol::Workspace w; assert(w.decode(store.bytes.data(), unsigned(store.bytes.size())));
   const methanol::Workspace::Extras& x = w.extras();
   assert(x.check == 1 && x.check_station == 1 && x.station == 1);
@@ -3556,6 +3583,7 @@ void m53_01_old_manual_ethanol_after_restart() {
     d.feed.set(1, 20); engine.set(10); now += 1000;
     manual_ethanol_e10(d);
     d.open(FuelMenu::Tank); d.press("Ethanol source");                // Auto; E10 kept for Manual
+    drive(d, engine, 10, 31000);                                      // the engine's blend counts once it has held
     partial(d, 30, 20);
     fill_to(d, engine, 2, 40);                                        // +20 L to E30, measured
     drive(d, engine, 30, 150000);                                     // verified
@@ -3588,7 +3616,7 @@ void m53_02_cancel_with_fuel_invalidates_manual() {
   d.feed.set(1, 20); engine.set(10); now += 1000;
   manual_ethanol_e10(d);
   d.open(FuelMenu::Tank); d.press("Ethanol source");                  // Auto
-  now += 1000; engine.set(10); d.dashboard();
+  drive(d, engine, 10, 31000);
   press_fuel(d); assert(d.ui.plan_held());
   now += 2000; d.feed.set(2, 30); engine.set(10); d.dashboard();
   d.open(FuelMenu::Plan); d.press("Cancel held plan");
@@ -3671,7 +3699,7 @@ void m53_07_plan_page_binds_the_amounts() {
     const size_t i = d.row(label);
     assert(i < d.page.item_count());
     while (d.page.focus != i) d.key(kNavNext);
-    now += 500; engine.set(engine.r.percent == 10 ? 30 : 10);        // the reading changes before Select
+    now += 500; engine.set(engine.r.percent == 10 ? 11 : 10);        // the reading changes before Select
     d.key(kNavSelect);
     assert(!d.ui.plan_held() && d.ui.model().prefs().history_count == 0);
   }
@@ -4005,6 +4033,7 @@ void b8_01_legacy_auto_record_keeps_manual_stale() {
     d.feed.set(1, 20); engine.set(10); now += 1000;
     manual_ethanol_e10(d);
     d.open(FuelMenu::Tank); d.press("Ethanol source");                // Auto; E10 kept for Manual
+    drive(d, engine, 10, 31000);                                      // the engine's blend counts once it has held
     partial(d, 30, 20);
     fill_to(d, engine, 2, 40);                                        // +20 L to E30, measured
     drive(d, engine, 30, 150000);
@@ -4192,7 +4221,7 @@ void b8_11_forgotten_old_message_needs_to_stand() {
   d.feed.set(1, 20); engine.set(10); now += 1000; d.dashboard();
   for (uint64_t s = 2; s <= 9; ++s) { now += 1000; d.feed.set(s, 50); engine.set(10); d.dashboard(); }
   methanol::Dashboard x = d.dashboard();
-  assert(same(x.flex, "--") && same(x.reason, "Target out of reach"));
+  assert(same(x.flex, "--") && same(x.reason, "Fuel level rose"));
   now += 1000; d.feed.set(1, 20); engine.set(10);
   x = d.dashboard();
   assert(same(x.flex, "--"));
@@ -4505,11 +4534,13 @@ void b9_13_beta7_verified_not_reopened() {
 }
 
 // ---- 0.4.0-beta.10 review: one test per finding ----
-// An older build's record made from this build's encoder: the same layout,
-// relabelled with that build's tag, flags2 trimmed to what it knew, resealed.
+// An older build's record (MEW9 to MEWD) made from this build's encoder: the
+// same layout without MEWE's four words, relabelled with that build's tag,
+// flags2 trimmed to what it knew, resealed.
 static void relabel(MemoryStore& store, const char* tag, uint32_t flags2_mask) {
   std::vector<unsigned char>& b = store.bytes;
-  assert(b.size() == methanol::Workspace::PreferenceBytes);
+  assert(b.size() == methanol::Workspace::PreferenceBytes || b.size() == methanol::Workspace::MewDBytes);
+  b.resize(methanol::Workspace::MewDBytes);
   memcpy(b.data(), tag, 4);
   unsigned char* f2 = b.data() + methanol::Workspace::Mew8Bytes - 4;
   uint32_t v = uint32_t(f2[0]) | uint32_t(f2[1]) << 8 | uint32_t(f2[2]) << 16 | uint32_t(f2[3]) << 24;
@@ -5482,7 +5513,7 @@ void b14_02_close_before_first_settle() {
       manual_ethanol_e10(d); partial(d, 30, 20); now += 1000; d.dashboard();   // closed within the settle
       methanol::Workspace saved; assert(!store.bytes.empty() && saved.decode(store.bytes.data(), unsigned(store.bytes.size())));
       // The earliest reading is kept as the level to compare with (beta.14 kept none).
-      assert(!memcmp(store.bytes.data(), "MEWD", 4) && saved.fill_memo().v13 && saved.fill_memo().low >= 0 &&
+      assert(!memcmp(store.bytes.data(), "MEWE", 4) && saved.fill_memo().v13 && saved.fill_memo().low >= 0 &&
              saved.fill_memo().low <= 20);
     }
     Dial r(&engine); attach(r, &store);
@@ -5792,6 +5823,8 @@ struct Frame { unsigned char* pixels; size_t width, height, stride; };
 struct Renderer {
   int invalidated = 0;
   void invalidate() { ++invalidated; }
+  int32_t row_height() const { return 1; }
+  template <class P> void animate(P&, uint64_t) {}
   template <class P> bool render(P&, Frame&, Area* a) { a->x2 = 1; return true; }
 };
 struct Video {
@@ -5799,11 +5832,16 @@ struct Video {
   bool cpu_only() const { return cpu; }
   bool present_pixels(const void*, int, int, size_t, int) { ++posts; return accept; }
 };
+struct Nav { int touch = 0; void configure_touch(int, int, int, int) { ++touch; } };
+struct Swap { bool answer; void clear() {} bool took() const { return answer; } };  // eglSwapBuffers' answer
 struct Window {
-  Renderer r; Video v; unsigned char px[4] = {0}; Frame f = {px, 1, 1, 4};
+  Renderer r; Video v; Nav n; unsigned char px[4] = {0}; Frame f = {px, 1, 1, 4};
   bool open = true, shows = true;
   Renderer& renderer() { return r; }
   Video& video() { return v; }
+  Nav& nav() { return n; }
+  int width() const { return 1; }
+  int height() const { return 1; }
   Frame& frame() { return f; }
   bool has_window() const { return open; }
   template <class P> bool show(P&, uint64_t) { if (shows && v.cpu) v.posts++; return shows; }  // SDK: answer ignored
@@ -5812,22 +5850,26 @@ struct Window {
 
 void review_g1_refused_frame_is_not_shown() {
   using fake_display::Window;
+  const fake_display::Swap took = {true}, refused = {false};
   int page = 0;
   Window w; w.v.accept = false;                       // the first post is refused
-  assert(!methanol::repaint_frame<fake_display::Area>(w, page, 0, 0));  // no READY for it
+  assert(!methanol::repaint_frame<fake_display::Area>(w, page, 0, 0, took));  // no READY for it
   w.v.accept = true;
-  assert(methanol::repaint_frame<fake_display::Area>(w, page, 1, 0));   // a later frame that shows counts
+  assert(methanol::repaint_frame<fake_display::Area>(w, page, 1, 0, took));   // a later frame that shows counts
   w.v.accept = false;                                 // a later post is refused
-  assert(!methanol::repaint_frame<fake_display::Area>(w, page, 2, 0));  // no "shown" receipt
-  Window gpu; gpu.v.cpu = false; gpu.v.accept = false; // NBT Evo: Window::show's own answer
-  assert(methanol::repaint_frame<fake_display::Area>(gpu, page, 0, 0) && gpu.v.posts == 0);
+  assert(!methanol::repaint_frame<fake_display::Area>(w, page, 2, 0, took));  // no "shown" receipt
+  assert(w.v.posts == 3 && w.n.touch == 3);           // each frame is posted once (review O1)
+  // NBT Evo: the frame must be shown and its swap accepted (review B2-06).
+  Window gpu; gpu.v.cpu = false; gpu.v.accept = false;
+  assert(methanol::repaint_frame<fake_display::Area>(gpu, page, 0, 0, took) && gpu.v.posts == 0);
+  assert(!methanol::repaint_frame<fake_display::Area>(gpu, page, 0, 0, refused));
   gpu.shows = false;
-  assert(!methanol::repaint_frame<fake_display::Area>(gpu, page, 0, 0));
+  assert(!methanol::repaint_frame<fake_display::Area>(gpu, page, 0, 0, took));
   Window off; off.open = false;                       // a health check: drawing is the result
-  assert(methanol::repaint_frame<fake_display::Area>(off, page, 0, 0) && off.v.posts == 0);
+  assert(methanol::repaint_frame<fake_display::Area>(off, page, 0, 0, refused) && off.v.posts == 0);
 }
 
-// The original NBT: a frame refused for a moment is posted again; the app
+// A frame the display refused for a moment is shown again; the app
 // gives up only after RefusedFrames::kTries spaced refusals in a row.
 void refused_frame_is_tried_again() {
   typedef methanol::RefusedFrames Refused;
@@ -5844,6 +5886,285 @@ void refused_frame_is_tried_again() {
   assert(!r.waiting() && !r.due(t + 100000));
   for (unsigned i = 1; i < tries; ++i) assert(r.wait(t += Refused::kGapMs));
   assert(!r.wait(t += Refused::kGapMs));
+  // The first frame gets less: NBT Manager ends a launch not READY within 5 s.
+  assert(Refused::kStartTries * Refused::kGapMs <= 2500);
+  Refused start(Refused::kStartTries);
+  for (unsigned i = 1; i < Refused::kStartTries; ++i) assert(start.wait(t += Refused::kGapMs));
+  assert(!start.wait(t += Refused::kGapMs));
+}
+
+// ---- 0.5.0-beta.2 review: one test per finding (each fails on be1402c) ----
+
+static bool waits(Dial& d);
+static bool plans(Dial& d) { return !same(d.dashboard().flex, "--"); }
+
+// B2-01: one odd engine answer, at the start or later, never makes a recipe.
+void review_b2_01_one_answer_is_no_blend() {
+  {  // the first answer after a start, with nothing accepted yet
+    FakeEngine engine; engine.warm = false; Dial d(&engine);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    partial(d, 30, 20);
+    assert(!plans(d) && waits(d) && same(d.dashboard().footer, "Waiting for a steady E% from the engine"));
+    press_fuel(d); assert(!d.ui.plan_held());
+    drive(d, engine, 10, 28000); assert(!plans(d));
+    drive(d, engine, 10, 3000); assert(plans(d));
+  }
+  for (const unsigned odd : {13u, 60u}) {  // later: near or far off the accepted blend
+    FakeEngine engine; Dial d(&engine);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    partial(d, 30, 20); assert(plans(d));
+    now += 2000; engine.set(odd);
+    assert(!plans(d));
+    press_fuel(d); assert(!d.ui.plan_held());
+    now += 2000; engine.set(10); assert(plans(d));
+  }
+  {  // a small change that lasts is used after a few answers; 1 point at once
+    FakeEngine engine; Dial d(&engine);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    partial(d, 30, 20);
+    now += 2000; engine.set(11); assert(plans(d));
+    drive(d, engine, 13, 3000); assert(!plans(d));
+    drive(d, engine, 13, 3000); assert(plans(d) && same(d.dashboard().ethanol, "E13"));
+  }
+}
+
+// B2-01: the accepted blend is kept across a restart: the same reading plans
+// at once, another one waits as a swing does.
+void review_b2_01_accepted_blend_is_kept() {
+  MemoryStore store;
+  {
+    FakeEngine engine; Dial d(&engine); attach(d, &store);
+    d.feed.set(1, 20); engine.set(40); now += 1000; d.dashboard();
+  }
+  const std::vector<unsigned char> saved = store.bytes;
+  {
+    FakeEngine engine; engine.warm = false; Dial d(&engine); d.ui.use_store(&store);
+    d.feed.set(1, 20); engine.set(40); now += 1000;
+    partial(d, 45, 20); assert(plans(d));
+  }
+  store.bytes = saved;
+  FakeEngine engine; engine.warm = false; Dial d(&engine); d.ui.use_store(&store);
+  d.feed.set(1, 20); engine.set(57); now += 1000;
+  partial(d, 45, 20); assert(!plans(d));
+  drive(d, engine, 57, 60000); assert(!plans(d));
+  store.bytes = saved;                                                   // another source's 40 isn't MHD's 40
+  FakeEngine bmw; bmw.warm = false; bmw.r.source = methanol::engine::Source::Bmw;
+  Dial b(&bmw); b.ui.use_store(&store);
+  b.feed.set(1, 20); bmw.set(40); now += 1000;
+  partial(b, 45, 20); assert(!plans(b));
+}
+
+// A steady reading that flickers between two values never keeps saving.
+void accepted_blend_saves_rarely() {
+  MemoryStore store; FakeEngine engine; Dial d(&engine); attach(d, &store);
+  d.feed.set(1, 20); engine.set(40); now += 1000; d.dashboard();
+  const int before = store.saves;
+  for (int i = 0; i < 600; ++i) { now += 1000; engine.set(i & 1 ? 41 : 40); d.dashboard(); }
+  assert(store.saves == before);
+}
+
+// B2-02: fuel nobody logged. With Auto E% the old, unchanged reading isn't
+// the tank's blend: no plan until a blend has held 5 minutes.
+void review_b2_02_unlogged_refill_waits() {
+  for (int restart = 0; restart < 2; ++restart) {
+    MemoryStore store; FakeEngine engine, again;
+    again.warm = false;
+    Dial first(&engine), second(&again);
+    attach(first, &store);
+    first.feed.set(1, 20); engine.set(10); now += 1000;
+    partial(first, 30, 20); settle(first, &engine); assert(plans(first));
+    if (restart) { second.ui.use_store(&store); again.set(10); }
+    Dial& d = restart ? second : first;
+    FakeEngine& e = restart ? again : engine;
+    now += 1000; d.feed.set(restart ? 1 : 2, 35); e.set(10);
+    assert(!plans(d) && same(d.dashboard().reason, "Fuel level rose"));
+    press_fuel(d); assert(!d.ui.plan_held());
+    settle(d, &e);
+    assert(waits(d) && same(d.dashboard().footer, "Fuel added since: waiting for ethanol."));
+    drive(d, e, 10, 200000); assert(waits(d));                           // the old blend, however steady
+    drive(d, e, 25, 200000); assert(waits(d));                           // the new one, not long enough yet
+    drive(d, e, 25, 105000); assert(plans(d) && same(d.dashboard().ethanol, "E25"));
+    settle(d, &e); assert(plans(d));                                     // counted once
+  }
+}
+
+// B2-02: the wait survives a restart; slosh, a dip and normal use don't start it.
+void review_b2_02_wait_is_kept_and_not_overdone() {
+  {
+    MemoryStore store;
+    {
+      FakeEngine engine; Dial d(&engine); attach(d, &store);
+      d.feed.set(1, 20); engine.set(10); now += 1000; partial(d, 30, 20); settle(d, &engine);
+      now += 1000; d.feed.set(2, 35); settle(d, &engine); assert(waits(d));
+    }
+    FakeEngine engine; engine.warm = false; Dial d(&engine); d.ui.use_store(&store);
+    d.feed.set(1, 35); engine.set(10); now += 1000; d.dashboard();
+    drive(d, engine, 10, 150000); assert(waits(d));
+    drive(d, engine, 10, 160000); assert(plans(d));
+  }
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 30); engine.set(10); now += 1000; partial(d, 30, 20); settle(d, &engine);
+  uint64_t s = 2;
+  for (const double l : {31.5, 29.0, 30.9, 29.5, 28.5}) {                // slosh, never 2 L up from a settled low
+    now += 1000; d.feed.set_l(s++, l); engine.set(10); d.dashboard(); settle(d, &engine); assert(plans(d) || !waits(d));
+  }
+  now += 1000; d.feed.set_l(s++, 24); engine.set(10); d.dashboard();     // a dip that doesn't settle
+  now += 1000; d.feed.set_l(s++, 28.5); engine.set(10); d.dashboard(); settle(d, &engine);
+  assert(plans(d));
+  for (double l = 28.5; l > 10; l -= .5) { now += 1000; d.feed.set_l(s++, l); settle(d, &engine); }
+  assert(plans(d));
+}
+
+// B2-02: a refill seen while Manual E% was in use counts once Auto is picked.
+void review_b2_02_refill_in_manual_then_auto() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000;
+  manual_ethanol_e10(d); partial(d, 30, 20); settle(d, &engine);
+  now += 1000; d.feed.set(2, 35); settle(d, &engine);
+  d.open(FuelMenu::Tank); d.press("Ethanol source");                     // Auto
+  drive(d, engine, 10, 150000); assert(!plans(d));
+  drive(d, engine, 10, 160000); assert(plans(d));
+}
+
+// B2-03: a refusal at startup doesn't keep MHD's value away for good.
+void review_b2_03_mhd_is_asked_again() {
+  using namespace methanol::engine;
+  typedef FakeEcu::Bytes B;
+  const B mhd = {0x2C, 0x88, 0x01}, bmw = {0x22, 0x55, 0x0D};
+  B good(38, 0); good[0] = 0x6C; good[1] = 0x88; good[17] = 40;
+  unsigned pct = 0;
+  Reader r; FakeEcu ecu; ecu.answers = {{mhd, {0x7F, 0x2C, 0x12}}, {bmw, {0x62, 0x55, 0x0D, 26}}};
+  uint64_t t = 1000;
+  assert(r.read(ecu, t, &pct) == Status::Ok && pct == 10 && r.source() == Source::Bmw);
+  for (; t < 30000; t += 2000) { pct = 0; assert(r.read(ecu, t, &pct) == Status::Ok && pct == 10); }
+  assert(std::count(ecu.asked.begin(), ecu.asked.end(), mhd) == 1);
+  for (const B& no : {B({0x7F, 0x2C, 0x12}), B({0x7F, 0x2C, 0x21}), B({0x6C, 0x88})}) {  // refused, busy, malformed
+    ecu.answers[mhd] = no;
+    t += 30000; pct = 0;
+    assert(r.read(ecu, t, &pct) == Status::Ok && pct == 10 && r.source() == Source::Bmw);  // nothing lost
+  }
+  assert(std::count(ecu.asked.begin(), ecu.asked.end(), mhd) == 4);
+  ecu.answers[mhd] = good;
+  assert(r.read(ecu, t + 29000, &pct) == Status::Ok && pct == 10);
+  assert(r.read(ecu, t + 30000, &pct) == Status::Ok && pct == 40 && r.source() == Source::Mhd);
+  ecu.answers[mhd] = {0x7F, 0x2C, 0x12};                                  // and from then on only MHD's
+  assert(r.read(ecu, t + 100000, &pct) == Status::NoMhd && r.source() == Source::Mhd);
+}
+
+// B2-04: the reading before a fill and the one after it from two sources: the
+// fill is never checked with them, and no pump blend is estimated.
+void review_b2_04_two_sources_never_verify() {
+  for (int change = 0; change < 2; ++change) {
+    FakeEngine engine; Dial d(&engine);
+    engine.r.source = methanol::engine::Source::Bmw;
+    auto_partial_done(d, engine);
+    now += 1000; d.feed.set(2, 40); engine.set(10); settle(d, &engine);
+    if (change) engine.r.source = methanol::engine::Source::Mhd;
+    drive(d, engine, 25, 200000);
+    if (change) assert(!plans(d));                                       // 5 min: nothing to compare it with
+    drive(d, engine, 25, 300000);
+    assert(plans(d) == true && same(d.dashboard().ethanol, "E25"));
+    const me_prefs& p = d.ui.model().prefs();
+    assert((p.history[0].status == ME_FILL_VERIFIED) == !change);
+    assert((d.ui.extras().suggest_flex >= 0) == !change && d.ui.extras().check == 0);
+    assert(near(observed0(d), 20));                                      // the measured amount stays
+    if (change) assert(p.history[0].status == ME_FILL_UNVERIFIED);
+  }
+}
+
+// B2-04: also across a restart, and for a fill beta.2 left being checked
+// (its record doesn't say where the first reading came from).
+void review_b2_04_source_is_kept_and_old_records_end_unchecked() {
+  for (int old = 0; old < 2; ++old) {
+    MemoryStore store;
+    {
+      FakeEngine engine; Dial d(&engine); attach(d, &store);
+      auto_partial_done(d, engine);
+      now += 1000; d.feed.set(2, 40); engine.set(10); settle(d, &engine);
+      drive(d, engine, 25, 10000);
+    }
+    if (old) relabel(store, "MEWD", 0xffffffffu);
+    FakeEngine engine; engine.warm = false; Dial d(&engine); attach(d, &store);
+    d.feed.set(1, 40); engine.set(25); now += 1000; d.dashboard();
+    drive(d, engine, 25, 600000);
+    assert(plans(d) && (d.ui.model().prefs().history[0].status == ME_FILL_VERIFIED) == !old);
+    assert((d.ui.extras().suggest_flex >= 0) == !old);
+  }
+}
+
+// B2-05: settings saved by an older build may hold a tank size and a max
+// blend nobody confirmed: asked for once, with everything else kept.
+void review_b2_05_old_defaults_are_confirmed_once() {
+  for (int own = 0; own < 4; ++own) {  // bit 0: own tank size; bit 1: own max blend
+    MemoryStore store;
+    {
+      FakeEngine engine; Dial d(&engine); attach(d, &store);
+      d.feed.set(1, 20); engine.set(10); now += 1000;
+      partial(d, 30, 20);
+      me_prefs p = d.ui.model().prefs(); if (own & 1) p.capacity = 59; assert(d.ui.model().update_prefs(p));
+      if (own & 2) { d.open(FuelMenu::Tank); d.press("Max blend (tune)"); d.turn(-15); d.key(kNavSelect); }
+      d.dashboard();
+    }
+    relabel(store, "MEWD", 0xffffffffu);
+    FakeEngine engine; Dial d(&engine); d.ui.use_store(&store);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    assert(d.ui.restored() && d.ui.model().prefs().target == 30 && d.ui.model().prefs().fill == 20);  // all kept
+    assert(d.ui.setup_pending() == (own != 3));
+    if (own == 3) { assert(plans(d)); continue; }
+    const methanol::Dashboard x = d.dashboard();
+    assert(same(x.flex, "--") && same(x.footer, own == 0 ? "Confirm Tank size and Max blend (Tank page)." :
+                                       own == 1 ? "Confirm Max blend (Tank page)." : "Confirm Tank size (Tank page)."));
+    d.capture_dashboard(own == 0 ? "dashboard-confirm-both" : own == 1 ? "dashboard-confirm-max" : "dashboard-confirm-tank");
+    press_fuel(d); assert(!d.ui.plan_held());
+    if (!(own & 1)) {
+      d.open(FuelMenu::Tank); d.press("Tank size"); d.key(kNavSelect);
+      if (!(own & 2)) {  // the first one confirmed is kept: only the other is asked for after a restart
+        FakeEngine e2; Dial r(&e2); r.ui.use_store(&store);
+        assert(r.ui.setup_pending() && same(r.ui.notice(), "Confirm Max blend (Tank page)."));
+      }
+    }
+    if (!(own & 2)) { d.open(FuelMenu::Tank); d.press("Max blend (tune)"); d.key(kNavSelect); }
+    assert(!d.ui.setup_pending() && plans(d));
+    FakeEngine e3; Dial r(&e3); r.ui.use_store(&store);
+    assert(!r.ui.setup_pending());                                       // asked once
+  }
+}
+
+// B2-08: a turn and a press handled before the turn is on screen act on
+// nothing; nor does a press on a frame the display refused.
+void review_b2_08_press_needs_the_shown_focus() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000; d.dashboard();
+  while (d.ui.preset_focus() != 0) d.ui.dashboard_event(kNavNext);
+  d.dashboard();                                                        // E30 lit
+  const double before = d.ui.model().prefs().target;
+  d.ui.dashboard_event(kNavNext); d.ui.dashboard_event(kNavNext);       // E50, not shown yet
+  d.ui.dashboard_event(kNavSelect);
+  assert(d.ui.model().prefs().target == before && same(d.built_not_shown().footer, "Button changed: check and press again."));
+  d.ui.dashboard_event(kNavSelect); assert(d.ui.model().prefs().target == before);  // still not shown
+  d.dashboard(); d.ui.dashboard_event(kNavSelect);
+  assert(d.ui.model().prefs().target == 50);
+  d.dashboard(); d.ui.frame_refused();                                  // the next frame was refused
+  d.ui.dashboard_event(kNavNext); d.built_not_shown(); d.ui.frame_refused();
+  d.ui.dashboard_event(kNavSelect); assert(d.ui.model().prefs().target == 50);
+  d.dashboard(); d.ui.dashboard_event(kNavSelect); assert(d.ui.model().prefs().target == 60);
+
+  // A settings page: the row that is lit, not the one just turned to.
+  d.open(FuelMenu::Tank);
+  const size_t units = d.row("Units");
+  while (d.page.focus != units) d.key(kNavNext);
+  const unsigned was = d.ui.model().prefs().units;
+  d.ui.frame_refused(); d.ui.select(units);
+  assert(d.ui.model().prefs().units == was && same(d.ui.notice(), "Page changed: check and press again."));
+  d.draw(); present_page(d.ui, 0);
+  d.key(kNavSelect); assert(d.ui.model().prefs().units != was);
+  d.ui.select(d.row("Ethanol source")); assert(!d.ui.model().prefs().ethanol_manual);  // turned to, not shown
+  // An editor's value is saved only by a press on an editor that was shown.
+  d.press("Tank size");
+  const double tank = d.ui.model().prefs().capacity;
+  d.ui.frame_refused();
+  d.ui.edit(NavEvent{kNavNext, 0, 0}); d.ui.edit(NavEvent{kNavSelect, 0, 0});
+  assert(d.ui.model().prefs().capacity == tank);
 }
 
 // Independent synthetic regressions for cbcd8e2; these express expected behavior.
@@ -5963,6 +6284,7 @@ void phone_page_follows_the_dashboard() {
   assert(page.rows[2].kind == methanol::PhonePage::Kind::Bar && page.rows[2].percent == 33);
   assert(same(phone_row(page, "Target"), "Target: E30, partial fill"));
   assert(phone_row(page, "Add for E30") && phone_row(page, "Total: 5.28 gal"));
+  assert(phone_row(page, "This page stops updating while the car shows another screen."));  // review B2-07
   // The other buttons (E40, E50, E60) in place of E30; each is what picking it gives.
   assert(phone_row(page, "Other blends") && !phone_row(page, "E30"));
   const std::string e40 = phone_row(page, "E40");
@@ -5979,7 +6301,7 @@ void phone_page_follows_the_dashboard() {
   // Done and measured: no recipe until the new blend is known.
   now += 2000; d.feed.set(3, 40); engine.set(10); d.dashboard();
   press_fuel(d); settle(d, &engine); d.dashboard(); d.ui.phone_page(page);
-  assert(phone_row(page, "No recipe now") && !phone_row(page, "Other blends"));
+  assert(phone_row(page, "No recipe now") && !phone_row(page, "Other blends") && !phone_row(page, "This page stops"));
   assert(same(phone_row(page, "Ethanol"), "Ethanol in tank: E10, from the engine, not settled yet"));
 }
 
@@ -6074,7 +6396,7 @@ void review_g2_f9_unconfirmed_setup_holds_plans() {
     assert(d.ui.setup_pending() && store.bytes == before);   // Max blend still to confirm
     d.open(FuelMenu::Tank); d.press("Max blend (tune)"); d.key(kNavSelect);
     assert(!d.ui.setup_pending() && store.bytes != before);  // saved once both are confirmed
-    now += 1000; engine.set(10); d.dashboard();
+    drive(d, engine, 10, 31000);
     press_fuel(d); assert(d.ui.plan_held());
     Dial r(&engine); r.ui.use_store(&store);
     assert(!r.ui.setup_pending());
@@ -6204,7 +6526,8 @@ void a_later_swing_waits_again() {
     d.feed.set(1, 10); engine.set(40); now += 1000; d.dashboard();
     partial(d, 40, 20); fill_to(d, engine, 2, 30);
     drive(d, engine, 40, 35000); assert(!waits(d));
-    drive(d, engine, peak, 1000); assert(!waits(d));                     // one odd answer isn't a swing
+    drive(d, engine, peak, 1000); assert(waits(d));                      // one odd answer is never planned with...
+    drive(d, engine, 40, 1000); assert(!waits(d));                       // ...and isn't a swing: over with the next
     drive(d, engine, 40, 5000); assert(!waits(d));
     drive(d, engine, peak, 3000);
     assert(waits(d) && same(d.dashboard().flex, "--"));
@@ -6241,6 +6564,17 @@ void message_from_a_reading_redraws() {
 int main(int argc, char** argv) {
   if (argc > 1 && !strncmp(argv[1], "--only=", 7)) only = argv[1] + 7;
   else if (argc > 1) out_dir = argv[1];
+  RUN(review_b2_01_one_answer_is_no_blend);
+  RUN(review_b2_01_accepted_blend_is_kept);
+  RUN(accepted_blend_saves_rarely);
+  RUN(review_b2_02_unlogged_refill_waits);
+  RUN(review_b2_02_wait_is_kept_and_not_overdone);
+  RUN(review_b2_02_refill_in_manual_then_auto);
+  RUN(review_b2_03_mhd_is_asked_again);
+  RUN(review_b2_04_two_sources_never_verify);
+  RUN(review_b2_04_source_is_kept_and_old_records_end_unchecked);
+  RUN(review_b2_05_old_defaults_are_confirmed_once);
+  RUN(review_b2_08_press_needs_the_shown_focus);
   RUN(review_g1_refused_frame_is_not_shown);
   RUN(refused_frame_is_tried_again);
   RUN(review_held_refill_invalidates_manual);

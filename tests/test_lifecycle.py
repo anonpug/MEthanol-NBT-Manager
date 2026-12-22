@@ -270,6 +270,45 @@ def phone_page_case(binary, display):
     print("PASS: read-only phone page written by a user launch, none in a health check", flush=True)
 
 
+def refused_frame_case(binary, display):
+    # A display that refuses frames for a moment costs a wait, never the app;
+    # READY comes only after a frame it took. (LD_PRELOAD: tests/refuse_swap.c)
+    shim = binary.parent / "refuse-swap.so"
+    require(shim.is_file(), "refuse-swap.so is not built")
+    with tempfile.TemporaryDirectory() as scratch, x11_pixel() as pixel:
+        refuse, path = Path(scratch) / "refuse", Path(scratch) / "settings"
+        path.touch(mode=0o600)
+        path.write_text("NBTVALUES1\naccent=blue\n", encoding="ascii")
+        options = {"NBT_SURFACE": "1291", "NBT_BRIDGE_CAPS": "show,controller,live-settings,status",
+                   "NBT_SETTINGS_FILE": str(path), "XDG_CACHE_HOME": scratch,
+                   "LD_PRELOAD": str(shim), "ME_TEST_REFUSE": str(refuse)}
+        refuse.touch()
+        with launch(binary, mode="user", display=display, options=options) as app:
+            until(lambda: "refused the first frame" in app.output(), "first refusal not noticed", 4)
+            require("ready, " not in app.output() and not select.select([app.reader], [], [], 0)[0],
+                    "READY for a frame the display refused")
+            refuse.unlink()
+            app.ready()
+            until(lambda: pixel(80, 51) == 0x60aaec, "the frame tried again was not shown")
+            refuse.touch()
+            path.write_text("NBTVALUES1\naccent=rose\n", encoding="ascii")
+            until(lambda: "refused a frame; trying again" in app.output(), "later refusal not noticed")
+            time.sleep(1)
+            require(app.child.poll() is None and pixel(80, 51) == 0x60aaec, "stopped on a passing refusal")
+            refuse.unlink()
+            until(lambda: pixel(80, 51) == 0xef7777, "the refused frame was never shown")
+            app.stop()
+        refuse.touch()
+        with launch(binary, mode="user", display=display, options=options) as app:
+            require(app.child.wait(timeout=5) == 1 and "first dashboard frame failed" in app.output()
+                    and "ready, " not in app.output(), "READY from a display that shows nothing")
+            require(time.monotonic() - app.start < 4.5, "gave up too late for the READY deadline")
+        with launch(binary, mode="user", display=display, options=options) as app:
+            until(lambda: "refused the first frame" in app.output(), "first refusal not noticed", 4)
+            app.stop()  # a stop while waiting for the display is clean
+    print("PASS: refused frames are tried again, READY waits for one shown, a dead display gives up", flush=True)
+
+
 def visible_case(binary):
     # Called only as the child of xvfb-run, never on the caller's own display.
     with tempfile.TemporaryDirectory() as scratch, x11_pixel() as pixel:
@@ -292,6 +331,7 @@ def visible_case(binary):
             require(pixel(80, 51) == 0xef7777 and pixel(110, 375) == locked_preset,
                     "SHOW lost the selected accent or changed a locked preset")
             app.stop()
+    refused_frame_case(binary, os.environ["DISPLAY"])
     print("PASS: isolated X11/Mesa user surface, startup snapshot, malformed and live setting,"
           " unchanged locked preset, real SHOW and clean exit", flush=True)
     phone_page_case(binary, os.environ["DISPLAY"])
@@ -324,7 +364,7 @@ def main():
     headless_cases(binary)
     if private_x11_available():
         subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 1280x480x24 -nolisten tcp",
-                        sys.executable, __file__, str(binary), "--private-x11"], check=True, timeout=30)
+                        sys.executable, __file__, str(binary), "--private-x11"], check=True, timeout=60)
     else:
         print("SKIP: real user-surface SHOW/live settings/BACK need Xvfb, xauth and local Unix sockets")
 

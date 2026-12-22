@@ -89,6 +89,7 @@ class Preview : private PreviewSession, public PlannerUi<PreviewSession> {
   // The desktop preview has no fueling button bound to a presented frame.
   void frame_presented() {}
   void settings_presented() {}
+  void frame_refused() {}
 };
 
 }  // namespace methanol

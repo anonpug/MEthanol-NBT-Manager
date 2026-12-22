@@ -33,11 +33,19 @@ struct Workspace {
   // eight words before the checksum (Mew9Words): more fueling state (a
   // hand-entered blend from before a fill, the fill History is still
   // checking, an earlier fill's blend Auto still owes), in its own file.
-  enum { FillMemoWords = 12, Mew5ExtraWords = 16, ExtraWords = 34, Mew9Words = 8, Mew3Bytes = ME_PREF_BYTES + 20,
+  // MEWE is MEWD (MEW9's layout) plus four words before the checksum
+  // (MewEWords): whether Tank size and Max blend were confirmed, which source
+  // each kept ethanol value came from, the engine's blend last accepted as
+  // the tank's, and the fuel level since then. It too has its own file.
+  enum { FillMemoWords = 12, Mew5ExtraWords = 16, ExtraWords = 34, Mew9Words = 8, MewEWords = 4, Mew3Bytes = ME_PREF_BYTES + 20,
          Mew4Bytes = Mew3Bytes + FillMemoWords * 4, Mew5Bytes = Mew4Bytes + Mew5ExtraWords * 4,
-         Mew8Bytes = Mew4Bytes + ExtraWords * 4, PreferenceBytes = Mew8Bytes + Mew9Words * 4,
+         Mew8Bytes = Mew4Bytes + ExtraWords * 4, MewDBytes = Mew8Bytes + Mew9Words * 4,
+         PreferenceBytes = MewDBytes + MewEWords * 4,
          LegacyPreferenceBytes = ME_PREF_BYTES + 12 };
   enum { Stations = 3, Buttons = 4 };
+  // Where a kept ethanol value came from. Values from two sources can't be
+  // compared: one engine value may be right where another isn't.
+  enum Origin { Unknown = 0, FromMhd = 1, FromBmw = 2, FromObd = 3, ByHand = 4, Origins = 5 };
   struct Extras {
     unsigned buttons[Buttons] = {30, 40, 50, 60};  // the dashboard's target buttons (E%)
     unsigned max_blend = 100;                      // the tune's max blend; 100 = no limit
@@ -58,6 +66,8 @@ struct Workspace {
     double prev_suggest = -1;
     // What the car measured going in, per history entry (liters); -1 = not measured.
     double observed[ME_HISTORY_COUNT] = {-1, -1, -1, -1, -1, -1, -1, -1};
+    // MEWE: where check_e0 and prev_e0 came from (Origin).
+    unsigned check_from = Unknown, prev_from = Unknown;
   };
   const Extras& extras() const { return extras_; }
   void set_extras(const Extras& x) { extras_ = x; }
@@ -106,6 +116,14 @@ struct Workspace {
                        // beta.12 both wrote MEWB, so a MEWB record may still carry older state)
     double owed_ref = 0, owed_added = 0, owed_blend = 0, owed_eref = 0;
     double owed_ealt = -1, e_alt = -1;  // a second blend that is not the new one; -1 = none
+    // MEWE. The driver confirmed Tank size and Max blend; fuel went in that no
+    // Start fill or Fill done accounts for (Auto waits for a long steady blend).
+    bool v14 = false;  // decoded from MEWE: the fields below are known
+    bool tank_confirmed = false, max_confirmed = false, unlogged = false;
+    // Where e_ref, owed_eref, plan_ethanol and settled came from (Origin).
+    unsigned e_ref_from = Unknown, owed_from = Unknown, plan_from = Unknown, settled_from = Unknown;
+    double settled = -1;      // the engine's blend last accepted as the tank's; -1 none
+    double settled_low = -1;  // the lowest settled level (L) since; -1 none
   };
   const FillMemo& fill_memo() const { return memo_; }
   void set_fill_memo(const FillMemo& m) { memo_ = m; }
@@ -183,7 +201,7 @@ struct Workspace {
   // before any vehicle or view context has been applied.
   bool encode(unsigned char* out, unsigned size) const {
     if (!out || size != PreferenceBytes || !me_encode_prefs(&prefs(), out + 16)) return false;
-    memcpy(out, "MEWD", 4);  // MEW9's layout; MEWD says this build wrote it (and its level word)
+    memcpy(out, "MEWE", 4);
     if (!encode_extras(out + Mew4Bytes - 4)) return false;
     put32(out + Mew4Bytes - 4 + 132, pump_word(memo_.plan_gas_pct, memo_.plan_flex_pct));
     {
@@ -206,6 +224,20 @@ struct Workspace {
       put32(n + 24, plus_one(memo_.e_alt));
       put32(n + 28, memo_.low >= 0 && memo_.low <= kMemoMax ? uint32_t(memo_.low * 1000. + .5) + 1 : 0);  // MEWD: the level word (reserved, zero, before it)
     }
+    {
+      const unsigned from[6] = {extras_.check_from, extras_.prev_from, memo_.e_ref_from, memo_.owed_from,
+                                memo_.plan_from, memo_.settled_from};
+      uint32_t w = (memo_.tank_confirmed ? 1u : 0u) | (memo_.max_confirmed ? 2u : 0u) | (memo_.unlogged ? 4u : 0u);
+      for (unsigned i = 0; i < 6; ++i) {
+        if (from[i] >= Origins) return false;
+        w |= uint32_t(from[i]) << (8 + i * 4);
+      }
+      unsigned char* n = out + MewDBytes - 4;
+      put32(n, w);
+      put32(n + 4, plus_one(memo_.settled));
+      put32(n + 8, memo_.settled_low >= 0 && memo_.settled_low <= kMemoMax ? uint32_t(memo_.settled_low * 1000. + .5) + 1 : 0);
+      put32(n + 12, 0);
+    }
     put32(out + 4, accent_);
     put32(out + 12, manager_accent_);
     const bool ethanol = state.prefs.ethanol_manual && state.manual_ethanol_set &&
@@ -224,15 +256,16 @@ struct Workspace {
     bool choice = false;
     FillMemo memo;
     Extras extras;
-    if (size == PreferenceBytes || size == Mew8Bytes || size == Mew5Bytes || size == Mew4Bytes) {
-      const bool v9 = size == PreferenceBytes;
+    if (size == PreferenceBytes || size == MewDBytes || size == Mew8Bytes || size == Mew5Bytes || size == Mew4Bytes) {
+      const bool v14 = size == PreferenceBytes;
+      const bool v9 = v14 || size == MewDBytes;
       const bool v8 = v9 || (size == Mew8Bytes && !memcmp(data, "MEW8", 4));
       const bool v7 = v8 || (size == Mew8Bytes && !memcmp(data, "MEW7", 4));
-      const bool v13 = v9 && !memcmp(data, "MEWD", 4);
+      const bool v13 = v14 || (v9 && !memcmp(data, "MEWD", 4));
       const bool v12 = v13 || (v9 && !memcmp(data, "MEWC", 4));
       const bool v11 = v12 || (v9 && !memcmp(data, "MEWB", 4));
       const bool v10 = v11 || (v9 && !memcmp(data, "MEWA", 4));
-      const char* tag = v13 ? "MEWD" : v12 ? "MEWC" : v11 ? "MEWB" : v10 ? "MEWA" : v9 ? "MEW9" : size == Mew8Bytes ? (v8 ? "MEW8" : v7 ? "MEW7" : "MEW6") : size == Mew5Bytes ? "MEW5" : "MEW4";
+      const char* tag = v14 ? "MEWE" : v13 ? "MEWD" : v12 ? "MEWC" : v11 ? "MEWB" : v10 ? "MEWA" : v9 ? "MEW9" : size == Mew8Bytes ? (v8 ? "MEW8" : v7 ? "MEW7" : "MEW6") : size == Mew5Bytes ? "MEW5" : "MEW4";
       if (memcmp(data, tag, 4) || get32(data + size - 4) != checksum(data, size - 4)) return false;
       if (size != Mew4Bytes &&
           !decode_extras(data + Mew4Bytes - 4, size == Mew5Bytes ? 5 : v8 ? 8 : v7 ? 7 : 6, &extras)) return false;
@@ -254,6 +287,21 @@ struct Workspace {
           *owed[i] = v / 1000.;
         }
         if (!un_plus_one(get32(n + 20), &memo.owed_ealt) || !un_plus_one(get32(n + 24), &memo.e_alt)) return false;
+      }
+      if (v14) {
+        const unsigned char* n = data + MewDBytes - 4;
+        const uint32_t w = get32(n), low = get32(n + 8);
+        if ((w & ~0xffffff07u) || low > uint32_t(kMemoMax * 1000.) + 1 || get32(n + 12) ||
+            !un_plus_one(get32(n + 4), &memo.settled)) return false;
+        unsigned* const from[6] = {&extras.check_from, &extras.prev_from, &memo.e_ref_from, &memo.owed_from,
+                                   &memo.plan_from, &memo.settled_from};
+        for (unsigned i = 0; i < 6; ++i) {
+          *from[i] = (w >> (8 + i * 4)) & 15u;
+          if (*from[i] >= Origins) return false;
+        }
+        memo.v14 = true;
+        memo.tank_confirmed = w & 1u; memo.max_confirmed = w & 2u; memo.unlogged = w & 4u;
+        memo.settled_low = low ? (low - 1) / 1000. : -1;
       }
       if (v8 && !unpump_word(get32(data + Mew4Bytes - 4 + 132), &memo.plan_gas_pct, &memo.plan_flex_pct)) return false;
       const unsigned char* m = data + Mew3Bytes - 4;
