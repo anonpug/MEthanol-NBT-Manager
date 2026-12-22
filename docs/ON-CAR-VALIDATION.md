@@ -505,6 +505,31 @@ Needs an on-car check, with the car stopped:
 
 Then the 0.4.0-beta.1 checks above.
 
+## All head units: 0.5.0-beta.4 (sequence 40)
+
+Built from `main` at `4b5fc11` (PRs #88 and #89) as two native QNX programs (`make check-native` and `make check-native QNX_CPU=x86`, stripped as in 0.4.0-beta.1) in a fresh clone, with the pinned SDK (`c3399906`, v0.22.0) and toolchain 1.4.0. Packaged with NBT Manager 0.50.3's `tools/package.py` (`9407108`; `@release/package.args --compress zstd`; `--platform qnx6.5-x86` for the original NBT) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows temp-file wrapper as 0.5.0-beta.1.
+
+- NBT Evo program SHA-256 `fc7616c419268c14b91d87317bc16a4570ea52a01b60f78b17dbd222b4523231` (2,291,368 bytes). `check_package.py` passed.
+- Original NBT program SHA-256 `89d760a6364ea5e551b688101779eed0be73b9bbd05e648b83898a9034252dd3` (2,531,244 bytes). `check_package.py` passed. A Linux build of the same source gave the same program.
+- `MEthanol-0.5.0-beta.4.nbt` SHA-256 `710d81a573f6c1fa061b9b70bfe4d440474147c054cc1caca95f92fceb1ae341` (850,268 bytes), platform `qnx6.5-armv7le`.
+- `MEthanol-0.5.0-beta.4-x86.nbt` SHA-256 `c26a940823f526b125bc7f6b76a0ce01aeff0c27bfa0bdd6b7c580634198cadb` (927,442 bytes), platform `qnx6.5-x86`.
+- Independent check of both: exact manifest, whose permission, setting and text lines match `release/package.args`; each executable frame decodes to its built program; the asset frame holds only `nbt/icon.png` and `nbt/name.txt`; the RSA-3072/SHA-256 signature verifies with the owner's public key. The highest sequence among the earlier packages on the signing PC is 39.
+- NBT Manager 0.50.3's own `nbt-verify` (`tools/verify_package.sh` with `PACKAGE` and `PUBLIC_KEY`, public key only) accepts both packages as uploaded to the release, each for its own platform, and refuses the NBT Evo package for `qnx6.5-x86`.
+- Permissions and the settings file (`methanol-settings-v15.bin`, record `MEWF`) are unchanged from 0.5.0-beta.3.
+
+What changed: with Auto E%, the first recipe needs two engine readings in a row that agree instead of 30 seconds of them (PR #89). PR #88 changes only the README and its images.
+
+Passed off the car: GitHub CI on `4b5fc11` (portable tests, all tests with memory-error detection, UI tests with the screen-fit check, both native builds, and packages signed with a throwaway key read back by NBT Manager's checker); `make check-native` for both CPUs again for this build.
+
+Needs an on-car check, with the car stopped (NBT Evo, the owner's car):
+
+1. It installs as an update over 0.5.0-beta.3 (or 0.5.0-beta.2) and keeps the saved settings, History, pump stations and Manual ethanol value.
+2. With Auto E%, the first recipe appears about 2 seconds after the first E% reading, and the E% it uses matches the one shown by MHD.
+3. If the first reading after a start is 4 or more points off the blend saved before, the recipe waits instead.
+4. Checks 3 to 6 of 0.5.0-beta.3 below.
+
+Original NBT: the same as for 0.5.0-beta.3 below.
+
 ## All head units: 0.5.0-beta.3 (sequence 39)
 
 Built from `main` at `5d89f64` (PRs #84 to #86) as two native QNX programs (`make check-native` and `make check-native QNX_CPU=x86`, stripped as in 0.4.0-beta.1) in a fresh clone, with the pinned SDK (`c3399906`, v0.22.0) and toolchain 1.4.0. Packaged with NBT Manager 0.50.3's `tools/package.py` (`9407108`; `@release/package.args --compress zstd`; `--platform qnx6.5-x86` for the original NBT) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows temp-file wrapper as 0.5.0-beta.1.
