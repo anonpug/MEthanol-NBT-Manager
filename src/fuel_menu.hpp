@@ -1321,6 +1321,10 @@ class FuelMenu {
   unsigned e_ok_off_ = 0;   // answers in a row away from it
   uint64_t e_ok_seq_ = 0;   // the last answer compared with it
   unsigned e_ok_from_ = Workspace::Unknown;  // the source it came from
+  // It has held kBlendSettleMs (or was saved after it had). Until then a
+  // reading kSwing off it only starts over: two early answers are enough to
+  // plan with, not to call the next ones a swing.
+  bool e_ok_firm_ = false;
   // Fuel went in that no Start fill or Fill done accounts for: Auto takes any
   // blend only once it has held kSwingSettleMs, since an unchanged reading may
   // still be the old fuel (review B2-02). Kept until that wait ends.
@@ -1742,7 +1746,8 @@ class FuelMenu {
   }
   // Auto: the reading on screen isn't known to be the tank's blend yet. One
   // odd answer must never make a recipe (review B2-01): there is no accepted
-  // blend from this source yet (kBlendSettleMs of steady answers gives one),
+  // blend from this source yet (two answers in a row that agree give one: the
+  // tank is stable before a fill, so the owner wants no longer wait here),
   // or the reading is off it and hasn't been repeated for kBriefMs. One kSwing
   // or more off it that repeats starts watch_swing()'s wait instead.
   bool blend_unproven() const {
@@ -2009,7 +2014,7 @@ class FuelMenu {
     m.e_ref_from = m.e_ref > 0 || m.fill_ref > 0 ? e_ref_from_ : unsigned(Workspace::Unknown);
     m.owed_from = owed_.valid ? owed_.from : unsigned(Workspace::Unknown);
     m.plan_from = held_ || last_ok_ ? plan_from_ : unsigned(Workspace::Unknown);
-    if (e_ok_ >= 0 && !model_.prefs().ethanol_manual) { m.settled = e_ok_; m.settled_from = e_ok_from_; }
+    if (e_ok_ >= 0 && e_ok_firm_ && !model_.prefs().ethanol_manual) { m.settled = e_ok_; m.settled_from = e_ok_from_; }
     m.settled_low = saved_tank_low();
     if (held_ && (fix_.on || fix_unsure_)) {
       m.fix = fix_unsure_ ? unsigned(F::FixUnsure) : F::FixOn | unsigned(fix_.kind) << F::FixKindShift | unsigned(fix_.fuels) << F::FixFuelsShift;
@@ -2070,7 +2075,7 @@ class FuelMenu {
       unlogged_ = m.unlogged;
       // The engine's blend accepted before closing, and the lowest level
       // since: a different blend, or more fuel, isn't taken as settled.
-      if (!model_.prefs().ethanol_manual && m.settled >= 0) { e_ok_ = m.settled; e_ok_from_ = m.settled_from; }
+      if (!model_.prefs().ethanol_manual && m.settled >= 0) { e_ok_ = m.settled; e_ok_from_ = m.settled_from; e_ok_firm_ = true; }
       tank_low_ = saved_tank_low_ = m.settled_low;
     }
     if (m.flags & F::ManualLevel) me_manual(&model_.state, 0, m.manual_level);
@@ -3015,7 +3020,14 @@ class FuelMenu {
     if (e_wait_ || held_ || !e_run_.fresh(now_)) return;
     if (e_run_.seq == e_ok_seq_) return;
     e_ok_seq_ = e_run_.seq;
-    if (e_ok_ < 0) { if (e_run_.span() >= kBlendSettleMs) { e_ok_ = e_run_.e; e_ok_from_ = e_run_.from(); } return; }
+    if (e_ok_ < 0) {
+      if (e_run_.span()) { e_ok_ = e_run_.e; e_ok_from_ = e_run_.from(); e_ok_firm_ = false; e_ok_off_ = 0; }
+      return;
+    }
+    if (!e_ok_firm_) {
+      if (far(e_run_.e, e_ok_, kSwing)) { e_ok_ = -1; e_ok_off_ = 0; return; }
+      if (e_run_.span() >= kBlendSettleMs) { e_ok_ = e_run_.e; e_ok_firm_ = true; }
+    }
     if (!far(e_run_.e, e_ok_, kSwing)) {
       e_ok_off_ = 0;
       // Followed in steps of 2 points: it is saved, and a reading that
@@ -3175,7 +3187,7 @@ class FuelMenu {
         legacy_pending_ = false;
         if (notice_ == kAddedSince) notice_ = NULL;
         if (dash_notice_ == kAddedSince) dash_notice_ = NULL;
-        e_ok_ = e_run_.e; e_ok_from_ = e_run_.from(); e_ok_off_ = 0;
+        e_ok_ = e_run_.e; e_ok_from_ = e_run_.from(); e_ok_firm_ = true; e_ok_off_ = 0;
         unlogged_ = false; tank_low_ = -1;  // a rise from here on is new fuel
         c_run_ = e_run_;  // the same steady answers (all after the fill's evidence) start the blend check
       }

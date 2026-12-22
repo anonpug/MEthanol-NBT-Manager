@@ -2,6 +2,10 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## Unreleased
+
+- **No 30-second wait before the first recipe.** With Auto E%, the first recipe shows as soon as two engine readings in a row agree, about 2 seconds after the first one. A single odd reading still never makes a recipe. The waits after a fill, and after fuel added without **Start fill**, are unchanged.
+
 ## [0.5.0-beta.3](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.5.0-beta.3)
 
 Package sequence: **39**. NBT Evo package SHA-256 `35658263824fe5f1a24633101bb26e02bbcd77ec4fe77d79117f9c9b65ca77ee`; original NBT package SHA-256 `a21ea7aea3c9887ea4c3096597baabcb496062aa1c5dcd5966bc32699f6c66ca`. Not yet tested on the car.
