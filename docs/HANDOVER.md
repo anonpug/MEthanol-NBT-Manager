@@ -8,7 +8,7 @@ Tests are named `review_b2_*` in `tests/test_fuel_menu.cpp`. Those for B2-01 to 
 
 | Item | What | Status |
 | --- | --- | --- |
-| B2-01 | One unsteady engine answer made a recipe | **Fixed**: `blend_unproven()`; the accepted blend is saved |
+| B2-01 | One unsteady engine answer made a recipe | **Fixed**: `blend_unproven()`; the accepted blend is saved. Since the release after 0.5.0-beta.3 the first recipe needs only two answers in a row that agree, not 30 s of them (owner's decision: the tank is stable before a fill) |
 | B2-02 | With Auto, fuel added without Start fill was planned with the old E% | **Fixed** from 2 L up: `watch_refill()`, then 5 minutes steady. A steady old reading in a parked car can still outlast that, and a level typed by hand isn't watched (README, Plan a fill step 4) |
 | B2-03 | MHD was never asked again after the fallback | **Fixed**: `Reader`, every 30 s |
 | B2-04 | Readings from two sources verified a fill and estimated a pump | **Fixed**: `Workspace::Origin` is saved with each kept value |

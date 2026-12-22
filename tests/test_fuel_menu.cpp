@@ -5911,8 +5911,8 @@ void review_b2_01_one_answer_is_no_blend() {
     partial(d, 30, 20);
     assert(!plans(d) && waits(d) && same(d.dashboard().footer, "Waiting for a steady E% from the engine"));
     press_fuel(d); assert(!d.ui.plan_held());
-    drive(d, engine, 10, 28000); assert(!plans(d));
-    drive(d, engine, 10, 3000); assert(plans(d));
+    now += 2000; engine.set(10); assert(plans(d));                       // the second that agrees
+    press_fuel(d); assert(d.ui.plan_held());
   }
   for (const unsigned odd : {13u, 60u}) {  // later: near or far off the accepted blend
     FakeEngine engine; Dial d(&engine);
@@ -5930,6 +5930,39 @@ void review_b2_01_one_answer_is_no_blend() {
     now += 2000; engine.set(11); assert(plans(d));
     drive(d, engine, 13, 3000); assert(!plans(d));
     drive(d, engine, 13, 3000); assert(plans(d) && same(d.dashboard().ethanol, "E13"));
+  }
+}
+
+// The first recipe comes with two answers in a row that agree, whatever came
+// before them; an early pair that proves wrong costs no long wait.
+void first_recipe_needs_two_answers() {
+  {  // an odd first answer, then the real ones
+    FakeEngine engine; engine.warm = false; Dial d(&engine);
+    d.feed.set(1, 20); engine.set(60); now += 1000;
+    partial(d, 30, 20); assert(!plans(d));
+    now += 2000; engine.set(10); assert(!plans(d));
+    now += 2000; engine.set(10); assert(plans(d) && same(d.dashboard().ethanol, "E10"));
+  }
+  {  // a failed read between them starts over
+    FakeEngine engine; engine.warm = false; Dial d(&engine);
+    d.feed.set(1, 20); engine.set(10); now += 1000;
+    partial(d, 30, 20); assert(!plans(d));
+    now += 2000; engine.fail(methanol::engine::Status::NoAnswer); assert(!plans(d));
+    now += 2000; engine.set(10); assert(!plans(d));
+    now += 2000; engine.set(10); assert(plans(d));
+  }
+  {  // two wrong answers right after the start: no 5-minute wait, and never saved
+    MemoryStore store; FakeEngine engine; engine.warm = false; Dial d(&engine); attach(d, &store);
+    d.feed.set(1, 20); engine.set(60); now += 1000;
+    partial(d, 30, 20);
+    now += 2000; engine.set(60); d.dashboard();
+    methanol::Workspace w; assert(w.decode(store.bytes.data(), unsigned(store.bytes.size())) && w.fill_memo().settled < 0);
+    now += 2000; engine.set(10); assert(!plans(d));
+    now += 2000; engine.set(10); assert(!plans(d) || same(d.dashboard().ethanol, "E10"));
+    now += 2000; engine.set(10); assert(plans(d) && same(d.dashboard().ethanol, "E10"));
+    drive(d, engine, 10, 31000);                                         // held: saved, and a swing from here waits
+    methanol::Workspace held; assert(held.decode(store.bytes.data(), unsigned(store.bytes.size())) && held.fill_memo().settled == 10);
+    drive(d, engine, 30, 10000); assert(!plans(d));
   }
 }
 
@@ -7013,6 +7046,7 @@ int main(int argc, char** argv) {
   RUN(range_fill_types);
   RUN(range_with_correction);
   RUN(range_pages_fit);
+  RUN(first_recipe_needs_two_answers);
   RUN(review_b2_01_accepted_blend_is_kept);
   RUN(accepted_blend_saves_rarely);
   RUN(review_b2_02_unlogged_refill_waits);
