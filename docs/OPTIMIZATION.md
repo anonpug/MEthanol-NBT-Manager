@@ -47,7 +47,7 @@ Looked at and left alone, because the gain is too small for the risk:
 
 ## Accent compatibility
 
-The shared palette has five named choices: BMW-style orange, blue, green, lavender and rose. An unknown or absent preference falls back to orange. The draft app declaration uses Manager's normal named app settings flow for the target (OPTION on the app's row in Manager, where supported). Persistence belongs to Manager's signed settings mechanism, not a direct write from MEthanol. No private keys or signed package are provided. The module treats the setting as visual only. In the pinned ARM layout, the default or chosen accent colors the thin header underline; the warning, lock message, and gauge retain distinct colors. It does not use accent, phone connectivity or a Manager setting to change fuel inputs.
+The shared palette has six named choices: BMW-style orange, electric blue, neon green, ultraviolet, race red and racing yellow. A paler color saved by 1.0.0 or earlier loads as the one that replaced it. An unknown or absent preference falls back to orange. The draft app declaration uses Manager's normal named app settings flow for the target (OPTION on the app's row in Manager, where supported). Persistence belongs to Manager's signed settings mechanism, not a direct write from MEthanol. No private keys or signed package are provided. The module treats the setting as visual only. In the pinned ARM layout, the default or chosen accent colors the thin header underline; the warning, lock message, and gauge retain distinct colors. It does not use accent, phone connectivity or a Manager setting to change fuel inputs.
 
 ## Before a car test
 

@@ -158,6 +158,19 @@ int main() {
   for (unsigned i = 0; i < 4; ++i) legacy[sizeof legacy - 4 + i] = static_cast<unsigned char>(hash >> (i * 8));
   Workspace older;
   assert(older.decode(legacy, sizeof legacy) && older.accent_rgb() == 0x123456 && !older.saved_ethanol(&kept));
+  // A color of the palette up to 1.0.0 becomes the one that replaced it, also
+  // when it was NBT Manager's setting: its "lavender" and "rose" now read as
+  // the default there, which is no new choice.
+  const uint32_t O = Workspace::DefaultAccent;
+  const uint32_t paler[][3] = {{O, O, O}, {0x60aaec, 0x00a3ff, 0x00a3ff}, {0x9ee0a3, 0x39ff14, 0x39ff14},
+                               {0xc5b5ff, 0xa033ff, O}, {0xef7777, 0xff1435, O}};
+  for (const auto& c : paler) {
+    Workspace before = w, after;
+    unsigned char saved[Workspace::PreferenceBytes];
+    assert(before.set_accent_rgb(c[0])); before.note_manager_accent(c[0]);
+    assert(before.encode(saved, sizeof saved) && after.decode(saved, sizeof saved));
+    assert(after.accent_rgb() == c[1] && after.manager_accent() == c[2]);
+  }
   legacy[0] = 'X';
   assert(!Workspace().decode(legacy, sizeof legacy));
 

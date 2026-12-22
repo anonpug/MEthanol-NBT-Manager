@@ -395,7 +395,8 @@ struct Workspace {
     } else if (!me_decode_prefs(data, size, &p)) {
       return false;
     }
-    state.prefs = p; accent_ = accent; saved_ethanol_ = ethanol; manager_accent_ = manager;
+    state.prefs = p; accent_ = theme::from_saved(accent); saved_ethanol_ = ethanol;
+    manager_accent_ = theme::from_saved_manager(manager);
     ethanol_choice_ = choice; memo_ = memo; extras_ = extras; return true;
   }
 private:

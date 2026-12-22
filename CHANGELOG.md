@@ -2,6 +2,10 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## Unreleased
+
+- **New accent colors:** Electric Blue, Neon Green, Ultraviolet, Race Red and Racing Yellow replace the paler blue, green, lavender and rose. BMW Orange stays the default. A saved color becomes its replacement: lavender turns Ultraviolet and rose turns Race Red. NBT Manager's own **Accent color** setting shows orange again if it was lavender or rose.
+
 ## 1.0.0
 
 The first official release, for NBTFoundry's community catalog, for NBT Evo and the original NBT. **Not fully tested yet:** it has not had a full test in a car, and MEthanol has never been run on an original NBT. Please [open an issue](https://github.com/anonpug/MEthanol-NBT-Manager/issues) for any problem.

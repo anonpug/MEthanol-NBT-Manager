@@ -25,7 +25,7 @@ EXPECTED = {"app": "methanol", "compat": "nbt_6.5_armv7", "bridge": "1.24", "bri
             "icon": "release/icon.png", "name": "MEthanol"}
 CAPS = {"bridge-uses": ("show", "controller"),
         "bridge-optional": ("status", "live-settings", "car-data", "diag", "companion")}
-SETTINGS = {"accent": ("orange", ("orange", "blue", "green", "lavender", "rose")),
+SETTINGS = {"accent": ("orange", ("orange", "blue", "green", "ultraviolet", "red", "yellow")),
             "debug_log": ("off", ("off", "on"))}
 REPEATED = {"setting", "property", "text"}
 ALLOWED = EXPECTED.keys() | CAPS.keys() | REPEATED

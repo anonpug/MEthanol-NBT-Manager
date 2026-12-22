@@ -286,8 +286,8 @@ void live_trace_order_and_expiry() {
 }
 // Color preferences must be explicit, reversible and independent of fuel data.
 void appearance_through_rotary() {
-    static const char* const names[] = {"BMW Orange", "Blue", "Green", "Lavender", "Rose"};
-    const uint32_t colors[] = {0xff5500,0x60aaec,0x9ee0a3,0xc5b5ff,0xef7777};
+    static const char* const names[] = {"BMW Orange", "Electric Blue", "Neon Green", "Ultraviolet", "Race Red", "Racing Yellow"};
+    const uint32_t colors[] = {0xff5500,0x00a3ff,0x39ff14,0xa033ff,0xff1435,0xf2ff00};
     using namespace methanol;
     assert(theme::from_id(NULL) == colors[0] && theme::from_id("") == colors[0] &&
            theme::from_id("not-a-color") == colors[0] && theme::choice(theme::Count).rgb == colors[0]);
@@ -305,7 +305,7 @@ void appearance_through_rotary() {
     };
     for (unsigned i = 0; i < theme::Count; ++i) {
         assert(same(theme::choice(i).label, names[i]) && theme::from_id(theme::choice(i).id) == colors[i]);
-        assert(rgb(440, 157 + 37*i) == colors[i]); // Actual five offscreen swatches.
+        assert(rgb(440, 157 + 37*i) == colors[i]); // Actual six offscreen swatches.
         if (i) {
             ctl.key(kNavNext);
             assert(ctl.page.focus == i && ctl.is(names[i-1], "Selected"));
@@ -319,7 +319,7 @@ void appearance_through_rotary() {
             assert((j == i) == same(value(ctl.page, names[j]), "Selected"));
     }
     ui.open(Preview::Appearance); ctl.draw();
-    assert(ctl.page.focus == find_row(ctl.page, "Rose")); // Returning starts on the saved choice.
+    assert(ctl.page.focus == find_row(ctl.page, "Racing Yellow")); // Returning starts on the saved choice.
     ctl.press("Restore BMW Orange");
     assert(ctl.is("BMW Orange", "Selected") && dashboard(ui).accent == colors[0]);
     ui.open(Preview::Verify); ctl.draw();
@@ -330,7 +330,7 @@ void appearance_through_rotary() {
 
     Workspace inactive;
     Preview no_context(inactive, 2000); Page p;
-    open(no_context, p, Preview::Appearance); choose(no_context, p, "Blue");
+    open(no_context, p, Preview::Appearance); choose(no_context, p, "Electric Blue");
     assert(same(value(p, "BMW Orange"), "Selected"));
 
     Preview custom(fixture(false, 30), 1000);
