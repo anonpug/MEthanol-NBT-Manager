@@ -432,7 +432,7 @@ void plan_with_car_level() {
   d.press("Fill"); assert(same(d.value("Fill"), "Partial fill") && same(d.value("Fill amount"), "5.00 gal"));
   d.press("Fill amount"); d.turn(-10); d.key(kNavSelect);
   assert(same(d.value("Fill amount"), "4.00 gal"));
-  d.press("Fill"); assert(same(d.value("Fill"), "Minimum to reach target") && !d.has("Fill amount"));
+  d.press("Fill"); assert(same(d.value("Fill"), "Minimum for target") && !d.has("Fill amount"));
   d.press("Fill"); assert(same(d.value("Fill"), "Full tank"));
   // BACK while editing cancels; the value stays.
   d.press("Tolerance"); d.turn(3); assert(same(d.value("Tolerance"), "+/- 3 pts"));
@@ -1295,7 +1295,7 @@ void post_fill_needs_new_inputs() {
     d.feed.set(1, 20); engine.set(10); now += 1000;
     d.open(FuelMenu::Plan); d.press("Fill");                 // Partial
     if (!partial) d.press("Fill");                           // Minimum
-    assert(same(d.value("Fill"), partial ? "Partial fill" : "Minimum to reach target"));
+    assert(same(d.value("Fill"), partial ? "Partial fill" : "Minimum for target"));
     const methanol::Dashboard before = d.dashboard();
     assert(!same(before.flex, "--"));
     d.press("Start fueling: hold plan");
@@ -2140,7 +2140,7 @@ void max_blend_is_a_hard_cap() {
     set_tolerance(d, 3);
     set_max_blend(d, -60);
     d.open(FuelMenu::Plan); d.press("Fill"); d.press("Fill");       // Minimum
-    assert(same(d.value("Fill"), "Minimum to reach target"));
+    assert(same(d.value("Fill"), "Minimum for target"));
     now += 100; d.feed.set(2, 20); engine.set(50); d.draw();
     d.press("Start fueling: hold plan"); assert(d.ui.plan_held());
     const double final_l = d.ui.held_final_liters();
@@ -6423,7 +6423,7 @@ void review_g2_f9_unconfirmed_setup_holds_plans() {
       partial(d, 30, 20); now += 1000; engine.set(10); d.dashboard();
       press_fuel(d); assert(d.ui.plan_held() == (kind == 2));
       if (kind == 2) break;
-      assert(same(d.ui.save_line(), "Settings are kept once Tank size and Max blend are confirmed."));
+      assert(same(d.ui.save_line(), "Kept once Tank size and Max blend are confirmed."));
       assert(store.bytes == before);
     }
     if (kind == 2) continue;
@@ -7026,6 +7026,102 @@ void range_pages_fit() {
   me_prefs p = d.ui.model().prefs(); p.minimum = 1; p.tolerance = 3; assert(d.ui.model().update_prefs(p));  // both lines under the target
   assert(shown(d, engine).planned && shown(d, engine).range); d.capture_dashboard("range-dash-both");
 }
+
+// ---- What is on screen follows the readings -------------------------------
+static std::string dash_words(const methanol::Dashboard& d) {
+  std::string all;
+  for (const char* t : {d.flex, d.gas, d.total, d.ethanol, d.remaining, d.planned, d.reason, d.reason_detail, d.info, d.footer, d.range}) { all += t ? t : "-"; all += '\n'; }
+  return all;
+}
+static void drawn_words(lv_obj_t* node, std::string* all) {
+  for (uint32_t i = 0; i < lv_obj_get_child_count(node); ++i) {
+    lv_obj_t* const child = lv_obj_get_child(node, i);
+    if (lv_obj_check_type(child, &lv_label_class)) { *all += lv_label_get_text(child); *all += '\n'; }
+    drawn_words(child, all);
+  }
+}
+// Every word of a page as drawn, not only its rows.
+static std::string page_words(Dial& d) {
+  std::string all;
+  d.renderer.invalidate(); assert(d.renderer.render(d.page, d.frame));
+  drawn_words(d.renderer.surface().screen(), &all);
+  return all;
+}
+// One second as main.cpp spends it: the screen is redrawn only when
+// live_changed() asks for it, and must then always say what a new frame would.
+static void second_on_screen(Dial& d, FakeEngine& engine, bool on_page, std::string* shown) {
+  now += 1000; engine.set(engine.r.percent);
+  const bool redraw = d.ui.live_changed() && (!on_page || d.ui.page_needs_live_redraw());
+  std::string fresh;
+  if (on_page) { d.page = Page(); d.ui.render(d.page); fresh = page_words(d); }
+  else fresh = dash_words(d.built_not_shown());
+  if (!redraw && fresh != *shown) fprintf(stderr, "on screen:\n%s\nshould say:\n%s\n", shown->c_str(), fresh.c_str());
+  assert(redraw || fresh == *shown);
+  *shown = fresh;
+  if (on_page) present_page(d.ui, 0); else present(d.ui, 0);
+}
+
+void screen_follows_the_wait() {
+  FakeEngine engine; Dial d(&engine); fix_setup(d, engine);
+  assert(!same(d.dashboard().flex, "--"));
+  // Fuel added without Start fill, twice: each time the level settles first,
+  // then E% has to. The second time only the wait's words change.
+  for (int refill = 1; refill <= 2; ++refill) {
+    d.feed.set_l(1 + refill, (10 + 1.5 * refill) * kGal);
+    std::string shown = dash_words(d.dashboard());
+    bool level = false, ethanol = false;
+    for (int i = 0; i < 60; ++i) {
+      second_on_screen(d, engine, false, &shown);
+      level = level || shown.find("Level still settling") != std::string::npos;
+      ethanol = ethanol || (level && shown.find("Waiting for ethanol") != std::string::npos);
+    }
+    assert(level && ethanol);
+  }
+}
+
+void screen_follows_the_ethanol_source() {
+  FakeEngine engine; Dial d(&engine); fix_setup(d, engine); fix_hold(d);
+  d.open(FuelMenu::Tank);
+  std::string shown = page_words(d);
+  for (int i = 0; i < 3; ++i) second_on_screen(d, engine, true, &shown);
+  engine.r.source = methanol::engine::Source::Obd;  // same percent, another source
+  const std::string before = shown;
+  for (int i = 0; i < 10; ++i) second_on_screen(d, engine, true, &shown);
+  assert(shown != before);
+}
+
+void screen_follows_the_correction_check() {
+  FakeEngine engine; Dial d(&engine); fix_setup(d, engine); fix_hold(d);
+  d.feed.set_l(2, 14 * kGal); now += 1000; engine.set(30); d.dashboard();
+  review_fix(d, "1.00 gal", "0.00 gal");
+  // Entering the amounts took long enough to settle: the level moves once more.
+  d.feed.set_l(3, 14.5 * kGal); now += 1000; engine.set(30); d.draw(); present_page(d.ui, 0);
+  std::string shown = page_words(d);
+  assert(shown.find("check the amounts") == std::string::npos);
+  for (int i = 0; i < 40; ++i) second_on_screen(d, engine, true, &shown);
+  assert(shown.find("check the amounts") != std::string::npos);
+}
+
+// Texts that were cut short at 800x480 (some at 1280x480 too).
+void long_texts_fit() {
+  FakeEngine engine; Dial d(&engine); fix_setup(d, engine);
+  d.open(FuelMenu::Plan); d.press("Fill"); d.press("Fill");
+  assert(same(d.value("Fill"), "Minimum for target")); d.capture("fit-minimum");
+  d.press("Fill");
+  me_prefs p = d.ui.model().prefs(); p.level_manual = 1; assert(d.ui.model().update_prefs(p));
+  for (int s = FuelMenu::Plan; s <= FuelMenu::Display; ++s) { d.open(FuelMenu::Screen(s)); d.capture("fit-manual-level"); }
+  p.level_manual = 0; assert(d.ui.model().update_prefs(p));
+  range_on(d); set_ranges(d, 10, 10, 70, 80);
+  p = d.ui.model().prefs(); p.flex = 85; assert(d.ui.model().update_prefs(p));
+  now += 1000; engine.set(30); d.open(FuelMenu::Plan);
+  assert(page_words(d).find("outside its range") != std::string::npos); d.capture("fit-range-outside");
+  // Before Tank size and Max blend are confirmed.
+  MemoryStore store; Dial first(&engine); first.ui.use_store(&store);
+  first.feed.set(1, 20); engine.set(10); now += 1000; first.dashboard();
+  first.open(FuelMenu::Plan); first.capture("fit-setup");
+  first.press("Tolerance"); first.turn(1); first.key(kNavSelect); first.capture("fit-setup-changed");
+  assert(same(first.ui.save_line(), "Kept once Tank size and Max blend are confirmed."));
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -7046,6 +7142,10 @@ int main(int argc, char** argv) {
   RUN(range_fill_types);
   RUN(range_with_correction);
   RUN(range_pages_fit);
+  RUN(screen_follows_the_wait);
+  RUN(screen_follows_the_ethanol_source);
+  RUN(screen_follows_the_correction_check);
+  RUN(long_texts_fit);
   RUN(first_recipe_needs_two_answers);
   RUN(review_b2_01_accepted_blend_is_kept);
   RUN(accepted_blend_saves_rarely);
