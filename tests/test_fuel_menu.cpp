@@ -490,8 +490,8 @@ void pumps_and_colors() {
   assert(same(d.value("Gasoline pump"), "E0"));
   d.capture("pump-fuel");
   d.open(FuelMenu::Display);
-  d.press("Blue");
-  assert(d.ui.model().accent_rgb() == 0x60aaec && same(d.value("Blue"), "Selected"));
+  d.press("Electric Blue");
+  assert(d.ui.model().accent_rgb() == 0x00a3ff && same(d.value("Electric Blue"), "Selected"));
   d.press("Restore BMW Orange");
   assert(d.ui.model().accent_rgb() == 0xff5500 && same(d.value("BMW Orange"), "Selected"));
 }
@@ -535,17 +535,17 @@ void settings_are_kept() {
     assert(store.saves == 6);  // Fuel in tank is kept too
     entered = d.value("Fuel in tank");
     d.open(FuelMenu::Display);
-    d.press("Green");
+    d.press("Neon Green");
     assert(store.saves == 7);
-    d.press("Green");
+    d.press("Neon Green");
     assert(store.saves == 7);  // nothing changed
-    assert(d.ui.apply_accent(0xc5b5ff) && store.saves == 8);  // Manager's setting
+    assert(d.ui.apply_accent(0xa033ff) && store.saves == 8);  // Manager's setting
     d.draw();
     assert(d.page.item_count() && store.saves == 8);
   }
   {
     Dial d; d.feed.set(1, 30);
-    d.ui.apply_accent(0xc5b5ff);  // Manager's setting, as main.cpp applies it first
+    d.ui.apply_accent(0xa033ff);  // Manager's setting, as main.cpp applies it first
     attach(d, &store);
     assert(d.ui.restored() && store.saves == 8);
     d.open(FuelMenu::Plan);
@@ -554,7 +554,7 @@ void settings_are_kept() {
     d.open(FuelMenu::Tank);
     assert(same(d.value("Ethanol in tank"), "E22") && same(d.value("Units"), "Liters"));
     assert(same(d.value("Fuel level"), "Manual") && entered == d.value("Fuel in tank"));
-    assert(d.ui.model().accent_rgb() == 0xc5b5ff);
+    assert(d.ui.model().accent_rgb() == 0xa033ff);
     // A failed write is reported and tried again with the next change.
     store.next = MemoryStore::Saved::Failed;
     d.press("Units");
@@ -562,23 +562,23 @@ void settings_are_kept() {
     assert(d.page.item_count() && store.saves == 9);
     d.capture("display-save-failed");
     store.next = MemoryStore::Saved::Ok;
-    d.press("Blue");
+    d.press("Electric Blue");
     assert(store.saves == 10);
     d.capture("display");
-    Dial again; again.ui.apply_accent(0xc5b5ff); attach(again, &store);
+    Dial again; again.ui.apply_accent(0xa033ff); attach(again, &store);
     again.open(FuelMenu::Tank);
-    assert(same(again.value("Units"), "US gallons") && again.ui.model().accent_rgb() == 0x60aaec);
+    assert(same(again.value("Units"), "US gallons") && again.ui.model().accent_rgb() == 0x00a3ff);
     // NBT Manager's accent changed while the app was closed: it wins.
-    Dial changed; changed.ui.apply_accent(0xef7777); attach(changed, &store);
-    assert(changed.ui.restored() && changed.ui.model().accent_rgb() == 0xef7777);
+    Dial changed; changed.ui.apply_accent(0xff1435); attach(changed, &store);
+    assert(changed.ui.restored() && changed.ui.model().accent_rgb() == 0xff1435);
     assert(store.saves == 11);  // the new Manager setting is recorded once
     changed.open(FuelMenu::Pumps);
     assert(store.saves == 11);
     // Manager's setting changed back: the record now matches it, so it wins again.
-    Dial back; back.ui.apply_accent(0xc5b5ff); attach(back, &store);
-    assert(back.ui.model().accent_rgb() == 0xc5b5ff && store.saves == 12);
-    Dial same_again; same_again.ui.apply_accent(0xc5b5ff); attach(same_again, &store);
-    assert(same_again.ui.model().accent_rgb() == 0xc5b5ff && store.saves == 12);  // nothing to write
+    Dial back; back.ui.apply_accent(0xa033ff); attach(back, &store);
+    assert(back.ui.model().accent_rgb() == 0xa033ff && store.saves == 12);
+    Dial same_again; same_again.ui.apply_accent(0xa033ff); attach(same_again, &store);
+    assert(same_again.ui.model().accent_rgb() == 0xa033ff && store.saves == 12);  // nothing to write
   }
   {
     // A record from before car data (no level choice) still restores.
@@ -595,8 +595,8 @@ void settings_are_kept() {
   {
     // No store (as in a health check): nothing is written.
     Dial d; d.open(FuelMenu::Display);
-    d.press("Rose");
-    assert(d.ui.model().accent_rgb() == 0xef7777);
+    d.press("Race Red");
+    assert(d.ui.model().accent_rgb() == 0xff1435);
   }
 }
 
@@ -1644,7 +1644,7 @@ void unreadable_settings_are_kept() {
     assert(store.saves == 1 && store.bytes == kept);
     assert(same(d.ui.notice(), "Changed for now. Saved settings could not be read."));
     d.open(FuelMenu::Display);
-    assert(d.has("Blue"));
+    assert(d.has("Electric Blue"));
   }
   store.unreadable = false;
   {
@@ -4848,7 +4848,7 @@ void b10_13_display_redraws_after_retry() {
   d.feed.set(1, 20); engine.set(10); now += 1000; d.dashboard();
   d.open(FuelMenu::Display);
   store.next = methanol::SettingsStore::Saved::Failed;
-  d.press("Blue");
+  d.press("Electric Blue");
   now += 100; d.draw(); present_page(d.ui, 0);
   assert(d.ui.notice() && strstr(d.ui.notice(), "not saved"));
   store.next = methanol::SettingsStore::Saved::Ok;
@@ -5149,7 +5149,7 @@ void b11_12_display_redraws_after_reentry() {
   d.feed.set(1, 20); engine.set(10); now += 1000; d.dashboard();
   d.open(FuelMenu::Display);
   store.next = methanol::SettingsStore::Saved::Failed;
-  d.press("Blue");
+  d.press("Electric Blue");
   now += 100; d.draw(); present_page(d.ui, 0);
   d.open(FuelMenu::Tank); d.open(FuelMenu::Display); present_page(d.ui, 0);
   assert(strstr(d.ui.save_line(), "could not be saved"));

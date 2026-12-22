@@ -123,9 +123,9 @@ def source_description():
                       "--bridge-cds", "--bridge-diag", "--setting", "--text", "--property", "--icon", "--name"} for k, _ in fields),
             "unexpected capability, key, binary or package action")
     settings = [v for k, v in fields if k == "--setting"]
-    require(sorted(settings) == sorted(["accent|Accent color|orange|orange,blue,green,lavender,rose",
+    require(sorted(settings) == sorted(["accent|Accent color|orange|orange,blue,green,ultraviolet,red,yellow",
                                         "debug_log|Debug log|off|off,on"]), "unexpected Manager settings")
-    return ("orange", "blue", "green", "lavender", "rose")
+    return ("orange", "blue", "green", "ultraviolet", "red", "yellow")
 
 
 def headless_cases(binary):
@@ -155,7 +155,7 @@ def headless_cases(binary):
                 fcntl.lockf(app.lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
             else:
                 app.stop()
-    require(len({digests[c] for c in source_description()}) == 5, "accent did not change real frame pixels")
+    require(len({digests[c] for c in source_description()}) == 6, "accent did not change real frame pixels")
     require(digests[None] == digests["orange"] == digests["unknown"], "unsafe/missing accent fallback")
     with launch(binary, reject_ready=True) as app:
         require(app.child.wait(timeout=5) == 1, "invalid READY channel returned success")
@@ -169,7 +169,7 @@ def headless_cases(binary):
     with launch(binary, mode="user", options={"NBT_SURFACE": "1291", "NBT_BRIDGE_CAPS": "show"}) as app:
         require(app.child.wait(timeout=5) == 1 and "could not open dashboard" in app.output()
                 and "ready, " not in app.output(), "reported a screen when graphics failed")
-    print("PASS: five real first-frame accents, fallback, READY/lease, 3s healthy/low-CPU idle, "
+    print("PASS: six real first-frame accents, fallback, READY/lease, 3s healthy/low-CPU idle, "
           "ignored check SHOW, closed bridge, clean stop, rejected READY and missing surface")
 
 
@@ -333,14 +333,14 @@ def refused_frame_case(binary, display):
                     "READY for a frame the display refused")
             refuse.unlink()
             app.ready()
-            until(lambda: pixel(80, 51) == 0x60aaec, "the frame tried again was not shown")
+            until(lambda: pixel(80, 51) == 0x00a3ff, "the frame tried again was not shown")
             refuse.touch()
-            path.write_text("NBTVALUES1\naccent=rose\n", encoding="ascii")
+            path.write_text("NBTVALUES1\naccent=red\n", encoding="ascii")
             until(lambda: "refused a frame; trying again" in app.output(), "later refusal not noticed")
             time.sleep(1)
-            require(app.child.poll() is None and pixel(80, 51) == 0x60aaec, "stopped on a passing refusal")
+            require(app.child.poll() is None and pixel(80, 51) == 0x00a3ff, "stopped on a passing refusal")
             refuse.unlink()
-            until(lambda: pixel(80, 51) == 0xef7777, "the refused frame was never shown")
+            until(lambda: pixel(80, 51) == 0xff1435, "the refused frame was never shown")
             app.stop()
         refuse.touch()
         with launch(binary, mode="user", display=display, options=options) as app:
@@ -422,16 +422,16 @@ def visible_case(binary):
                    "NBT_SETTING_ACCENT": "green", "NBT_SETTINGS_FILE": str(path), "XDG_CACHE_HOME": scratch}
         with launch(binary, mode="user", display=os.environ["DISPLAY"], options=options) as app:
             app.ready()
-            until(lambda: pixel(80, 51) == 0x60aaec, "startup snapshot not painted on the user surface")
+            until(lambda: pixel(80, 51) == 0x00a3ff, "startup snapshot not painted on the user surface")
             locked_preset = pixel(110, 375)
-            path.write_text("NBTVALUES1\naccent=rose", encoding="ascii")  # incomplete
+            path.write_text("NBTVALUES1\naccent=red", encoding="ascii")  # incomplete
             until(lambda: "live settings not applied" in app.output(), "torn snapshot not rejected")
-            require(pixel(80, 51) == 0x60aaec, "bad snapshot affected the last good appearance")
-            path.write_text("NBTVALUES1\naccent=rose\n", encoding="ascii")
-            until(lambda: pixel(80, 51) == 0xef7777, "live Manager accent was not repainted")
+            require(pixel(80, 51) == 0x00a3ff, "bad snapshot affected the last good appearance")
+            path.write_text("NBTVALUES1\naccent=red\n", encoding="ascii")
+            until(lambda: pixel(80, 51) == 0xff1435, "live Manager accent was not repainted")
             app.child.send_signal(signal.SIGUSR1)
             until(lambda: "SHOW: dashboard repainted" in app.output(), "user SHOW was not repainted")
-            require(pixel(80, 51) == 0xef7777 and pixel(110, 375) == locked_preset,
+            require(pixel(80, 51) == 0xff1435 and pixel(110, 375) == locked_preset,
                     "SHOW lost the selected accent or changed a locked preset")
             app.stop()
     refused_frame_case(binary, os.environ["DISPLAY"])

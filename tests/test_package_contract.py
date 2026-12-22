@@ -93,14 +93,14 @@ class DeclarationTest(unittest.TestCase):
                 check_declaration(DECLARATION + trailer)
 
     def test_bad_settings_are_rejected(self):
-        orange = "accent|Accent color|orange|orange,blue,green,lavender,rose"
+        orange = "accent|Accent color|orange|orange,blue,green,ultraviolet,red,yellow"
         for setting in (
-            "accent|Accent color|blue|orange,blue,green,lavender,rose",
-            "accent|Accent color|orange|blue,green,lavender,rose",
-            "accent|Accent color|orange|orange,blue,blue,lavender,rose",
-            "accent|Accent color|orange|orange,blue,green,lavender,purple",
-            "accent|Accent color|orange|orange,blue,green,lavender,rose,gray,yellow",
-            "accent| Accent color|orange|orange,blue,green,lavender,rose",
+            "accent|Accent color|blue|orange,blue,green,ultraviolet,red,yellow",
+            "accent|Accent color|orange|blue,green,ultraviolet,red,yellow",
+            "accent|Accent color|orange|orange,blue,blue,ultraviolet,red,yellow",
+            "accent|Accent color|orange|orange,blue,green,ultraviolet,red,purple",
+            "accent|Accent color|orange|orange,blue,green,ultraviolet,red,yellow,gray",
+            "accent| Accent color|orange|orange,blue,green,ultraviolet,red,yellow",
         ):
             with self.subTest(setting=setting), self.assertRaisesRegex(ValueError, "setting"):
                 check_declaration(DECLARATION.replace(orange, setting))

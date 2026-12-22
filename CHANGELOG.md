@@ -6,12 +6,13 @@ Release history for MEthanol for iDrive 6, newest first. For package hashes, bui
 
 The first official release, for NBTFoundry's community catalog, for NBT Evo and the original NBT. **Not fully tested yet:** it has not had a full test in a car, and MEthanol has never been run on an original NBT. Please [open an issue](https://github.com/anonpug/MEthanol-NBT-Manager/issues) for any problem.
 
-Changes since 0.5.0-beta.5, all from NBTFoundry's review:
+Changes since 0.5.0-beta.5, from NBTFoundry's review except for the new colors:
 
 - **Both pump blends must be confirmed before a recipe.** A new install used the default E10 and E75 without asking. Now each pump station's **Gasoline pump** and **Flex fuel pump** must be entered or confirmed once (Pump fuel page).
 - **The engine's own ethanol value no longer makes a recipe.** Without MHD, that value can be fixed and wrong on a car without a working ethanol sensor. It is still shown; set **Ethanol source** to **Manual** and enter the tank's blend to get a recipe. Nothing changes with MHD.
 - **A plan held by an older version isn't used until its inputs are confirmed.** Updating with a plan held (after **Start fill**) could show amounts made from default pump blends, or from the engine's own ethanol value. It is now kept as *Old plan kept*, without amounts or **Fill done**. Confirm the pump blends as they were and it can be used again; enter another value, or press **Cancel held plan**, and it ends. A plan made with the engine's own ethanol value can only be cancelled.
 - **Going back to a beta keeps that beta's settings.** This version saves to a new file, `methanol-settings-v16.bin`, reads 0.5.0-beta.5's once and never changes it ([going back to an older version](docs/preference-storage.md#going-back-from-100)).
+- **New accent colors:** Electric Blue, Neon Green, Ultraviolet, Race Red and Racing Yellow replace the paler blue, green, lavender and rose. BMW Orange stays the default. A saved color becomes its replacement: lavender turns Ultraviolet and rose turns Race Red. NBT Manager's own **Accent color** setting shows orange again if it was lavender or rose.
 - **New mark beside the name:** the app icon's orange tile with an E replaces the three slanted bars.
 
 Installing:

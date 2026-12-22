@@ -21,7 +21,7 @@ sensors.fuel
 --bridge-diag
 12:read+mhd-monitor
 --setting
-accent|Accent color|orange|orange,blue,green,lavender,rose
+accent|Accent color|orange|orange,blue,green,ultraviolet,red,yellow
 --setting
 debug_log|Debug log|off|off,on
 # What the phone app shows on MEthanol's page, under "What's new" (NBT Manager's

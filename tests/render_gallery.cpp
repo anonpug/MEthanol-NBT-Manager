@@ -173,11 +173,11 @@ void run(const char* output) {
 
   q.photo(Preview::Appearance, "10-appearance");
   require(q.value("BMW Orange") == "Selected", "Missing BMW Orange default");
-  q.choose("Blue");
+  q.choose("Electric Blue");
   q.photo(Preview::Appearance, "14-appearance-blue");
-  require(q.value("Blue") == "Selected", "Accent selection did not persist across a page switch");
+  require(q.value("Electric Blue") == "Selected", "Accent selection did not persist across a page switch");
   q.dashboard("15-dashboard-blue");
-  const char* const colors[] = {"BMW Orange", "Blue", "Green", "Lavender", "Rose"};
+  const char* const colors[] = {"BMW Orange", "Electric Blue", "Neon Green", "Ultraviolet", "Race Red", "Racing Yellow"};
   for (size_t i = 0; i < sizeof colors / sizeof colors[0]; ++i) {
     q.screen(Preview::Appearance); q.choose(colors[i]);
     q.screen(Preview::Plan); q.screen(Preview::Appearance);

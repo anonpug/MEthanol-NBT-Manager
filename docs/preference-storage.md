@@ -125,7 +125,8 @@ its pump blends as station 1. `MEW3` (`ME_PREF_BYTES + 20`),
 the only choice, not a choice the user made, so the native build (0.3.0 and
 later) opens them with the ethanol source on Auto and keeps the entered value
 for Manual. When NBT Manager's accent setting differs from the one saved,
-Manager's wins and the record is updated once. `MEW8` (0.4.0-beta.5 to
+Manager's wins and the record is updated once. A color of the paler palette
+used before 1.0.0 loads as the one that replaced it (`theme::from_saved`). `MEW8` (0.4.0-beta.5 to
 beta.7) loads with none of MEW9's words: a fill whose amount was measured is
 still treated as settling, so a later rise is counted as part of it.
 
