@@ -1,6 +1,6 @@
 # Handover: 0.5.0-beta.1 review fixes, then 0.5.0-beta.2
 
-> **Newer than the rest of this page:** 0.5.0-beta.3 (sequence 39) is the current release, built from `5d89f64`; its [build record](ON-CAR-VALIDATION.md#all-head-units-050-beta3-sequence-39) lists what was checked. It holds the fixes from the review of 0.5.0-beta.2 (B2-01 to B2-09, status in the table below), the mid-fill correction and the optional blend uncertainty. The sections after it describe the earlier round and are kept for the build, test and release steps. The next package needs sequence 40 or higher.
+> **Newer than the rest of this page:** 0.5.0-beta.4 (sequence 40) is the current release, built from `4b5fc11`; its [build record](ON-CAR-VALIDATION.md#all-head-units-050-beta4-sequence-40) lists what was checked. It is 0.5.0-beta.3 without the 30-second wait before the first recipe. 0.5.0-beta.3 holds the fixes from the review of 0.5.0-beta.2 (B2-01 to B2-09, status in the table below), the mid-fill correction and the optional blend uncertainty. The sections after it describe the earlier round and are kept for the build, test and release steps. The next package needs sequence 41 or higher.
 
 ## The review of 0.5.0-beta.2
 
@@ -8,7 +8,7 @@ Tests are named `review_b2_*` in `tests/test_fuel_menu.cpp`. Those for B2-01 to 
 
 | Item | What | Status |
 | --- | --- | --- |
-| B2-01 | One unsteady engine answer made a recipe | **Fixed**: `blend_unproven()`; the accepted blend is saved. Since the release after 0.5.0-beta.3 the first recipe needs only two answers in a row that agree, not 30 s of them (owner's decision: the tank is stable before a fill) |
+| B2-01 | One unsteady engine answer made a recipe | **Fixed**: `blend_unproven()`; the accepted blend is saved. Since 0.5.0-beta.4 the first recipe needs only two answers in a row that agree, not 30 s of them (owner's decision: the tank is stable before a fill) |
 | B2-02 | With Auto, fuel added without Start fill was planned with the old E% | **Fixed** from 2 L up: `watch_refill()`, then 5 minutes steady. A steady old reading in a parked car can still outlast that, and a level typed by hand isn't watched (README, Plan a fill step 4) |
 | B2-03 | MHD was never asked again after the fallback | **Fixed**: `Reader`, every 30 s |
 | B2-04 | Readings from two sources verified a fill and estimated a pump | **Fixed**: `Workspace::Origin` is saved with each kept value |
