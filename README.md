@@ -13,15 +13,23 @@
 <img src="docs/assets/vehicle/plan-ready.png" alt="Plan settings for target blend, fill type, and tolerance" width="960">
 
 <details>
-<summary>See more screens: Tank, Pump fuel, Display, and History</summary>
+<summary>See more screens: Tank, Pump fuel, Correct pumped amount, Blend uncertainty, Display, and History</summary>
 
 **Tank** · Check the data sources, tank size, and units.
 
 <img src="docs/assets/vehicle/tank-engine.png" alt="Tank settings with automatic ethanol and fuel level selected" width="960">
 
-**Pump fuel** · Save the ethanol percentages for up to three stations.
+**Pump fuel** · Save the ethanol percentages for up to three stations, and turn on blend uncertainty if you want it.
 
-<img src="docs/assets/vehicle/pump-fuel.png" alt="Pump fuel settings with a station selector and separate gasoline and flex fuel percentages" width="960">
+<img src="docs/assets/vehicle/pump-fuel.png" alt="Pump fuel settings with a station selector, separate gasoline and flex fuel percentages, and Blend uncertainty set to Off" width="960">
+
+**Correct pumped amount** · Pumped something else? Enter what went in and pick a way to finish.
+
+<img src="docs/assets/vehicle/fix-review.png" alt="Plan page after entering 3.60 gallons of flex fuel, offering to fill to 15.00 gallons at E38.9, reach E40 at 14.47 gallons, or stop at E41.9" width="960">
+
+**Blend uncertainty** · With pump ranges entered, see the blends a recipe could end at.
+
+<img src="docs/assets/vehicle/range-held.png" alt="Plan page during a fill with an E40 target, showing Possible E38 to E42 as an estimate from the pump ranges" width="960">
 
 **Display** · Pick an accent color and set your four target buttons.
 
