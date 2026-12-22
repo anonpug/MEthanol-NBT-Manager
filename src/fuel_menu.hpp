@@ -3577,9 +3577,9 @@ class FuelMenu {
   // A default nobody confirmed says so instead of looking like a set value.
   void pump_row(const char* label, unsigned id, double value, bool confirmed) {
     if (confirmed || adjust_ == id) { number_row(label, id, value); return; }
-    char e[32];
-    snprintf(scratch_, sizeof scratch_, "%s: confirm", blend(value, e));
-    row(label, id, scratch_);
+    char e[32], shown[48];
+    snprintf(shown, sizeof shown, "%s: confirm", blend(value, e));
+    row(label, id, shown);  // rows copy their text
   }
 
   void display_page() {
