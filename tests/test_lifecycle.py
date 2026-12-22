@@ -353,6 +353,65 @@ def refused_frame_case(binary, display):
     print("PASS: refused frames are tried again, READY waits for one shown, a dead display gives up", flush=True)
 
 
+def pause_case(binary, display):
+    # NBT Manager pauses an app with SIGSTOP and resumes it with SIGCONT. After
+    # a pause: same page, still beating, input works; also with frames refused
+    # or a burst of input waiting. A stop sent during a pause ends it cleanly.
+    option = 1 << 3
+    sender, receiver = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+    with tempfile.TemporaryDirectory() as scratch, sender, receiver, x11_pixel() as pixel:
+        refuse = Path(scratch) / "refuse"
+        options = {"NBT_SURFACE": "1291", "NBT_BRIDGE_CAPS": "show,controller", "XDG_CACHE_HOME": scratch,
+                   "LD_PRELOAD": str(binary.parent / "refuse-swap.so"), "ME_TEST_REFUSE": str(refuse)}
+        with launch(binary, mode="user", display=display, options=options, controller=receiver) as app:
+            app.ready()
+            spot = lambda: (pixel(800, 200), pixel(100, 120), pixel(300, 95))
+            seq = 0
+            def send(keys=0, rotation=0):
+                nonlocal seq
+                seq += 1
+                sender.sendall(struct.pack("<BBBBIIi", 0x43, 1, 1, 0, seq, keys, rotation))
+            def toggle():
+                send(option)
+                send()
+            send()
+            time.sleep(.2)
+            dashboard = spot()
+            toggle()
+            until(lambda: spot() != dashboard, "OPTION did not open the settings")
+            time.sleep(.2)
+            settings = spot()
+            for pause in (.3, 4):
+                app.child.send_signal(signal.SIGSTOP)
+                time.sleep(pause)
+                app.child.send_signal(signal.SIGCONT)
+                while select.select([app.reader], [], [], 0)[0]:  # beats from before the pause
+                    os.read(app.reader.fileno(), 64)
+                read_beat(app.reader, time.monotonic() + 3)
+                require(spot() == settings, "a pause changed the page")
+                toggle()
+                until(lambda: spot() == dashboard, "input lost after a pause")
+                toggle()
+                until(lambda: spot() == settings, "input lost after a pause")
+            # A page change the display refuses is shown once it takes frames again.
+            refuse.touch()
+            toggle()
+            time.sleep(.5)
+            require(app.child.poll() is None and spot() == settings, "a refused page change stopped the app")
+            app.child.send_signal(signal.SIGSTOP)
+            for _ in range(40):  # turned and pressed while paused
+                send(rotation=1)
+            refuse.unlink()
+            app.child.send_signal(signal.SIGCONT)
+            until(lambda: spot() == dashboard or spot() != settings, "the refused page was never shown")
+            require(app.child.poll() is None, "a burst of input after a pause stopped the app")
+            app.child.send_signal(signal.SIGSTOP)
+            app.child.terminate()
+            app.child.send_signal(signal.SIGCONT)
+            require(app.child.wait(timeout=3) == 0, "unclean exit when stopped during a pause")
+    print("PASS: pause and resume keep the page and the input, also with refused frames; clean stop", flush=True)
+
+
 def visible_case(binary):
     # Called only as the child of xvfb-run, never on the caller's own display.
     with tempfile.TemporaryDirectory() as scratch, x11_pixel() as pixel:
@@ -380,6 +439,7 @@ def visible_case(binary):
           " unchanged locked preset, real SHOW and clean exit", flush=True)
     phone_page_case(binary, os.environ["DISPLAY"])
     input_wait_case(binary, os.environ["DISPLAY"])
+    pause_case(binary, os.environ["DISPLAY"])
     controller_cases(binary, os.environ["DISPLAY"])
 
 

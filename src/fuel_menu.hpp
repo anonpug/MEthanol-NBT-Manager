@@ -283,15 +283,21 @@ class FuelMenu {
     key = key * 1000003u + (uint64_t(rise_seen_) | uint64_t(asking_split()) << 1 | uint64_t(save_failed_) << 2 |
                             uint64_t(save_uncertain_) << 3 | uint64_t(tiny_watch_) << 4 |
                             uint64_t(mismatch_) << 5 | uint64_t(cancelled_) << 6 | uint64_t(reviewing()) << 7);
-    // Which wait is on: one can give way to another with nothing else changing.
-    if (awaiting_level()) {
-      const char *what, *detail, *footer;
-      awaiting_reason(&what, &detail, &footer);
-      key = key * 1000003u + (text_hash(what) ^ text_hash(detail) * 31u);
-    }
     // A message set or cleared by a reading, not by a press.
     key = key * 1000003u + (dash_notice_ ? text_hash(dash_notice_) : 0);
     key = key * 1000003u + (notice_ ? text_hash(notice_) : 0);
+    // The wait's own words, and whose ethanol value it is: either can change
+    // while every number stays the same.
+    if (awaiting_level()) {
+      const char *what = NULL, *detail = NULL, *footer = NULL;
+      awaiting_reason(&what, &detail, &footer);
+      key = (key * 1000003u + text_hash(what)) * 1000003u + text_hash(detail);
+      key = key * 1000003u + text_hash(footer);
+    }
+    key = key * 1000003u + uint64_t(own_value());
+    // The review checks the amounts against the car's level only once it settles.
+    double more = 0;
+    key = key * 1000003u + (fix_step_ == FixStep::Choose && gauge_shows_more(&more));
     key = key * 1000003u + results_key();
     const double parts[] = {r.has_level ? r.remaining : -1, r.has_ethanol ? r.ethanol : -1,
                             v.result.flex, v.result.gas};
@@ -1155,8 +1161,8 @@ class FuelMenu {
     return t == kConfirmFresh || t == kConfirmDamaged || t == kConfirmTank || t == kConfirmMax;
   }
   bool unsaved_setup() const { return setup_ == Setup::Fresh || setup_ == Setup::Damaged; }
-  static constexpr const char* kSaveAfterSetup = "Settings are kept once Tank size and Max blend are confirmed.";
-  static constexpr const char* kUnsavedSetup = "Changed for now. Confirm Tank size and Max blend to keep it.";
+  static constexpr const char* kSaveAfterSetup = "Kept once Tank size and Max blend are confirmed.";
+  static constexpr const char* kUnsavedSetup = "Not kept until Tank size and Max blend are confirmed.";
   // A plan held while fueling: the car's rising fuel level (and an engine
   // that stops answering with the ignition off) must not change it.
   bool held_ = false;
@@ -1649,7 +1655,7 @@ class FuelMenu {
     switch (r.status) {
       case BlendRange::None: return NULL;
       case BlendRange::Unset: return "Possible blend: set pump ranges (Pump fuel page).";
-      case BlendRange::Outside: return "Possible blend: a pump is outside its range (Pump fuel page).";
+      case BlendRange::Outside: return "A pump is outside its range (Pump fuel page).";
       default: break;
     }
     if (r.above(x_.max_blend)) snprintf(range_line_, sizeof range_line_, "Could reach E%d, above Max blend E%u.", r.shown_hi(), x_.max_blend);
@@ -3794,7 +3800,7 @@ class FuelMenu {
   // ---- Wording -----------------------------------------------------------
   const char* mode_name() const {
     return model_.mode() == Workspace::Mode::Full ? "Full tank" :
-           model_.mode() == Workspace::Mode::Partial ? "Partial fill" : "Minimum to reach target";
+           model_.mode() == Workspace::Mode::Partial ? "Partial fill" : "Minimum for target";
   }
   const char* level_name() const {
     switch (level()) {
@@ -3815,7 +3821,7 @@ class FuelMenu {
     }
     switch (level()) {
       case Level::Ready: return "Engine ethanol, car fuel level";
-      case Level::Manual: return "Engine ethanol, manual fuel level";
+      case Level::Manual: return "Engine ethanol, manual level";
       default: return level_name();
     }
   }
