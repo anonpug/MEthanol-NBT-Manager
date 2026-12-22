@@ -509,7 +509,13 @@ Then the 0.4.0-beta.1 checks above.
 
 Built from `main` at `5d89f64` (PRs #84 to #86) as two native QNX programs (`make check-native` and `make check-native QNX_CPU=x86`, stripped as in 0.4.0-beta.1) in a fresh clone, with the pinned SDK (`c3399906`, v0.22.0) and toolchain 1.4.0. Packaged with NBT Manager 0.50.3's `tools/package.py` (`9407108`; `@release/package.args --compress zstd`; `--platform qnx6.5-x86` for the original NBT) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows temp-file wrapper as 0.5.0-beta.1.
 
-@RECORD@
+- NBT Evo program SHA-256 `cd7ab0fedfc4b793d10da05eb46cb7ad71cb7d1410e8be73ebdbae387dd3f537` (2,291,224 bytes). `check_package.py` passed.
+- Original NBT program SHA-256 `83f00e6860dcf6e3fa29812d5aa9874b9f4ce1e0c79b37c3b447ca4f9fc13594` (2,531,132 bytes). `check_package.py` passed.
+- `MEthanol-0.5.0-beta.3.nbt` SHA-256 `35658263824fe5f1a24633101bb26e02bbcd77ec4fe77d79117f9c9b65ca77ee` (850,266 bytes), platform `qnx6.5-armv7le`.
+- `MEthanol-0.5.0-beta.3-x86.nbt` SHA-256 `a21ea7aea3c9887ea4c3096597baabcb496062aa1c5dcd5966bc32699f6c66ca` (927,156 bytes), platform `qnx6.5-x86`.
+- Independent check of both: exact manifest, whose permission, setting and text lines match `release/package.args`; each executable frame decodes to its built program; the asset frame holds only `nbt/icon.png` and `nbt/name.txt`; the RSA-3072/SHA-256 signature verifies with the owner's public key. The highest sequence among the earlier packages on the signing PC is 38.
+- Rebuilt: two more clean builds on the signing PC gave the same NBT Evo program. A Linux build gave the same original NBT program, but an NBT Evo program 96 bytes larger. There the source after preprocessing, the unoptimized compiler output, every other object and every linked library are identical; only the optimizer's output for `src/main.cpp` differs, between the Windows and Linux builds of the same compiler (clang 17.0.6). So an NBT Evo build made on Linux doesn't match the released file byte for byte.
+- NBT Manager 0.50.3's own `nbt-verify` (`tools/verify_package.sh` with `PACKAGE` and `PUBLIC_KEY`, public key only) accepts both packages as uploaded to the release, each for its own platform, and refuses the NBT Evo package for `qnx6.5-x86`.
 - Permissions unchanged from 0.5.0-beta.2. Settings move to `methanol-settings-v15.bin` (record `MEWF`); 0.5.0-beta.2's `methanol-settings-v13.bin` is read once and never written, so rolling back keeps its own settings.
 
 What changed: the fixes from the 0.5.0-beta.2 review, the mid-fill correction and the optional blend uncertainty (PRs #84 to #86), listed in the [changelog](../CHANGELOG.md).
