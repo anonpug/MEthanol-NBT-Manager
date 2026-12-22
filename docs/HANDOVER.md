@@ -1,5 +1,27 @@
 # Handover: 0.5.0-beta.1 review fixes, then 0.5.0-beta.2
 
+> **Newer than the rest of this page:** 0.5.0-beta.2 (sequence 38) is released. The review of that release found B2-01 to B2-09; the table below is their status. The sections after it describe the earlier round and are kept for the build, test and release steps. The next package needs sequence 39 or higher.
+
+## The review of 0.5.0-beta.2
+
+Tests are named `review_b2_*` in `tests/test_fuel_menu.cpp`. Those for B2-01 to B2-05 and B2-08 fail on `be1402c`.
+
+| Item | What | Status |
+| --- | --- | --- |
+| B2-01 | One unsteady engine answer made a recipe | **Fixed**: `blend_unproven()`; the accepted blend is saved |
+| B2-02 | With Auto, fuel added without Start fill was planned with the old E% | **Fixed** from 2 L up: `watch_refill()`, then 5 minutes steady. A steady old reading in a parked car can still outlast that, and a level typed by hand isn't watched (README, Plan a fill step 4) |
+| B2-03 | MHD was never asked again after the fallback | **Fixed**: `Reader`, every 30 s |
+| B2-04 | Readings from two sources verified a fill and estimated a pump | **Fixed**: `Workspace::Origin` is saved with each kept value |
+| B2-05 | Unconfirmed defaults of an older build counted as confirmed | **Fixed**: `Setup::Migrated` |
+| B2-06 | NBT Evo: the swap's result was ignored, and a failed frame closed the app | **Fixed here**: `src/swap_result.c`, `src/repaint.hpp`; `tests/test_lifecycle.py` refuses frames. The SDK should return the result itself (`VideoEgl::swap`, `Window::show`) |
+| B2-07 | The phone page doesn't show that it is old | **Partly**: a recipe carries a line that says when it stops updating. NBT Manager pauses the app and serves its last page, so an age or expiry has to come from there |
+| B2-08 | A press could act on a focus not yet shown | **Fixed**: `painted_dash_focus_`, `painted_row_`, `frame_refused()` |
+| B2-09 | The community catalog can't list the original NBT package | NBTFoundry's `community-apps`: needs its maintainers |
+| O1 | Original NBT: each frame was posted twice | **Fixed** with B2-06 |
+| O2 to O5 | Optional improvements | Not done |
+
+The time limits (4 s, 30 s, 5 minutes) and the 2 L step are estimates, not measured on a car.
+
 This document lets another worker continue from the GitHub repository alone. It covers where things stand, what's left, how to build and test, and how a release is made. Read it with the [review](#the-review-being-fixed), [DEVELOPMENT.md](DEVELOPMENT.md), [PACKAGE.md](PACKAGE.md) and the [vehicle validation record](ON-CAR-VALIDATION.md).
 
 ## Where things stand
@@ -46,7 +68,7 @@ Gates 1, 2, 4, 5, 6 and findings F1 to F10 and F12, History small amounts, and t
 
 ### Notes for the open items
 
-- **Don't change the saved settings format unless you must.** The current file is `methanol-settings-v13.bin` (record `MEWD`). Its decoder rejects unknown flag bits, so a new bit would make 0.5.0-beta.1 drop the fueling state after a rollback. The fixes so far use only existing saved fields (`Rose`, the History row's status). If a new field is unavoidable, follow the earlier pattern: a new file name, read the old file once, never write it (see [preference-storage.md](preference-storage.md)).
+- **Don't change the saved settings format unless you must.** The current file is `methanol-settings-v14.bin` (record `MEWE`). Its decoder rejects unknown flag bits, so a new bit would make the last build with that file drop its settings after a rollback. If a new field is unavoidable, follow the earlier pattern: a new file name, read the old file once, never write it (see [preference-storage.md](preference-storage.md)).
 - **Don't change the live E% reader's protocol or its 2 s polling.** F7 and F12 are about how a reply is aged and trusted, not how it is read.
 - **Gate 2 / F9:** the owner has previously decided against extra prompts when they weren't needed. A first-run confirmation of Tank size (and Max blend) before plans, shown only on a genuinely fresh or damaged save, is the review's ask; keep existing confirmed settings untouched and keep the settings page simple.
 - **F2:** `source_changed()` and the Manual level entry. Tie a Manual blend to the level it was confirmed at.

@@ -33,7 +33,7 @@ its flags add one bit (a sub-liter *Fill done* whose level may still rise).
 0.4.0-beta.11 and beta.12 sealed it as `MEWB`; its flags add two more bits
 (an older build's blend wait still on, and a rise of 1 L or more seen while
 the plan was held). 0.4.0-beta.13 sealed it as `MEWC`, with the same flags. Since 0.4.0-beta.14
-it is sealed as `MEWD`, which only this build writes: its last word (reserved
+it is sealed as `MEWD` (0.4.0-beta.14 to 0.5.0-beta.2): its last word (reserved
 and zero before) holds the lowest settled fuel level the planner tracks
 (milliliters + 1, 0 = none): since Manual ethanol was entered, or since a
 checked fill closed. Since 0.4.0-beta.15 it is saved in 0.25 L steps, never
@@ -64,6 +64,22 @@ ethanol selected) is kept only as where its editor starts, a blend it left pendi
 of steady engine readings (neither the plan's blend nor the blends before it
 are trusted), and a History entry it recorded is never reopened from its
 measured volume alone.
+
+Since the release after 0.5.0-beta.2 the record is `MEWE`: `MEWD` with four
+more words before the checksum. The first holds three flags (Tank size
+confirmed, Max blend confirmed, and fuel that went in without a Start fill and
+whose blend Auto still waits for; the other low bits are zero) and, from bit 8,
+six 4-bit sources (0 unknown, 1 MHD, 2 BMW, 3 OBD, 4 entered by hand) for the
+checked fill's pre-fill ethanol, the same of a check set aside, the pre-fill
+ethanol, the owed one, the plan's ethanol, and the accepted blend. The second
+is the engine's blend last accepted as the tank's (milli-percent + 1, 0 = none),
+followed in steps of 2 points. The third is the lowest settled fuel level since
+then (milliliters + 1, 0 = none), saved in 0.25 L steps. The fourth is
+reserved and zero. A record with an unknown flag or source is refused. In a
+`MEWD` record the sources are unknown, so a fill it was still checking ends
+unchecked and its pump suggestion is dropped; `MEWC` and older come from builds
+that read only MHD's value from the engine, so there they count as MHD's.
+
 `MEW8` (`ME_PREF_BYTES + 204` bytes, the same layout as `MEW6` and `MEW7`;
 MEW8 adds fueling flags and stores the held or last plan's pump blends in
 the word MEW7 reserved as zero): magic, accent, tank ethanol
@@ -100,10 +116,12 @@ beta.7) loads with none of MEW9's words: a fill whose amount was measured is
 still treated as settling, so a later rise is counted as part of it.
 
 **Files and rolling back.** The record is saved as
-`methanol-settings-v13.bin` (0.4.0-beta.13 used `methanol-settings-v12.bin`,
+`methanol-settings-v14.bin` (0.4.0-beta.14 to 0.5.0-beta.2 used
+`methanol-settings-v13.bin`, 0.4.0-beta.13 `methanol-settings-v12.bin`,
 0.4.0-beta.11 and beta.12 `methanol-settings-v11.bin`,
 0.4.0-beta.10 `methanol-settings-v10.bin`).
-When that file doesn't exist yet, the record in `methanol-settings-v12.bin`
+When that file doesn't exist yet, the record in `methanol-settings-v13.bin`
+(0.4.0-beta.14 to 0.5.0-beta.2), else `methanol-settings-v12.bin`
 (0.4.0-beta.13), else `methanol-settings-v11.bin`
 (0.4.0-beta.11 and beta.12), else `methanol-settings-v10.bin`
 (0.4.0-beta.10), else `methanol-settings-v9.bin` (0.4.0-beta.8 and beta.9), else
@@ -120,8 +138,8 @@ in its own file and don't carry over.
   [Manager v0.42.0's bridge contract](https://github.com/NBTFoundry/manager/blob/v0.42.0/docs/app-bridge.md#3-settings-for-larger-applications-live-settings)
   provides it even during health checks. Its app-owned data survives updates and
   rollback. `settings` is reserved to the manager. This adapter writes only
-  `methanol-settings-v13.bin` and exclusively created same-directory stage files,
-  and reads `methanol-settings-v12.bin`, then `methanol-settings-v11.bin`, then `methanol-settings-v10.bin`, then `methanol-settings-v9.bin`, then `methanol-settings-v8.bin`, then
+  `methanol-settings-v14.bin` and exclusively created same-directory stage files,
+  and reads `methanol-settings-v13.bin`, then `methanol-settings-v12.bin`, then `methanol-settings-v11.bin`, then `methanol-settings-v10.bin`, then `methanol-settings-v9.bin`, then `methanol-settings-v8.bin`, then
   `methanol-settings.bin`, then
   `methanol-preferences.bin`, only when that file is missing.
   It never creates the data directory or falls back to another folder.
@@ -202,8 +220,11 @@ exercise only file handling and preference bytes under a new temporary directory
 Since 0.5.0-beta.2, a launch that finds no settings file, one it can't decode,
 or one it can't read shows no plan until **Tank size** and **Max blend** are
 confirmed (each entered once, changed or not), and saves nothing before that,
-so a restart asks again. When `methanol-settings-v13.bin` couldn't be decoded,
+so a restart asks again. When `methanol-settings-v14.bin` couldn't be decoded,
 the first save after the confirmation copies it to
-`methanol-settings-v13.damaged` (replacing an older copy) before the new file
+`methanol-settings-v14.damaged` (replacing an older copy) before the new file
 replaces it; if that save fails, the damaged file is still in place and the next
-launch asks again. The saved format is unchanged.
+launch asks again. A record from before `MEWE` doesn't say whether either
+was confirmed: a Tank size other than 60 L and a Max blend other than 100 count
+as entered by the driver, and one still at its default is asked for once. Such
+settings are saved as usual meanwhile, so confirming one survives a restart.

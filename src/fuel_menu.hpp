@@ -1609,8 +1609,9 @@ class FuelMenu {
     // A level that can't be confirmed comes first: whatever is waited for,
     // it waits on a level the app can trust (or one entered by hand).
     if (setup_pending()) {
-      *what = cap_confirmed_ ? "Confirm Max blend" : "Confirm tank";
-      *detail = cap_confirmed_ ? "On the Tank page" : max_confirmed_ ? "Tank size: Tank page" : "Tank size, Max blend";
+      const bool both = cap_confirmed_ == max_confirmed_;
+      *what = both ? "Confirm tank" : cap_confirmed_ ? "Confirm Max blend" : "Confirm Tank size";
+      *detail = both ? "Tank size, Max blend" : "On the Tank page";
       *footer = confirm_text();
     } else if (reviewing()) {
       *what = "Checking fuel level"; *detail = "Reading not confirmed"; *footer = kReviewing;

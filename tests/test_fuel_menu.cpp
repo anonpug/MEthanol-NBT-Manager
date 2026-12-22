@@ -82,7 +82,7 @@ static void count_cut_labels(lv_obj_t* node, const char* scene, size_t w, size_t
   }
 }
 static void check_fit(Page& page, const char* scene) {
-  static const size_t sizes[][2] = {{800, 480}, {1280, 480}, {1440, 540}};
+  static const size_t sizes[][2] = {{800, 480}, {1024, 480}, {1280, 480}, {1440, 540}, {1920, 720}};
   for (const auto& size : sizes) {
     PageRenderer renderer;
     std::vector<unsigned char> pixels(size[0] * size[1] * 4);
