@@ -56,6 +56,8 @@ gh run download <run id> --name "car-programs-$COMMIT" --dir ../cloud-$COMMIT
 python tools/check_cloud_build.py ../cloud-$COMMIT "$COMMIT"
 ```
 
+On Windows, run the check with a regular Python install, not the Microsoft Store one: that one can't see the GitHub CLI's sign-in, so the check stops and asks for `gh auth login`.
+
 The check stops unless the checksums match, each file is a program for its head unit, and GitHub's record says this repository's workflow built exactly those bytes from that commit on `main`. If it stops, sign nothing. Don't go around it: fix the cause, or build both programs on the PC as below.
 
 Then [package](#package-for-your-car) as before, with `methanol-armle-v7` as the program for the NBT Evo and `methanol-x86` with `--platform qnx6.5-x86` for the original NBT, and check that the executable in each signed package is that file. Put the printed SHA-256 values and the run's link in the build record.
