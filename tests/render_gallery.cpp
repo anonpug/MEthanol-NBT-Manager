@@ -69,7 +69,7 @@ struct Canvas {
                             (uint32_t(pixel[1]) << 8) | pixel[0];
     require(anchor == data.accent, "Dashboard accent is not visible");
     // Regression guard against recreating an LVGL object for each gauge
-    // tick or logo stripe. Allow a few extra nodes for future captions.
+    // tick or logo piece. Allow a few extra nodes for future captions.
     if (data.locked)
       require(lv_obj_get_child_count(renderer.surface().screen()) <= 55,
               "Locked dashboard rebuilt too many LVGL objects");

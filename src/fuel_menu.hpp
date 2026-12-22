@@ -187,6 +187,9 @@ class FuelMenu {
     }
     // What the store holds, or defaults, including the restored fueling
     // state: a wait that later ends on its own is then seen as a change.
+    pumps_ok_ = 0;
+    if (loaded == SettingsStore::Loaded::Ok) load_pumps_ok(fresh.fill_memo().pumps_confirmed);
+    if (!setup_pending() && pumps_pending()) notice_ = pump_text();
     model_.set_fill_memo(fill_memo());
     model_.set_extras(x_);
     // Only a record that was loaded is on the head unit: defaults confirmed
@@ -207,6 +210,11 @@ class FuelMenu {
     setup_ = Setup::Confirmed; cap_confirmed_ = max_confirmed_ = true;
     persist();
   }
+  // The driver never entered or confirmed one of the pump blends of the
+  // station in use: they are only the defaults, so no recipe is made with them.
+  bool pumps_pending() const { return (pumps_ok_ & pump_bits(x_.station)) != pump_bits(x_.station); }
+  // Every station's pump blends count as the driver's own; for tests.
+  void confirm_pumps() { pumps_ok_ = kAllPumps; if (is_pump_text(notice_)) notice_ = NULL; }
   // The message shown under the page's help lines (NULL when none).
   const char* notice() const { return notice_; }
   bool plan_held() const { return held_; }
@@ -454,13 +462,16 @@ class FuelMenu {
         if (ok && id == Capacity) cap_confirmed_ = true;
         if (ok && id == MaxBlend) max_confirmed_ = true;
         if (setup_pending() && cap_confirmed_ && max_confirmed_) confirm_setup();
+        // A pump blend entered (changed or not): confirmed, for this station.
+        if (ok && (id == Gas || id == Flex)) pumps_ok_ |= pump_bit(x_.station, id == Flex);
         // "Saved." only when the settings on the head unit hold this value.
         const char* warning = persist();
         notice_ = !ok ? "Not saved: value out of range." : warning ? warning :
                   unsaved_setup() ? kUnsavedSetup :
                   store_blocked_ ? "Changed for now. Saved settings could not be read." :
                   failed_valid_ ? kNotSaved :
-                  setup_pending() && (id == Capacity || id == MaxBlend) ? confirm_text() : "Saved.";
+                  setup_pending() && (id == Capacity || id == MaxBlend) ? confirm_text() :
+                  pumps_pending() && (id == Capacity || id == MaxBlend || id == Gas || id == Flex) ? pump_text() : "Saved.";
         break;
       }
       case kNavBack: adjust_ = None; notice_ = "Not changed."; break;
@@ -529,8 +540,8 @@ class FuelMenu {
           ok = e > x_.station_gas[st] + 0.01 && e <= 100;
           if (ok) x_.station_flex[st] = e;
         }
-        if (ok) x_.suggest_flex = -1;
         if (ok) {
+          pumps_ok_ |= pump_bit(st, true);  // the driver took the value shown
           x_.suggest_flex = -1;
           snprintf(status_, sizeof status_, "Station %u flex fuel set to E%.0f.", st + 1, e);
           notice_ = status_;
@@ -966,7 +977,7 @@ class FuelMenu {
     page.title("MEthanol");
     if (current.has_ethanol) {
       page.bar(current.ethanol, "Ethanol in tank: %s, %s", percent(current.ethanol, a),
-               p.ethanol_manual ? "entered by hand" : own_value() ? "the engine's own value, not MHD's: check it" :
+               p.ethanol_manual ? "entered by hand" : own_value() ? "the engine's own value, not MHD's: not used" :
                (e_wait_ && !after_fill_) || blend_unproven() ? "from the engine, not settled yet" : "from the engine");
     } else page.text("Ethanol in tank: -- (%s)", p.ethanol_manual ? "not entered" : ethanol_short());
     if (current.has_level) {
@@ -1160,6 +1171,34 @@ class FuelMenu {
   static bool is_confirm_text(const char* t) {
     return t == kConfirmFresh || t == kConfirmDamaged || t == kConfirmTank || t == kConfirmMax;
   }
+  // Which pump blends the driver entered or confirmed, as saved: bit n is
+  // station n's gasoline, bit 3 + n its flex fuel. Without saved settings
+  // (tests, desktop) nothing is asked for, as for Tank size.
+  static constexpr unsigned kAllPumps = 63;
+  unsigned pumps_ok_ = kAllPumps;
+  static unsigned pump_bit(unsigned station, bool flex) { return 1u << (station + (flex ? unsigned(Workspace::Stations) : 0u)); }
+  static unsigned pump_bits(unsigned station) { return pump_bit(station, false) | pump_bit(station, true); }
+  // A record from before 1.0.0 doesn't say. As for Tank size, a blend other
+  // than the default was entered by the driver; one still at it is asked for.
+  void load_pumps_ok(unsigned saved) {
+    me_prefs d; me_defaults(&d);
+    pumps_ok_ = saved & kAllPumps;
+    for (unsigned i = 0; i < Workspace::Stations; ++i) {
+      if (!(x_.station_mask & (1u << i))) continue;
+      const bool here = i == x_.station;
+      if (far(here ? model_.prefs().gas : x_.station_gas[i], d.gas, 1e-3)) pumps_ok_ |= pump_bit(i, false);
+      if (far(here ? model_.prefs().flex : x_.station_flex[i], d.flex, 1e-3)) pumps_ok_ |= pump_bit(i, true);
+    }
+  }
+  static constexpr const char* kConfirmPumps = "Confirm both pump blends (Pump fuel page).";
+  static constexpr const char* kConfirmGas = "Confirm Gasoline pump (Pump fuel page).";
+  static constexpr const char* kConfirmFlex = "Confirm Flex fuel pump (Pump fuel page).";
+  const char* pump_text() const {
+    return !(pumps_ok_ & pump_bits(x_.station)) ? kConfirmPumps :
+           pumps_ok_ & pump_bit(x_.station, false) ? kConfirmFlex : kConfirmGas;
+  }
+  static bool is_pump_text(const char* t) { return t == kConfirmPumps || t == kConfirmGas || t == kConfirmFlex; }
+  static constexpr const char* kNotMhd = "Not MHD's ethanol: set Manual (Tank page).";
   bool unsaved_setup() const { return setup_ == Setup::Fresh || setup_ == Setup::Damaged; }
   static constexpr const char* kSaveAfterSetup = "Kept once Tank size and Max blend are confirmed.";
   static constexpr const char* kUnsavedSetup = "Not kept until Tank size and Max blend are confirmed.";
@@ -1758,7 +1797,14 @@ class FuelMenu {
   bool reviewing() const { return review_ && !model_.prefs().level_manual; }
   bool awaiting_level() const {
     return (after_fill_ || e_wait_ || level_unsure_ || rise_seen_ || unlogged_rise() || reviewing() || setup_pending() ||
-            blend_unproven()) && !held_;
+            pumps_pending() || own_unused() || blend_unproven()) && !held_;
+  }
+  // Auto: the engine answers with its own ethanol value, not MHD's. It is
+  // shown, but no recipe is made from it: an engine without a working ethanol
+  // sensor can report a fixed, wrong number, however steady. The driver
+  // enters the tank's blend with Manual instead.
+  bool own_unused() const {
+    return engine_ && !model_.prefs().ethanol_manual && own_value() && me_get_readings(&model_.state, now_).has_ethanol;
   }
   // Auto: the reading on screen isn't known to be the tank's blend yet. One
   // odd answer must never make a recipe (review B2-01): there is no accepted
@@ -1786,7 +1832,7 @@ class FuelMenu {
   // With the engine's blend, it must also read the plan's blend now: a
   // missing reading can't show the tank is unchanged.
   bool resumable() const {
-    if (!last_shown() || setup_pending() || rose() || blend_moved_from(last_view_.ethanol)) return false;
+    if (!last_shown() || setup_pending() || pumps_pending() || own_unused() || rose() || blend_moved_from(last_view_.ethanol)) return false;
     const me_view r = me_get_readings(&model_.state, now_);
     if (!model_.prefs().ethanol_manual && !(r.has_ethanol && !far(r.ethanol, last_view_.ethanol, 1))) return false;
     return level_usable(r) && level_read_now() && !far_l(r.remaining, fill_ref_);
@@ -1882,6 +1928,12 @@ class FuelMenu {
       *what = "Fuel level rose"; *detail = "Level still settling"; *footer = kUnloggedRise;
     } else if (asking_split()) {
       *what = split_about() ? "Pumped about this?" : "Pumped as shown?"; *detail = split_text(); *footer = kAskSplit;
+    } else if (own_unused()) {
+      *what = "Enter ethanol"; *detail = "Set Manual on Tank page"; *footer = kNotMhd;
+    } else if (!e_wait_ && pumps_pending()) {
+      *what = !(pumps_ok_ & pump_bits(x_.station)) ? "Confirm pumps" :
+              pumps_ok_ & pump_bit(x_.station, false) ? "Confirm flex pump" : "Confirm gas pump";
+      *detail = "On the Pump fuel page"; *footer = pump_text();
     } else if (!e_wait_ && blend_unproven()) {
       *what = "Waiting for ethanol"; *detail = "Until E% holds steady"; *footer = kAwaitingSteady;
     } else {
@@ -1892,7 +1944,7 @@ class FuelMenu {
   }
   bool is_awaiting_text(const char* t) const {
     return t == kAwaitingLevel || t == kEnterLevel || t == kEnterEthanol || t == kAwaitingBlend || t == kAwaitingSteady || t == kAskSplit || t == kRiseSettling ||
-           t == kMismatch || t == kCancelledFuel || t == kFillPending || is_confirm_text(t);
+           t == kMismatch || t == kCancelledFuel || t == kFillPending || t == kNotMhd || is_confirm_text(t) || is_pump_text(t);
   }
   // A car value that arrived but isn't in the planner yet (same millisecond).
   const char* awaiting_text() const {
@@ -2026,6 +2078,7 @@ class FuelMenu {
     // refill from an unchanged tank.
     m.low = saved_low();
     m.tank_confirmed = cap_confirmed_; m.max_confirmed = max_confirmed_;
+    m.pumps_confirmed = pumps_ok_;
     m.unlogged = unlogged_;
     m.e_ref_from = m.e_ref > 0 || m.fill_ref > 0 ? e_ref_from_ : unsigned(Workspace::Unknown);
     m.owed_from = owed_.valid ? owed_.from : unsigned(Workspace::Unknown);
@@ -2556,16 +2609,19 @@ class FuelMenu {
     me_samples(&model_.state, now_, now_, e, none);
   }
 
-  // An entered or received value is the one the plan uses.
+  // An entered or received value is the one the plan uses: except pump blends
+  // the driver never confirmed, and an ethanol value that isn't MHD's.
   void settle() {
     me_state& s = model_.state;
     if (s.locked) return;
     const me_view r = me_get_readings(&s, now_);
-    if (s.active_confirmed && (!r.has_ethanol || r.ethanol != s.confirmed_ethanol)) s.active_confirmed = 0;
+    const unsigned active = r.has_ethanol && !own_unused(), pumps = !pumps_pending();
+    if (!pumps) s.pump_confirmed = 0;
+    if (s.active_confirmed && (!active || r.ethanol != s.confirmed_ethanol)) s.active_confirmed = 0;
     if (s.tank_confirmed && (!r.has_level || r.from_idrive != s.confirmed_idrive ||
                              r.remaining != s.confirmed_level)) s.tank_confirmed = 0;
-    if (s.pump_confirmed && s.active_confirmed == r.has_ethanol && s.tank_confirmed == r.has_level) return;
-    me_confirm(&s, r.has_ethanol, 1, r.has_level, now_);
+    if (s.pump_confirmed == pumps && s.active_confirmed == active && s.tank_confirmed == r.has_level) return;
+    me_confirm(&s, active, pumps, r.has_level, now_);
   }
 
   // After fueling as planned the tank holds the planned blend (and, with a
@@ -3489,8 +3545,8 @@ class FuelMenu {
     if (x_.uncertainty) line("What each pump may hold. If known: same value twice.");
     snprintf(scratch_, sizeof scratch_, "Station %u of %u", x_.station + 1, unsigned(Workspace::Stations));
     row("Pump station", Station, scratch_);
-    number_row("Gasoline pump", Gas, p.gas);
-    number_row("Flex fuel pump", Flex, p.flex);
+    pump_row("Gasoline pump", Gas, p.gas, pumps_ok_ & pump_bit(x_.station, false));
+    pump_row("Flex fuel pump", Flex, p.flex, pumps_ok_ & pump_bit(x_.station, true));
     // Here, with the ranges it needs, so that the Plan page is as it was.
     row("Blend uncertainty", Uncertainty, x_.uncertainty ? "On" : "Off");
     if (x_.uncertainty) {
@@ -3516,6 +3572,14 @@ class FuelMenu {
         snprintf(scratch_, sizeof scratch_, "As planned? Station %u flex E%.0f", x_.check_station + 1, x_.suggest_flex);
       row(scratch_, UseSuggest);  // rows copy their text
     }
+  }
+
+  // A default nobody confirmed says so instead of looking like a set value.
+  void pump_row(const char* label, unsigned id, double value, bool confirmed) {
+    if (confirmed || adjust_ == id) { number_row(label, id, value); return; }
+    char e[32], shown[48];
+    snprintf(shown, sizeof shown, "%s: confirm", blend(value, e));
+    row(label, id, shown);  // rows copy their text
   }
 
   void display_page() {
@@ -3592,7 +3656,8 @@ class FuelMenu {
     x_.station = next;
     x_.station_gas[next] = model_.prefs().gas; x_.station_flex[next] = model_.prefs().flex;
     x_.station_mask |= 1u << next;
-    snprintf(status_, sizeof status_, "Station %u: gasoline E%.0f, flex E%.0f.", next + 1, p.gas, p.flex);
+    if (pumps_pending()) snprintf(status_, sizeof status_, "Station %u: confirm both pump blends.", next + 1);
+    else snprintf(status_, sizeof status_, "Station %u: gasoline E%.0f, flex E%.0f.", next + 1, p.gas, p.flex);
     notice_ = status_;
   }
   // A fill whose amount is known (or not) goes into the history: matched with
@@ -3869,7 +3934,7 @@ class FuelMenu {
     switch (ethanol()) {
       case Ethanol::Manual: return NULL;
       case Ethanol::Ready:
-        return own_value() ? "The engine's own ethanol value, not MHD's. Check it." :
+        return own_value() ? "Not MHD's value: not used. Set Manual and enter it." :
                              "Ethanol in tank updates from the engine (MHD).";
       case Ethanol::NoAccess: return "Engine data is off for this app. Or use Manual.";
       case Ethanol::NotAllowed: return "Reading MHD ethanol needs NBT Manager 0.45 or later.";
@@ -3984,7 +4049,6 @@ class FuelMenu {
     }
     // Where the readings come from, whether or not a plan is ready.
     const bool e = ethanol() == Ethanol::Ready, l = level() == Level::Ready;
-    if (e && own_value()) return "Engine's own ethanol, not MHD's: check it";
     return e && l ? "Ethanol from engine, fuel level from car" : e ? "Ethanol from engine" :
            l ? "Fuel level from car" : "Manual fuel inputs";
   }

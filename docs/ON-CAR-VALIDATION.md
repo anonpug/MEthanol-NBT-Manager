@@ -1,5 +1,19 @@
 # On-car MEthanol validation
 
+## What has been verified on a car (2026-12-22)
+
+One car: the owner's 2017 BMW 340i xDrive, NBT Evo ID6, Gen 1 B58 with an MHD flex-fuel tune.
+
+| Path | On a car |
+| --- | --- |
+| Install, launch and run | Yes, 0.5.0-beta.5 (owner's report) |
+| Automatic ethanol (MHD) and fuel level, with the blend shown from them | Yes, 0.5.0-beta.5 (owner's report); MHD's value also compared with MHD's own display on an earlier build |
+| A real fill: **Start fill**, pumping, **Fill done** and the waits after it | Not yet |
+| Mid-fill correction, blend uncertainty, pump estimate from a fill | Not yet |
+| The changes made for 1.0.0: pump blend confirmation, no recipe from a reading that isn't MHD's, the new mark | Not yet; tests and simulated renders only |
+| Any engine without MHD, or another engine than the B58 | Not yet |
+| Original NBT (x86) | Never run |
+
 ## Confirmed on 2026-12-18
 
 - Vehicle: 2017 BMW 340i xDrive sedan, NBT Evo ID6 `NBTevo_P18362I`, standard iDrive controller.
@@ -521,7 +535,7 @@ What changed: four fuel planning fixes (PR #93), screens that kept an old messag
 
 Passed off the car: all of GitHub's tests on `05ad349` (portable tests, all tests with memory-error detection, UI tests with the screen-fit check, both native builds, and packages signed with a throwaway key read back by NBT Manager's checker).
 
-Nothing since 0.5.0-beta.1 has been tried in a car. Needs an on-car check before the official release (NBT Evo, the owner's car).
+On 2026-12-22 the owner reported that it installs, runs and shows correct blends automatically, with no fill done yet. The checks below haven't been gone through one by one (NBT Evo, the owner's car).
 
 Parked:
 

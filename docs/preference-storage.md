@@ -87,8 +87,9 @@ checked fill's pre-fill ethanol, the same of a check set aside, the pre-fill
 ethanol, the owed one, the plan's ethanol, and the accepted blend. The second
 is the engine's blend last accepted as the tank's (milli-percent + 1, 0 = none),
 followed in steps of 2 points. The third is the lowest settled fuel level since
-then (milliliters + 1, 0 = none), saved in 0.25 L steps. The fourth is
-reserved and zero. A record with an unknown flag or source is refused. In a
+then (milliliters + 1, 0 = none), saved in 0.25 L steps. The fourth,
+zero before 1.0.0, says which pump blends the driver entered or confirmed (bit
+0 to 2 the gasoline of stations 1 to 3, bit 3 to 5 their flex fuel). A record with an unknown flag or source is refused. In a
 `MEWD` record the sources are unknown, so a fill it was still checking ends
 unchecked and its pump suggestion is dropped; `MEWC` and older come from builds
 that read only MHD's value from the engine, so there they count as MHD's.
@@ -243,3 +244,8 @@ launch asks again. A record from before `MEWE` doesn't say whether either
 was confirmed: a Tank size other than 60 L and a Max blend other than 100 count
 as entered by the driver, and one still at its default is asked for once. Such
 settings are saved as usual meanwhile, so confirming one survives a restart.
+
+Since 1.0.0 the same goes for the two pump blends of each pump station, except
+that they don't hold back saving: no plan is shown until both blends of the
+station in use are entered or confirmed. A saved blend other than the default
+(E10 gasoline, E75 flex fuel) counts as entered by the driver.

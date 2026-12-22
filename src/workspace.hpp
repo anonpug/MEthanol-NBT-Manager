@@ -136,6 +136,9 @@ struct Workspace {
     // Start fill or Fill done accounts for (Auto waits for a long steady blend).
     bool v14 = false;  // decoded from MEWE: the fields below are known
     bool tank_confirmed = false, max_confirmed = false, unlogged = false;
+    // MEWE's last word, zero before 1.0.0: which pump blends the driver
+    // entered or confirmed (bit n station n's gasoline, bit 3 + n its flex).
+    unsigned pumps_confirmed = 0;
     // Where e_ref, owed_eref, plan_ethanol and settled came from (Origin).
     unsigned e_ref_from = Unknown, owed_from = Unknown, plan_from = Unknown, settled_from = Unknown;
     double settled = -1;      // the engine's blend last accepted as the tank's; -1 none
@@ -258,7 +261,8 @@ struct Workspace {
       put32(n, w);
       put32(n + 4, plus_one(memo_.settled));
       put32(n + 8, memo_.settled_low >= 0 && memo_.settled_low <= kMemoMax ? uint32_t(memo_.settled_low * 1000. + .5) + 1 : 0);
-      put32(n + 12, 0);
+      if (memo_.pumps_confirmed > 63) return false;
+      put32(n + 12, memo_.pumps_confirmed);
     }
     {
       if (!valid_fix(memo_.fix, extras_.check_note)) return false;
@@ -329,7 +333,7 @@ struct Workspace {
       if (v14) {
         const unsigned char* n = data + MewDBytes - 4;
         const uint32_t w = get32(n), low = get32(n + 8);
-        if ((w & ~0xffffff07u) || low > uint32_t(kMemoMax * 1000.) + 1 || get32(n + 12) ||
+        if ((w & ~0xffffff07u) || low > uint32_t(kMemoMax * 1000.) + 1 || get32(n + 12) > 63 ||
             !un_plus_one(get32(n + 4), &memo.settled)) return false;
         unsigned* const from[6] = {&extras.check_from, &extras.prev_from, &memo.e_ref_from, &memo.owed_from,
                                    &memo.plan_from, &memo.settled_from};
@@ -339,6 +343,7 @@ struct Workspace {
         }
         memo.v14 = true;
         memo.tank_confirmed = w & 1u; memo.max_confirmed = w & 2u; memo.unlogged = w & 4u;
+        memo.pumps_confirmed = get32(n + 12);
         memo.settled_low = low ? (low - 1) / 1000. : -1;
       }
       if (v15) {

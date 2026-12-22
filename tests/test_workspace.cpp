@@ -84,7 +84,7 @@ int main() {
     x.check_from = Workspace::FromMhd; x.prev_from = Workspace::FromBmw;
     a.set_extras(x);
     Workspace::FillMemo m = a.fill_memo();
-    m.tank_confirmed = true; m.unlogged = true;
+    m.tank_confirmed = true; m.unlogged = true; m.pumps_confirmed = 0x2a;
     m.e_ref_from = Workspace::FromObd; m.owed_from = Workspace::ByHand; m.settled_from = Workspace::FromMhd;
     m.settled = 41; m.settled_low = 12.345;
     a.set_fill_memo(m);
@@ -93,7 +93,7 @@ int main() {
     Workspace b;
     assert(b.decode(rec, sizeof rec));
     const Workspace::FillMemo& n = b.fill_memo();
-    assert(n.v14 && n.v13 && n.tank_confirmed && !n.max_confirmed && n.unlogged);
+    assert(n.v14 && n.v13 && n.tank_confirmed && !n.max_confirmed && n.unlogged && n.pumps_confirmed == 0x2a);
     assert(b.extras().check_from == Workspace::FromMhd && b.extras().prev_from == Workspace::FromBmw);
     assert(n.e_ref_from == Workspace::FromObd && n.owed_from == Workspace::ByHand && n.plan_from == Workspace::Unknown &&
            n.settled_from == Workspace::FromMhd);
@@ -101,7 +101,7 @@ int main() {
     assert(b.encode(again, sizeof again) &&
            !memcmp(rec + Workspace::MewDBytes - 4, again + Workspace::MewDBytes - 4, Workspace::MewEWords * 4));
     const struct { unsigned at; unsigned char value; } bad[] = {
-        {0, 0x0f}, {1, 0x51}, {3, 0xf0}, {7, 0x7f}, {11, 0x7f}, {12, 1}};
+        {0, 0x0f}, {1, 0x51}, {3, 0xf0}, {7, 0x7f}, {11, 0x7f}, {12, 64}, {13, 1}};
     for (const auto& c : bad) {
       memcpy(again, rec, sizeof rec);
       again[Workspace::MewDBytes - 4 + c.at] = c.value;

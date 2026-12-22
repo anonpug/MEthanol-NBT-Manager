@@ -111,7 +111,7 @@ def launch(binary, *, mode="check", reject_ready=False, options=None, display=No
 def source_description():
     # The package description is input data only, not an installed package.
     path = Path(__file__).resolve().parents[1] / "release/package.args"
-    lines = [s for s in path.read_text(encoding="ascii").splitlines() if s and not s.startswith("#")]
+    lines = [s for s in path.read_text(encoding="ascii").splitlines() if s and not s.startswith("#") and s != "--text="]  # an empty text line
     require(len(lines) % 2 == 0, "missing package-description argument")
     fields = list(zip(lines[::2], lines[1::2]))
     for name, expected in (("--app", "methanol"), ("--compat", "nbt_6.5_armv7"),
@@ -120,7 +120,7 @@ def source_description():
                            ("--bridge-cds", "sensors.fuel"), ("--bridge-diag", "12:read+mhd-monitor")):
         require([v for k, v in fields if k == name] == [expected], f"unexpected {name}")
     require(all(k in {"--app", "--compat", "--bridge", "--bridge-uses", "--bridge-optional",
-                      "--bridge-cds", "--bridge-diag", "--setting", "--text", "--icon", "--name"} for k, _ in fields),
+                      "--bridge-cds", "--bridge-diag", "--setting", "--text", "--property", "--icon", "--name"} for k, _ in fields),
             "unexpected capability, key, binary or package action")
     settings = [v for k, v in fields if k == "--setting"]
     require(sorted(settings) == sorted(["accent|Accent color|orange|orange,blue,green,lavender,rose",
