@@ -494,7 +494,10 @@ class FuelMenu {
       painted_used_ = 0;  // one fueling press per frame
       if (!shown) { notice_ = kPageChanged; return; }
     }
-    if (held_ && changes_plan(id)) { notice_ = "Cancel the held plan to change this."; return; }
+    // More fuel than Tank size pauses a held plan: a larger Tank size, which
+    // leaves the held amounts as they are, is then the way to finish it.
+    const bool tank_too_small = id == Capacity && paused() && !paused_for_level();
+    if (held_ && changes_plan(id) && !tank_too_small) { notice_ = "Cancel the held plan to change this."; return; }
     if ((id >= Button && id < Button + Workspace::Buttons) || range_row(id)) { start_edit(id); return; }
     switch (id) {
       case Target: case FillAmount: case Tolerance: case Capacity: case Gas: case Flex: case MaxBlend:
@@ -1352,6 +1355,7 @@ class FuelMenu {
   static constexpr uint64_t kLongSettleMs = 120000;  // any steady blend after a fill: 2 min within 1 point
   static constexpr uint64_t kSwingSettleMs = 300000;  // a reading far past the expected blend: 5 min within 1 point
   static constexpr uint64_t kBriefMs = 4000;         // a reading off the accepted blend: at least three answers
+  static constexpr double kSensorL = 4.0;            // L: used since a fill, the engine has long been running on it
   static constexpr double kRefillL = 2.0;            // L: Auto: a settled rise this big is a refill, not slosh or a slope
   static constexpr double kSwing = 4;                // points: that far off is a swing (or another blend), not noise
   static constexpr double kBlendChange = 2;          // points: a planned change the engine's reading must show
@@ -2602,7 +2606,10 @@ class FuelMenu {
     fill_added_ = v.input.final_volume - v.remaining;
     if (!held_) plan_from_ = origin_now();
     if (!keeps_baseline_) { e_ref_ = v.ethanol; e_ref_from_ = plan_from_; e_alt_ = -1; }
-    if (p.level_manual && me_manual(&model_.state, 0, v.input.final_volume) == 0) {
+    // Amounts read off a pump (to 0.01) can add up to a few hundredths over a
+    // full tank: the tank is then full.
+    const double full = v.input.final_volume > p.capacity ? p.capacity : v.input.final_volume;
+    if (p.level_manual && me_manual(&model_.state, 0, full) == 0) {
       notice_ = "Tank not updated.";
       return;
     }
@@ -3054,6 +3061,26 @@ class FuelMenu {
     e_wait_ = true; mismatch_ = false; cancelled_ = false;
     e_wait_at_ = now_ ? now_ : 1;
   }
+  // The car's settled level is kSensorL or more below what the waited-for fill
+  // reached: the engine runs on that fill now, so a reading that never left the
+  // old blend is the tank's (the fill changed it less than planned, or not at
+  // all). Without this, Auto would wait for a change that can't come. A level
+  // typed in says so too, once the fill itself was measured: before that, a
+  // lower one can also mean that less went in.
+  bool fill_reached_engine(const me_view& r) const {
+    const bool by_hand = model_.prefs().level_manual;
+    if (by_hand ? !r.has_level || !(x_.observed[0] >= 0) : !level_usable(r) || !level_read_now() || !level_settled()) return false;
+    double added = fill_added_;
+    if (x_.observed[0] >= 0) {
+      // Measured: only if that amount is this fill's, not an earlier one's.
+      const me_prefs& p = model_.prefs();
+      const me_fill_record& h = p.history[0];
+      if (!p.history_count || fabs(x_.check_level - fill_ref_) > 0.0015 || h.flex_ml != uint32_t(x_.check_flex_l * 1000. + .5) ||
+          h.gas_ml != uint32_t(x_.check_gas_l * 1000. + .5)) return false;
+      added = x_.observed[0];
+    }
+    return fill_ref_ > 0 && added > 0 && llround((fill_ref_ + added - r.remaining) * 1000.) >= llround(kSensorL * 1000.);
+  }
   // The waited-for fill was planned to change the blend enough to show.
   bool expects_change() const { return !legacy_pending_ && far(fill_blend_, e_ref_, kBlendChange); }
   // Ends the waits after Fill done once the planner's own inputs moved: a car
@@ -3187,13 +3214,15 @@ class FuelMenu {
       // waits for the reading to move, or for an entry (Manual). A fill
       // planned to keep the blend (or change it too little to tell), or one
       // whose blend can't be foreseen (fuel in before a Cancel), has no such
-      // change to wait for.
+      // change to wait for. Nor does one the engine has long been running on
+      // (fill_reached_engine()): its reading counts after kSwingSettleMs.
       // While new fuel mixes in, the reading can swing far above or below the
       // tank's blend (E55-60 on the way to E40) before it settles: a reading
       // that far off must hold longer, so a pause in a swing isn't it.
       const uint64_t need = unlogged_ || foreign || swung_off() ? kSwingSettleMs : kLongSettleMs;
       const bool off_old = e_off_at_ && e_run_.last >= (e_off_at_ > from ? e_off_at_ : from) + need;
-      const bool long_steady = e_wait_at_ && e_run_.last >= from + need && (off_old || foreign || !expects_change());
+      const bool long_steady = e_wait_at_ && ((e_run_.last >= from + need && (off_old || foreign || !expects_change())) ||
+                                              (e_run_.last >= from + kSwingSettleMs && fill_reached_engine(r)));
       if (e_run_.fresh(now_) && e_run_.span() >= kBlendSettleMs && (as_planned || long_steady)) {
         e_wait_ = false; mismatch_ = false; auto_pending_ = false; ask_split_ = false; e_alt_ = -1;
         legacy_pending_ = false;
@@ -4198,7 +4227,7 @@ class FuelMenu {
       }
       case Tolerance: p.tolerance = unsigned(value + .5); break;
       case Capacity: {
-        if (!(value >= 1 && value <= 200)) return false;
+        if (!(value >= 1 && value <= 200) || (held_ && value < p.capacity)) return false;
         p.capacity = value;
         if (p.fill > p.capacity) p.fill = p.capacity;
         // A new tank size clears a hand-entered Fuel in tank; keep it if it still fits.

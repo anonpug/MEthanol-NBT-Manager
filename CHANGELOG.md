@@ -4,6 +4,11 @@ Release history for MEthanol for iDrive 6, newest first. For package hashes, bui
 
 ## Unreleased
 
+Not yet tested on the car.
+
+- **Auto E% no longer waits forever after a fill that didn't change the blend.** If less fuel went in than planned, or the pump's fuel wasn't what its label said, the engine's E% may never move, and the dashboard kept saying *Drive, or set Manual*. Once about 4 L (1 gal) of the fill has been used, a reading that has held steady for 5 minutes now counts.
+- **A corrected full tank can always be finished.** With the fuel level set to Manual, amounts rounded by the pump could add up to a few hundredths over Tank size, and **Fill done** answered *Tank not updated*.
+- **Tank size can be raised while a held plan is paused for it.** When the car's level read higher than Tank size, the app said to check Tank size but wouldn't let it be changed. The held amounts stay as they are.
 - **Faster response to the knob:** turns and presses are handled as they come.
 - **Screens no longer keep an old message.** The dashboard could still say *Level still settling* when it was already waiting for the ethanol reading. The Tank page could name the wrong source for the engine's ethanol value. The correction review could miss that the car's level shows more fuel than was entered.
 - **Five texts that were cut off** on 800x480 screens are shorter.

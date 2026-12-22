@@ -7124,6 +7124,113 @@ void long_texts_fit() {
 }
 }  // namespace
 
+namespace {
+// ---- Release check of the fuel math (r1) ----------------------------------
+
+// Manual fuel level, a corrected full tank: the pump's rounded amounts can add
+// up to a few hundredths over Tank size. Fill done still takes the fill.
+void r1_corrected_full_tank_finishes() {
+  int over = 0;
+  for (int i = 0; i < 12; ++i) {
+    FakeEngine engine; Dial d(&engine); MemoryStore store; attach(d, &store);
+    engine.set(10); now += 1000;
+    manual_ethanol_e10(d);
+    d.open(FuelMenu::Tank); d.press("Fuel level");
+    d.press("Fuel in tank"); d.turn(-9); d.key(kNavSelect);
+    assert(me_manual(&d.ui.model().state, 0, 5 + i * 0.7));
+    const methanol::Dashboard dash = d.dashboard();
+    assert(!dash.reason);
+    const double start = me_get_readings(&d.ui.model().state, now).remaining;
+    const std::string flex = dash.flex, gas = dash.gas;
+    press_fuel(d); assert(d.ui.plan_held()); now += 1500; d.dashboard();
+    review_fix(d, flex.c_str(), gas.c_str());
+    std::string stop = page_labels(d);
+    const size_t at = stop.find("Stop here"); assert(at != std::string::npos);
+    stop = stop.substr(at, stop.find('=', at) - at);
+    d.press(stop.c_str());
+    if (start + (atof(flex.c_str()) + atof(gas.c_str())) * kGal > d.ui.model().prefs().capacity + 1e-6) ++over;
+    now += 2000; d.open(FuelMenu::Plan); d.press("Done fueling: update tank");
+    assert(!d.ui.plan_held());
+    d.open(FuelMenu::Tank); assert(same(d.value("Fuel in tank"), "15.85 gal"));
+  }
+  assert(over);  // the case this is about came up
+}
+
+// More fuel than Tank size pauses a held plan and says to check Tank size: a
+// larger one can then be entered, and Fill done works. Nothing else can change.
+void r1_paused_plan_takes_a_larger_tank() {
+  FakeEngine engine; Dial d(&engine); MemoryStore store; attach(d, &store);
+  d.feed.set(1, 20); engine.set(10); now += 1000; d.dashboard();
+  press_fuel(d); assert(d.ui.plan_held());
+  const std::string flex = d.dashboard().flex, gas = d.dashboard().gas;
+  d.open(FuelMenu::Tank); d.press("Tank size");
+  assert(same(d.ui.notice(), "Cancel the held plan to change this."));  // not paused: locked
+  now += 1000; d.feed.set(2, 61); engine.set(10); settle(d, &engine);
+  assert(same(d.dashboard().reason, "Check Tank size"));
+  d.open(FuelMenu::Pumps); d.press("Flex fuel pump");
+  assert(same(d.ui.notice(), "Cancel the held plan to change this."));
+  d.open(FuelMenu::Tank);
+  d.press("Tank size"); d.turn(-3); d.key(kNavSelect);  // smaller: refused
+  assert(d.ui.model().prefs().capacity == 60);
+  if (d.ui.editing()) d.key(kNavBack);
+  d.press("Tank size"); d.turn(6); d.key(kNavSelect);
+  assert(d.ui.model().prefs().capacity > 61 && d.ui.plan_held());
+  const methanol::Dashboard x = d.dashboard();
+  assert(!x.reason && flex == x.flex && gas == x.gas);  // the held amounts stay
+  press_fuel(d); assert(!d.ui.plan_held());
+}
+
+// Auto E%: a fill that left the blend as it was (the flex pump gave nothing
+// like its label) waits for a change that can't come. Once the engine has used
+// 4 L of that fill, a reading steady for 5 minutes is the tank's.
+void r1_unchanged_blend_ends_the_wait() {
+  for (int restart = 0; restart < 2; ++restart) {
+    FakeEngine engine; MemoryStore store;
+    Dial* d = new Dial(&engine); attach(*d, &store);
+    fill_at_20(*d, engine, 20);
+    now += 1000; d->feed.set(3, 59); engine.set(10); settle(*d, &engine);
+    // Parked, the old reading never counts, however long it holds.
+    drive(*d, engine, 10, 900000);
+    assert(same(d->dashboard().reason, "Waiting for ethanol"));
+    now += 1000; d->feed.set(4, 56); drive(*d, engine, 10, 600000);  // 3 L used: not yet
+    assert(same(d->dashboard().reason, "Waiting for ethanol"));
+    if (restart) { delete d; d = new Dial(&engine); attach(*d, &store); d->feed.set(1, 56); drive(*d, engine, 10, 60000); }
+    now += 1000; d->feed.set(5, 50); drive(*d, engine, 10, 400000);
+    // It plans from E10 again (10 L of room can't reach E40, and it says so).
+    assert(d->dashboard().reason && !strstr(d->dashboard().reason, "Waiting"));
+    delete d;
+  }
+  // The usual case is untouched: a blend that did change is taken as before.
+  FakeEngine engine; Dial d(&engine);
+  fill_at_20(d, engine, 20);
+  now += 1000; d.feed.set(3, 59); engine.set(10); settle(d, &engine);
+  drive(d, engine, 10, 60000); drive(d, engine, 40, 40000);
+  assert(!same(d.dashboard().reason, "Waiting for ethanol"));
+}
+
+// The dashboard is redrawn when one wait gives way to another: whatever it
+// shows is what a fresh draw would show, unless live_changed() said so.
+void r1_wait_reason_is_redrawn() {
+  FakeEngine engine; Dial d(&engine);
+  d.feed.set(1, 20); engine.set(10); now += 1000; d.dashboard(); settle(d, &engine);
+  std::string shown;
+  bool rise = false;
+  for (int t = 0; t < 300; ++t) {
+    now += 1000; engine.set(10);
+    if (t == 5) d.feed.set(2, 40);    // fuel added without Start fill
+    if (t == 100) d.feed.set(3, 60);  // and more, during the wait for its blend
+    const bool changed = d.ui.live_changed();
+    const methanol::Dashboard x = d.built_not_shown();
+    const std::string is = std::string(x.reason ? x.reason : "") + "/" + (x.reason_detail ? x.reason_detail : "") + "/" +
+                           (x.footer ? x.footer : "");
+    if (t && !changed) assert(is == shown);
+    shown = is; present(d.ui, 0);
+    rise = rise || is.find("Fuel level rose") != std::string::npos;
+  }
+  assert(rise);
+}
+}  // namespace
+
 int main(int argc, char** argv) {
   if (argc > 1 && !strncmp(argv[1], "--only=", 7)) { only = argv[1] + 7; if (argc > 2) out_dir = argv[2]; }
   else if (argc > 1) out_dir = argv[1];
@@ -7436,6 +7543,10 @@ int main(int argc, char** argv) {
   RUN(b16_01_three_old_samples);
   RUN(b16_02_held_low_survives_restart);
   RUN(b16_03_downward_blip);
+  RUN(r1_corrected_full_tank_finishes);
+  RUN(r1_paused_plan_takes_a_larger_tank);
+  RUN(r1_unchanged_blend_ends_the_wait);
+  RUN(r1_wait_reason_is_redrawn);
   printf("Fit check: %ld labels in %ld renders\n", fit_labels, fit_renders);
   if (fit_failures) { fprintf(stderr, "%d labels do not fit their boxes\n", fit_failures); return 1; }
   if (only) {
