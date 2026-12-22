@@ -89,7 +89,7 @@ int main() {
     m.settled = 41; m.settled_low = 12.345;
     a.set_fill_memo(m);
     unsigned char rec[Workspace::PreferenceBytes], again[Workspace::PreferenceBytes];
-    assert(a.encode(rec, sizeof rec) && !memcmp(rec, "MEWE", 4));
+    assert(a.encode(rec, sizeof rec) && !memcmp(rec, "MEWF", 4));
     Workspace b;
     assert(b.decode(rec, sizeof rec));
     const Workspace::FillMemo& n = b.fill_memo();
@@ -105,6 +105,35 @@ int main() {
     for (const auto& c : bad) {
       memcpy(again, rec, sizeof rec);
       again[Workspace::MewDBytes - 4 + c.at] = c.value;
+      uint32_t sum = 2166136261u;
+      for (unsigned i = 0; i < sizeof again - 4; ++i) { sum ^= again[i]; sum *= 16777619u; }
+      for (unsigned i = 0; i < 4; ++i) again[sizeof again - 4 + i] = static_cast<unsigned char>(sum >> (i * 8));
+      assert(!Workspace().decode(again, sizeof again));
+    }
+  }
+
+  {  // MEWF's words: a held plan's correction and History's notes.
+    Workspace a = w;
+    Workspace::Extras x = a.extras();
+    x.note[0] = Workspace::Entered; x.note[7] = Workspace::Adjusted; x.check_note = Workspace::Adjusted;
+    a.set_extras(x);
+    typedef Workspace::FillMemo F;
+    F m = a.fill_memo();
+    m.fix = F::FixOn | 2u << F::FixKindShift | 1u << F::FixFuelsShift;
+    m.fix_flex_in = 13.627; m.fix_gas_in = 0.5; m.fix_flex = 0; m.fix_gas = 3.283;
+    a.set_fill_memo(m);
+    unsigned char rec[Workspace::PreferenceBytes], again[Workspace::PreferenceBytes];
+    assert(a.encode(rec, sizeof rec));
+    Workspace b;
+    assert(b.decode(rec, sizeof rec));
+    const F& n = b.fill_memo();
+    assert(n.fix == m.fix && n.fix_flex_in == 13.627 && n.fix_gas_in == 0.5 && n.fix_flex == 0 && n.fix_gas == 3.283);
+    assert(b.extras().note[0] == Workspace::Entered && b.extras().note[1] == Workspace::Planned &&
+           b.extras().note[7] == Workspace::Adjusted && b.extras().check_note == Workspace::Adjusted);
+    const struct { unsigned at; unsigned char value; } bad[] = {{0, 4}, {0, 3}, {0, 0x0d}, {0, 0x31}, {0, 0x41}, {1, 3}, {2, 3}, {7, 0x7f}, {20, 1}, {28, 1}};
+    for (const auto& c : bad) {
+      memcpy(again, rec, sizeof rec);
+      again[Workspace::MewEBytes - 4 + c.at] = c.value;
       uint32_t sum = 2166136261u;
       for (unsigned i = 0; i < sizeof again - 4; ++i) { sum ^= again[i]; sum *= 16777619u; }
       for (unsigned i = 0; i < 4; ++i) again[sizeof again - 4 + i] = static_cast<unsigned char>(sum >> (i * 8));

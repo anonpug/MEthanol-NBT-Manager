@@ -65,7 +65,17 @@ of steady engine readings (neither the plan's blend nor the blends before it
 are trusted), and a History entry it recorded is never reopened from its
 measured volume alone.
 
-Since the release after 0.5.0-beta.2 the record is `MEWE`: `MEWD` with four
+The record is now `MEWF`: `MEWE` (below) with eight more words before the
+checksum, for mid-fill correction. The first holds the held plan's correction in
+its low 8 bits (bit 0 on, bit 1 entered but to be entered again, then two bits
+each for how to finish and which fuels are left), from bit 8 the same mark as
+History's for the fill not in it yet, and from bit 16 two bits for each History
+entry (0 the plan's amounts, 1 adjusted, 2 entered). Four words follow in
+thousandths of a liter: flex and gasoline entered so far, then flex and gasoline
+still to add. The last three are reserved and must be zero. A `MEWE` record
+loads with no correction.
+
+After 0.5.0-beta.2 the record first became `MEWE`: `MEWD` with four
 more words before the checksum. The first holds three flags (Tank size
 confirmed, Max blend confirmed, and fuel that went in without a Start fill and
 whose blend Auto still waits for; the other low bits are zero) and, from bit 8,
@@ -116,11 +126,13 @@ beta.7) loads with none of MEW9's words: a fill whose amount was measured is
 still treated as settling, so a later rise is counted as part of it.
 
 **Files and rolling back.** The record is saved as
-`methanol-settings-v14.bin` (0.4.0-beta.14 to 0.5.0-beta.2 used
+`methanol-settings-v15.bin` (unreleased builds before
+mid-fill correction used `methanol-settings-v14.bin`, 0.4.0-beta.14 to 0.5.0-beta.2 used
 `methanol-settings-v13.bin`, 0.4.0-beta.13 `methanol-settings-v12.bin`,
 0.4.0-beta.11 and beta.12 `methanol-settings-v11.bin`,
 0.4.0-beta.10 `methanol-settings-v10.bin`).
-When that file doesn't exist yet, the record in `methanol-settings-v13.bin`
+When that file doesn't exist yet, the record in `methanol-settings-v14.bin`,
+else `methanol-settings-v13.bin`
 (0.4.0-beta.14 to 0.5.0-beta.2), else `methanol-settings-v12.bin`
 (0.4.0-beta.13), else `methanol-settings-v11.bin`
 (0.4.0-beta.11 and beta.12), else `methanol-settings-v10.bin`
@@ -138,8 +150,8 @@ in its own file and don't carry over.
   [Manager v0.42.0's bridge contract](https://github.com/NBTFoundry/manager/blob/v0.42.0/docs/app-bridge.md#3-settings-for-larger-applications-live-settings)
   provides it even during health checks. Its app-owned data survives updates and
   rollback. `settings` is reserved to the manager. This adapter writes only
-  `methanol-settings-v14.bin` and exclusively created same-directory stage files,
-  and reads `methanol-settings-v13.bin`, then `methanol-settings-v12.bin`, then `methanol-settings-v11.bin`, then `methanol-settings-v10.bin`, then `methanol-settings-v9.bin`, then `methanol-settings-v8.bin`, then
+  `methanol-settings-v15.bin` and exclusively created same-directory stage files,
+  and reads `methanol-settings-v14.bin`, then `methanol-settings-v13.bin`, then `methanol-settings-v12.bin`, then `methanol-settings-v11.bin`, then `methanol-settings-v10.bin`, then `methanol-settings-v9.bin`, then `methanol-settings-v8.bin`, then
   `methanol-settings.bin`, then
   `methanol-preferences.bin`, only when that file is missing.
   It never creates the data directory or falls back to another folder.
@@ -220,9 +232,9 @@ exercise only file handling and preference bytes under a new temporary directory
 Since 0.5.0-beta.2, a launch that finds no settings file, one it can't decode,
 or one it can't read shows no plan until **Tank size** and **Max blend** are
 confirmed (each entered once, changed or not), and saves nothing before that,
-so a restart asks again. When `methanol-settings-v14.bin` couldn't be decoded,
+so a restart asks again. When `methanol-settings-v15.bin` couldn't be decoded,
 the first save after the confirmation copies it to
-`methanol-settings-v14.damaged` (replacing an older copy) before the new file
+`methanol-settings-v15.damaged` (replacing an older copy) before the new file
 replaces it; if that save fails, the damaged file is still in place and the next
 launch asks again. A record from before `MEWE` doesn't say whether either
 was confirmed: a Tank size other than 60 L and a Max blend other than 100 count

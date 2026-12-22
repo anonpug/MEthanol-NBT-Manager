@@ -22,14 +22,16 @@ namespace {
 // only kLegacyName, 0.4.0-beta.4 only kPreviousName (MEW7), and 0.4.0-beta.5
 // to beta.7 only kV8Name (MEW8), 0.4.0-beta.8 and beta.9 only kV9Name (MEW9),
 // 0.4.0-beta.10 only kV10Name (MEWA), 0.4.0-beta.11 and beta.12 only kV11Name (MEWB), 0.4.0-beta.13 only kV12Name (MEWC),
-// and 0.4.0-beta.14 to 0.5.0-beta.2 only kV13Name (MEWD);
+// 0.4.0-beta.14 to 0.5.0-beta.2 only kV13Name (MEWD), and builds between
+// those and mid-fill correction only kV14Name (MEWE);
 // each rejects a newer record and replaces a
 // record it can't read with its own on its first save. Writing kName
 // instead keeps a rollback from erasing newer settings: an older build edits
 // its own file, this one keeps its own. When kName doesn't exist yet,
-// kV13Name, then kV12Name, then kV11Name, then kV10Name, then kV9Name, then kV8Name, then kPreviousName, then kLegacyName is read once;
+// kV14Name, then kV13Name, then kV12Name, then kV11Name, then kV10Name, then kV9Name, then kV8Name, then kPreviousName, then kLegacyName is read once;
 // none of them is ever written.
-const char kName[] = "methanol-settings-v14.bin";
+const char kName[] = "methanol-settings-v15.bin";
+const char kV14Name[] = "methanol-settings-v14.bin";
 const char kV13Name[] = "methanol-settings-v13.bin";
 const char kV12Name[] = "methanol-settings-v12.bin";
 const char kV11Name[] = "methanol-settings-v11.bin";
@@ -40,7 +42,7 @@ const char kPreviousName[] = "methanol-settings.bin";
 const char kLegacyName[] = "methanol-preferences.bin";
 // A kName that couldn't be decoded is moved here before it is first replaced
 // (one copy, the latest), so a damaged file is never lost to a save.
-const char kDamagedName[] = "methanol-settings-v14.damaged";
+const char kDamagedName[] = "methanol-settings-v15.damaged";
 const char kStage[] = ".methanol-prefs-";
 const char kHex[] = "0123456789abcdef";
 enum { PathBytes = 512, RandomBytes = 12, StageBytes = sizeof(kStage) + 2 * RandomBytes };
@@ -174,7 +176,7 @@ class Directory {
 };
 
 bool supported_size(off_t n) {
-  return n == Workspace::PreferenceBytes || n == Workspace::MewDBytes || n == Workspace::Mew8Bytes || n == Workspace::Mew5Bytes || n == Workspace::Mew4Bytes ||
+  return n == Workspace::PreferenceBytes || n == Workspace::MewEBytes || n == Workspace::MewDBytes || n == Workspace::Mew8Bytes || n == Workspace::Mew5Bytes || n == Workspace::Mew4Bytes ||
          n == Workspace::Mew3Bytes ||
          n == Workspace::LegacyPreferenceBytes ||
          n == ME_PREF_BYTES || n == ME_PREF_V1_BYTES;
@@ -309,6 +311,7 @@ Result load(Launch launch, Workspace& startup) {
   const char* name = kName;
   damaged = false;
   Result entry = gated_result(folder);
+  if (entry.status == Status::Missing) { name = kV14Name; entry = gated_result(folder, name); }
   if (entry.status == Status::Missing) { name = kV13Name; entry = gated_result(folder, name); }
   if (entry.status == Status::Missing) { name = kV12Name; entry = gated_result(folder, name); }
   if (entry.status == Status::Missing) { name = kV11Name; entry = gated_result(folder, name); }

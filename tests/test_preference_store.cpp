@@ -24,7 +24,8 @@ unsigned writes = 0, syncs = 0, renames = 0;
 int staged_fd = -1;
 // The file this build writes, and the one 0.4.0-beta.3 and older wrote (read
 // once, when the new one doesn't exist yet; never written).
-const char kFile[] = "methanol-settings-v14.bin";
+const char kFile[] = "methanol-settings-v15.bin";
+const char kV14File[] = "methanol-settings-v14.bin";  // before mid-fill correction (never released)
 const char kV13File[] = "methanol-settings-v13.bin";  // 0.4.0-beta.14 to 0.5.0-beta.2
 const char kV12File[] = "methanol-settings-v12.bin";  // 0.4.0-beta.13
 const char kV11File[] = "methanol-settings-v11.bin";  // 0.4.0-beta.11 and beta.12
@@ -130,7 +131,7 @@ extern "C" int __wrap_renameat(int oldfd, const char* from, int newfd, const cha
 int main() {
   char dir[] = "/tmp/MEthanol-pref-test.XXXXXX";
   assert(mkdtemp(dir));
-  char file[128], legacy[128], previous[128], v8[128], v9[128], v10[128], v11[128], v12[128], v13[128], reserved[128], bad_dir[128];
+  char file[128], legacy[128], previous[128], v8[128], v9[128], v10[128], v11[128], v12[128], v13[128], v14[128], reserved[128], bad_dir[128];
   assert(snprintf(file, sizeof(file), "%s/%s", dir, kFile) > 0);
   assert(snprintf(legacy, sizeof(legacy), "%s/%s", dir, kLegacyFile) > 0);
   assert(snprintf(previous, sizeof(previous), "%s/%s", dir, kPreviousFile) > 0);
@@ -140,6 +141,7 @@ int main() {
   assert(snprintf(v11, sizeof(v11), "%s/%s", dir, kV11File) > 0);
   assert(snprintf(v12, sizeof(v12), "%s/%s", dir, kV12File) > 0);
   assert(snprintf(v13, sizeof(v13), "%s/%s", dir, kV13File) > 0);
+  assert(snprintf(v14, sizeof(v14), "%s/%s", dir, kV14File) > 0);
   assert(snprintf(reserved, sizeof(reserved), "%s/settings", dir) > 0);
   assert(snprintf(bad_dir, sizeof(bad_dir), "%s/.", dir) > 0);
   const unsigned char manager_settings[] = "NBTVALUES1\n";
@@ -244,7 +246,7 @@ int main() {
   assert(save(Launch::UserApp, preferences).status == Status::Ok);
   {  // a file that can't be decoded is kept aside (as .damaged) by the first save after it
     char damaged[1024];
-    snprintf(damaged, sizeof damaged, "%s/methanol-settings-v14.damaged", dir);
+    snprintf(damaged, sizeof damaged, "%s/methanol-settings-v15.damaged", dir);
     output(file, encoded, sizeof(encoded));
     assert(load(Launch::UserApp, startup).status == Status::InvalidPreferences);
     // A save that fails leaves the damaged file where it is: the next launch
@@ -385,7 +387,7 @@ int main() {
   {
     Workspace beta9 = preferences;
     beta9.state.prefs.capacity = 76;
-    // Its layout is this build's without the last four words.
+    // Its layout is this build's without the words added since.
     unsigned char full_rec[Workspace::PreferenceBytes], rec[Workspace::MewDBytes];
     assert(beta9.encode(full_rec, sizeof(full_rec)));
     memcpy(rec, full_rec, sizeof(rec) - 4);
@@ -410,7 +412,7 @@ int main() {
   {
     Workspace beta10 = preferences;
     beta10.state.prefs.capacity = 80;
-    // Its layout is this build's without the last four words.
+    // Its layout is this build's without the words added since.
     unsigned char full_rec[Workspace::PreferenceBytes], rec[Workspace::MewDBytes];
     assert(beta10.encode(full_rec, sizeof(full_rec)));
     memcpy(rec, full_rec, sizeof(rec) - 4);
@@ -436,7 +438,7 @@ int main() {
   {
     Workspace beta12 = preferences;
     beta12.state.prefs.capacity = 84;
-    // Its layout is this build's without the last four words.
+    // Its layout is this build's without the words added since.
     unsigned char full_rec[Workspace::PreferenceBytes], rec[Workspace::MewDBytes];
     assert(beta12.encode(full_rec, sizeof(full_rec)));
     memcpy(rec, full_rec, sizeof(rec) - 4);
@@ -461,7 +463,7 @@ int main() {
   {
     Workspace beta13 = preferences;
     beta13.state.prefs.capacity = 88;
-    // Its layout is this build's without the last four words.
+    // Its layout is this build's without the words added since.
     unsigned char full_rec[Workspace::PreferenceBytes], rec[Workspace::MewDBytes];
     assert(beta13.encode(full_rec, sizeof(full_rec)));
     memcpy(rec, full_rec, sizeof(rec) - 4);
@@ -486,7 +488,7 @@ int main() {
   {
     Workspace beta2 = preferences;
     beta2.state.prefs.capacity = 92;
-    // Its layout is this build's without the last four words.
+    // Its layout is this build's without the words added since.
     unsigned char full_rec[Workspace::PreferenceBytes], rec[Workspace::MewDBytes];
     assert(beta2.encode(full_rec, sizeof(full_rec)));
     memcpy(rec, full_rec, sizeof(rec) - 4);
@@ -505,6 +507,31 @@ int main() {
     assert(fd >= 0 && read(fd, back, sizeof(back)) == static_cast<ssize_t>(sizeof(back)) && !close(fd));
     assert(!memcmp(back, rec, sizeof(rec)));
   }
-  assert(!unlink(file) && !unlink(legacy) && !unlink(previous) && !unlink(v8) && !unlink(v9) && !unlink(v10) && !unlink(v11) && !unlink(v12) && !unlink(v13) && !unlink(reserved) && !rmdir(dir));
+  // The same for a MEWE record: it loads once, ahead of MEWD's, with no
+  // correction; this build saves MEWF to its own file.
+  assert(!unlink(file));
+  {
+    Workspace mewe = preferences;
+    mewe.state.prefs.capacity = 96;
+    // Its layout is this build's without the words added since.
+    unsigned char full_rec[Workspace::PreferenceBytes], rec[Workspace::MewEBytes];
+    assert(mewe.encode(full_rec, sizeof(full_rec)));
+    memcpy(rec, full_rec, sizeof(rec) - 4);
+    memcpy(rec, "MEWE", 4);
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < sizeof(rec) - 4; ++i) { h ^= rec[i]; h *= 16777619u; }
+    for (unsigned i = 0; i < 4; ++i) rec[sizeof(rec) - 4 + i] = (unsigned char)(h >> (i * 8));
+    output(v14, rec, sizeof(rec));
+    assert(load(Launch::UserApp, startup).status == Status::Ok && startup.prefs().capacity == 96);
+    assert(startup.fill_memo().v14 && !startup.fill_memo().fix);
+    preferences.state.prefs.capacity = 98;
+    assert(save(Launch::UserApp, preferences).status == Status::Ok);
+    assert(disk_state().prefs().capacity == 98 && disk_state().fill_memo().v14);
+    unsigned char back[Workspace::MewEBytes];
+    const int fd = open(v14, O_RDONLY);
+    assert(fd >= 0 && read(fd, back, sizeof(back)) == static_cast<ssize_t>(sizeof(back)) && !close(fd));
+    assert(!memcmp(back, rec, sizeof(rec)));
+  }
+  assert(!unlink(file) && !unlink(legacy) && !unlink(previous) && !unlink(v8) && !unlink(v9) && !unlink(v10) && !unlink(v11) && !unlink(v12) && !unlink(v13) && !unlink(v14) && !unlink(reserved) && !rmdir(dir));
   puts("MEthanol preference storage tests passed");
 }

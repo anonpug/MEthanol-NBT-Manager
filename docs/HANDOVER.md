@@ -68,7 +68,7 @@ Gates 1, 2, 4, 5, 6 and findings F1 to F10 and F12, History small amounts, and t
 
 ### Notes for the open items
 
-- **Don't change the saved settings format unless you must.** The current file is `methanol-settings-v14.bin` (record `MEWE`). Its decoder rejects unknown flag bits, so a new bit would make the last build with that file drop its settings after a rollback. If a new field is unavoidable, follow the earlier pattern: a new file name, read the old file once, never write it (see [preference-storage.md](preference-storage.md)).
+- **Don't change the saved settings format unless you must.** The current file is `methanol-settings-v15.bin` (record `MEWF`). Its decoder rejects unknown flag bits, so a new bit would make the last build with that file drop its settings after a rollback. If a new field is unavoidable, follow the earlier pattern: a new file name, read the old file once, never write it (see [preference-storage.md](preference-storage.md)).
 - **Don't change the live E% reader's protocol or its 2 s polling.** F7 and F12 are about how a reply is aged and trusted, not how it is read.
 - **Gate 2 / F9:** the owner has previously decided against extra prompts when they weren't needed. A first-run confirmation of Tank size (and Max blend) before plans, shown only on a genuinely fresh or damaged save, is the review's ask; keep existing confirmed settings untouched and keep the settings page simple.
 - **F2:** `source_changed()` and the Manual level entry. Tie a Manual blend to the level it was confirmed at.
