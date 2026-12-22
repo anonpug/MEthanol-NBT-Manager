@@ -505,6 +505,28 @@ Needs an on-car check, with the car stopped:
 
 Then the 0.4.0-beta.1 checks above.
 
+## All head units: 0.5.0-beta.3 (sequence 39)
+
+Built from `main` at `5d89f64` (PRs #84 to #86) as two native QNX programs (`make check-native` and `make check-native QNX_CPU=x86`, stripped as in 0.4.0-beta.1) in a fresh clone, with the pinned SDK (`c3399906`, v0.22.0) and toolchain 1.4.0. Packaged with NBT Manager 0.50.3's `tools/package.py` (`9407108`; `@release/package.args --compress zstd`; `--platform qnx6.5-x86` for the original NBT) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows temp-file wrapper as 0.5.0-beta.1.
+
+@RECORD@
+- Permissions unchanged from 0.5.0-beta.2. Settings move to `methanol-settings-v15.bin` (record `MEWF`); 0.5.0-beta.2's `methanol-settings-v13.bin` is read once and never written, so rolling back keeps its own settings.
+
+What changed: the fixes from the 0.5.0-beta.2 review, the mid-fill correction and the optional blend uncertainty (PRs #84 to #86), listed in the [changelog](../CHANGELOG.md).
+
+Passed off the car: GitHub CI on `5d89f64` (portable tests with 16,000 blend cases, all tests with memory-error detection, UI tests with the screen-fit check, both native builds, and packages signed with a throwaway key read back by NBT Manager's checker); `make check-native` for both CPUs again for this build.
+
+Needs an on-car check, with the car stopped (NBT Evo, the owner's car):
+
+1. It installs as an update over 0.5.0-beta.2 and keeps the saved settings, History, pump stations and Manual ethanol value. Tank size or Max blend is asked for once at most, and only if it still has its default.
+2. With Auto E%, the first recipe appears after about 30 seconds of steady E%, and at once on later starts with the same reading.
+3. The screen shows from the start, and the app stays open when iDrive takes the screen (camera, parking sensors) and gives it back.
+4. While a fill is held, **Plan → Correct pumped amount** opens, offers ways to finish, and the dashboard then shows only what is still to add. It can be tried without fueling and ended with **Cancel**.
+5. **Blend uncertainty** is off after the update, and nothing else on screen changes until it is turned on.
+6. The live E% reading and its 2 s refresh are unchanged with MHD.
+
+Original NBT: the 0.5.0-beta.1 checks below, plus that the app starts and the screen updates (each frame is now sent once).
+
 ## All head units: 0.5.0-beta.2 (sequence 38)
 
 Built from `main` at `0877163` (PRs #78 to #82) as two native QNX programs (`make check-native` and `make check-native QNX_CPU=x86`, stripped as in 0.4.0-beta.1) in a fresh clone, with the pinned SDK (`c3399906`, v0.22.0) and toolchain 1.4.0. Packaged with NBT Manager 0.50.3's `tools/package.py` (`9407108`; `@release/package.args --compress zstd`; `--platform qnx6.5-x86` for the original NBT) and signed locally with the owner's existing developer key (public key SHA-256 `b0f8f484c9eef21d…`), with the same Windows temp-file wrapper as 0.5.0-beta.1.
