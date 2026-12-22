@@ -10,9 +10,9 @@ One car: the owner's 2017 BMW 340i xDrive, NBT Evo ID6, Gen 1 B58 with an MHD fl
 | Automatic ethanol (MHD) and fuel level, with the blend shown from them | Yes, 0.5.0-beta.5 (owner's report); MHD's value also compared with MHD's own display on an earlier build |
 | A real fill: **Start fill**, pumping, **Fill done** and the waits after it | Not yet |
 | Mid-fill correction, blend uncertainty, pump estimate from a fill | Not yet |
-| The changes made for 1.0.0: pump blend confirmation, no recipe from a reading that isn't MHD's, the new mark | Not yet; tests and simulated renders only |
+| The changes made for 1.0.0: pump blend confirmation, no recipe from a reading that isn't MHD's, an older version's held plan kept as a record, the new mark | Not yet; tests and simulated renders only |
 | Any engine without MHD, or another engine than the B58 | Not yet |
-| Original NBT (x86) | Never run |
+| Original NBT (x86) | Never run on a car. NBTFoundry's simulator sweep passed at `276d39b` with Manager 0.52.0: install, launch, 15 s running, BACK, no crash; no vehicle data |
 
 ## Confirmed on 2026-12-18
 
