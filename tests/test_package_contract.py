@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 """Test the package contract without an SDK, signer, network or car."""
+import hashlib
 from pathlib import Path
 import re
 import struct
@@ -10,6 +11,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from check_package import check_declaration, check_payload, check_program, declaration, read_declaration  # noqa: E402
+from check_cloud_build import attestation_command, check_files, check_origin  # noqa: E402
 
 DECLARATION = (ROOT / "release/package.args").read_text(encoding="utf-8")
 
@@ -251,6 +253,73 @@ class NativeProgramTest(unittest.TestCase):
         ):
             with self.subTest(cpu=cpu, size=len(data)), self.assertRaises(ValueError):
                 self.program(data) if cpu is None else self.program(data, cpu)
+
+
+class CloudBuildTest(unittest.TestCase):
+    """What the signing PC checks before it signs programs GitHub built."""
+    COMMIT = "a" * 40
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.folder = Path(temporary.name)
+        self.write("methanol-armle-v7", native_elf())
+        self.write("methanol-x86", native_elf(machine=3, flags=0, needed=X86_LIBRARIES, hash_table=True))
+        self.sums()
+
+    def write(self, name, data):
+        (self.folder / name).write_bytes(data)
+
+    def sums(self):
+        self.write("SHA256SUMS.txt", b"".join(
+            f"{hashlib.sha256((self.folder / name).read_bytes()).hexdigest()}  {name}\n".encode()
+            for name in ("methanol-armle-v7", "methanol-x86")))
+
+    def test_accepts_the_two_programs(self):
+        self.assertEqual(set(check_files(self.folder)), {"methanol-armle-v7", "methanol-x86"})
+
+    def test_rejects_a_changed_program(self):
+        self.write("methanol-x86", (self.folder / "methanol-x86").read_bytes() + b"x")
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            check_files(self.folder)
+
+    def test_rejects_swapped_programs_with_valid_checksums(self):
+        evo, x86 = ((self.folder / name).read_bytes() for name in ("methanol-armle-v7", "methanol-x86"))
+        self.write("methanol-armle-v7", x86)
+        self.write("methanol-x86", evo)
+        self.sums()
+        with self.assertRaises(ValueError):
+            check_files(self.folder)
+
+    def test_rejects_missing_extra_or_unlisted_files(self):
+        self.write("other", b"")
+        with self.assertRaises(ValueError):
+            check_files(self.folder)
+        (self.folder / "other").unlink()
+        sums = (self.folder / "SHA256SUMS.txt").read_bytes()
+        for bad in (sums.splitlines(True)[0], sums + sums, b"", sums.replace(b"  ", b" ")):
+            with self.subTest(bad=bad):
+                self.write("SHA256SUMS.txt", bad)
+                with self.assertRaises(ValueError):
+                    check_files(self.folder)
+        self.write("SHA256SUMS.txt", sums)
+        (self.folder / "methanol-x86").unlink()
+        with self.assertRaises(ValueError):
+            check_files(self.folder)
+
+    def test_origin_is_pinned_and_a_refusal_stops(self):
+        command = attestation_command("program", self.COMMIT)
+        for flag, value in (("--repo", "anonpug/MEthanol-NBT-Manager"), ("--source-digest", self.COMMIT),
+                            ("--source-ref", "refs/heads/main"),
+                            ("--signer-workflow", "anonpug/MEthanol-NBT-Manager/.github/workflows/test.yml")):
+            self.assertEqual(command[command.index(flag) + 1], value)
+        self.assertTrue((ROOT / ".github/workflows/test.yml").is_file())
+
+        def answer(code):
+            return lambda *_, **__: type("Result", (), {"returncode": code, "stdout": b"no match"})()
+        check_origin(self.folder, self.COMMIT, answer(0))
+        with self.assertRaisesRegex(ValueError, "no match"):
+            check_origin(self.folder, self.COMMIT, answer(1))
 
 
 if __name__ == "__main__":

@@ -53,7 +53,7 @@ test-asan:
 	SANITIZE=$(call q,$(asan_flags)) sh tests/run_preference_store.sh
 
 # The declaration and ABI reader tests need neither an SDK nor a compiler.
-test-package: tests/test_package_contract.py tools/check_package.py release/package.args src/theme.hpp
+test-package: tests/test_package_contract.py tools/check_package.py tools/check_cloud_build.py release/package.args src/theme.hpp
 	$(PYTHON) -B $<
 
 $(test_stamp): FORCE | prepare-build
