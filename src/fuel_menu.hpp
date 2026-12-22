@@ -7,6 +7,7 @@
 #include "core/methanol_display.h"
 #include "dashboard.hpp"
 #include "engine_ethanol.hpp"
+#include "fill_correction.hpp"
 #include "workspace.hpp"
 #include "nbt/ui/nav.hpp"
 #include "phone_page.hpp"
@@ -210,6 +211,10 @@ class FuelMenu {
   const char* notice() const { return notice_; }
   bool plan_held() const { return held_; }
   const Workspace::Extras& extras() const { return x_; }
+  // The held plan carries a recipe revised to what was pumped so far.
+  bool plan_corrected() const { return held_ && fix_.on; }
+  double still_flex_liters() const { return fix_.on ? fix_.flex : held_view_.result.flex; }
+  double still_gas_liters() const { return fix_.on ? fix_.gas : held_view_.result.gas; }
   bool editing() const { return adjust_ != None; }
   // The planned total (L) of the held plan; for tests.
   double held_final_liters() const { return held_view_.input.final_volume; }
@@ -285,6 +290,8 @@ class FuelMenu {
     const double parts[] = {r.has_level ? r.remaining : -1, r.has_ethanol ? r.ethanol : -1,
                             v.result.flex, v.result.gas};
     for (double x : parts) key = key * 1000003u + uint64_t(int64_t(x * 1000. + .5) & 0xffffffff);
+    if (held_ && (fix_.on || fix_unsure_))
+      key = key * 1000003u + (uint64_t(fix_unsure_) | uint64_t(llround(fix_.flex * 1000.)) << 1 | uint64_t(llround(fix_.gas * 1000.)) << 24);
     return key;
   }
   // The dashboard frame built last is on screen now: its fueling button is
@@ -325,6 +332,7 @@ class FuelMenu {
     refresh();
     if (screen != Menu) screen_ = screen;
     adjust_ = None; notice_ = NULL; dash_notice_ = NULL;
+    fix_step_ = FixStep::Off;  // totals not reviewed yet are dropped
     categories_ = screen == Menu;
     focus_ = categories_ ? 0 : entry_focus();
   }
@@ -332,6 +340,7 @@ class FuelMenu {
   bool up() {
     if (adjust_ != None) { adjust_ = None; notice_ = NULL; return true; }
     if (categories_) return false;
+    if (screen_ == Plan && fix_step_ != FixStep::Off) { fix_back(); return true; }
     categories_ = true; focus_ = 0; notice_ = NULL;
     return true;
   }
@@ -421,6 +430,13 @@ class FuelMenu {
         const unsigned id = adjust_;
         const bool ok = set_number(adjust_, draft_);
         adjust_ = None;
+        if (id == AddedFlex || id == AddedGas) {
+          painted_used_ = 0;  // Review waits for a page showing this amount
+          notice_ = !ok ? "Not entered: more than Tank size." : fix_in_[id == AddedFlex ? 1 : 0] < 0 ?
+                    (id == AddedFlex ? "Now the gasoline added." : "Now the flex fuel added.") : "Entered. Press Review correction.";
+          if (ok) focus_after_ = fix_in_[1] < 0 ? unsigned(AddedGas) : fix_in_[0] < 0 ? unsigned(AddedFlex) : unsigned(FixReview);
+          break;
+        }
         // Tank size and Max blend entered (changed or not): confirmed.
         if (ok && id == Capacity) cap_confirmed_ = true;
         if (ok && id == MaxBlend) max_confirmed_ = true;
@@ -506,7 +522,29 @@ class FuelMenu {
         // Land on Done fueling, the next step, not the read-only target row.
         if (held_) focus_after_ = Filled;
         return;
+      case Correct: fix_start(); return;
+      case AddedFlex: case AddedGas: start_edit(id); return;
+      case FixFuels:
+        fix_fuels_ = fix_fuels_ == correction::Fuels::Both ? correction::Fuels::GasOnly :
+                     fix_fuels_ == correction::Fuels::GasOnly ? correction::Fuels::FlexOnly : correction::Fuels::Both;
+        return;
+      case FixReview:
+        if (fix_in_[0] < 0 || fix_in_[1] < 0) {
+          notice_ = fix_in_[0] < 0 ? "Enter the flex fuel added first (0.00 if none)." : "Enter the gasoline added first (0.00 if none).";
+          focus_after_ = fix_in_[0] < 0 ? AddedFlex : AddedGas;
+          return;
+        }
+        fix_step_ = FixStep::Choose; focus_after_ = FixChange;
+        return;
+      case FixChange: fix_step_ = FixStep::Enter; focus_after_ = AddedFlex; return;
+      case FixTotal: fix_apply(correction::Kind::Total); return;
+      case FixReach: fix_apply(correction::Kind::Reach); return;
+      case FixEnd: fix_apply(correction::Kind::End); return;
+      case FixCancel: fix_step_ = FixStep::Enter; fix_back(); return;
       case CancelFill: {
+        // Fuel the driver entered is in the tank: with a Fuel in tank typed
+        // before the fill, nothing would measure it after a Cancel.
+        if (entered_fuel() && p.level_manual) { notice_ = kFixCancel; return; }
         // A level still arriving could be fuel going in: wait for it.
         if (level_arriving()) { notice_ = kLevelArriving; return; }
         const me_view r = me_get_readings(&model_.state, now_);
@@ -519,10 +557,12 @@ class FuelMenu {
         // would be credited to that earlier fill, so its check ends (F10).
         // A missing level takes the doubt path below, which sets it aside.
         if (r.has_level && level_read_now() && !level_settled()) retire_check();
-        held_ = false;
+        const bool entered = entered_fuel();
+        if (entered) rose_ = true;
+        held_ = false; fix_clear();
         notice_ = "Plan released.";
         if (!held_after_ && !p.level_manual &&
-            (rose_while_held || !r.has_level || !level_read_now() || r.capacity_conflict ||
+            (rose_while_held || entered || !r.has_level || !level_read_now() || r.capacity_conflict ||
              moved_by(r.remaining - held_view_.remaining))) {
           // Fuel went in while the plan was held (or may have: the car's
           // level is missing, or more than the tank holds): Cancel doesn't
@@ -653,7 +693,7 @@ class FuelMenu {
         if (!model_.update_prefs(p)) { notice_ = "Units not changed."; return; }
         // A held plan's amounts, rounded in the new units, must still make
         // its blend: else the units stay as they were while it is held.
-        if (held_ && !actionable(held_view_)) {
+        if (held_ && (!actionable(held_view_) || (fix_.on && !measurable_saved(plan_view())))) {
           p.units = !p.units; model_.update_prefs(p);
           notice_ = "Units not changed: the held amounts would round off the plan.";
         }
@@ -778,9 +818,10 @@ class FuelMenu {
     return text_hash(f) * 31u + text_hash(g);
   }
   // "7.32 + 3.25 gal": a plan's flex and gas amounts as the dashboard shows them.
-  const char* amounts_text(const me_view& v) {
+  const char* amounts_text(const me_view& v) { return pair_text(v.result.flex, v.result.gas); }
+  const char* pair_text(double flex, double gas) {
     char f[32], g[32], t[32];
-    me_format_fuel_volumes(v.result.flex, v.result.gas, model_.prefs().units, f, g, t, sizeof t);
+    me_format_fuel_volumes(flex, gas, model_.prefs().units, f, g, t, sizeof t);
     char* unit = strchr(g, ' ');
     char* fu = strchr(f, ' ');
     if (fu) *fu = 0;
@@ -811,7 +852,13 @@ class FuelMenu {
     // the fill is known; never one above Max blend or with an impossible tank.
     const bool last = last_shown() && v.phase != ME_TANK_CAPACITY_CONFLICT;
     const bool awaiting = !last && awaiting_level() && v.phase != ME_TANK_CAPACITY_CONFLICT;
-    if (last) {
+    const bool ask_again = held_ && fix_unsure_ && !paused_now;
+    const bool fixed = held_ && fix_.on && !paused_now;
+    if (ask_again) {
+      for (unsigned i = 4; i < 7; ++i) strcpy(dash_[i], "--");
+    } else if (fixed) {  // what is still to add, not what went in already
+      me_format_fuel_volumes(fix_.flex, fix_.gas, p.units, dash_[4], dash_[5], dash_[6], sizeof dash_[6]);
+    } else if (last) {
       me_format_fuel_volumes(last_view_.result.flex, last_view_.result.gas, p.units, dash_[4], dash_[5], dash_[6], sizeof dash_[6]);
     } else if (!awaiting && (v.phase == ME_READY || v.phase == ME_ALREADY_IN_BAND)) {
       me_format_fuel_volumes(v.result.flex, v.result.gas, p.units, dash_[4], dash_[5], dash_[6], sizeof dash_[6]);
@@ -853,9 +900,10 @@ class FuelMenu {
       const char* footer;
       awaiting_reason(&d.reason, &d.reason_detail, &footer);
     }
+    else if (ask_again) { d.reason = "Enter pumped fuel"; d.reason_detail = "On the Plan page"; }
     else if (!last && v.phase != ME_READY && v.phase != ME_ALREADY_IN_BAND) no_plan_reason(v, current, &d.reason, &d.reason_detail);
-    snprintf(dash_flex_, sizeof dash_flex_, "FLEX FUEL   %s", blend(p.flex, scratch_));
-    snprintf(dash_gas_, sizeof dash_gas_, "GASOLINE   %s", blend(p.gas, scratch_));
+    snprintf(dash_flex_, sizeof dash_flex_, fixed ? "MORE FLEX   %s" : "FLEX FUEL   %s", blend(p.flex, scratch_));
+    snprintf(dash_gas_, sizeof dash_gas_, fixed ? "MORE GASOLINE   %s" : "GASOLINE   %s", blend(p.gas, scratch_));
     d.flex_label = dash_flex_;
     d.gas_label = dash_gas_;
     if (current.has_level && p.capacity > 0) {
@@ -863,7 +911,8 @@ class FuelMenu {
       d.remaining = dash_level_;
     }
     if (adjusted(v, p)) {
-      snprintf(planned_, sizeof planned_, "Planned %s", me_format_blend(v.input.target_pct, 2, scratch_, sizeof scratch_));
+      if (fixed) snprintf(planned_, sizeof planned_, "About %s", tenth(v.input.target_pct, scratch_));
+      else snprintf(planned_, sizeof planned_, "Planned %s", me_format_blend(v.input.target_pct, 2, scratch_, sizeof scratch_));
       d.planned = planned_;
     }
     drawn_key_ = key_now();
@@ -914,11 +963,21 @@ class FuelMenu {
       else no_plan_reason(v, current, &what, &detail);
       page.title("No recipe now");
       page.text("%s%s%s", what, detail ? ": " : "", detail ? detail : "");
+    } else if (held_ && fix_unsure_) {
+      page.title("Fueling");
+      page.text("%s", kFixAgain);
     } else {
+      if (held_ && fix_.on) {
+        page.title("Corrected fill: still add");
+        me_format_fuel_volumes(fix_.flex_in, fix_.gas_in, p.units, a, b, c, sizeof a);
+        page.text("Added so far, as entered: %s flex + %s gasoline", a, b);
+        page.text("Then the tank is at about %s", tenth(plan_view().input.target_pct, a));
+      } else
       page.title("%s %s", last ? "Last plan:" : held_ ? "Fueling: add for" : "Add for", blend(v.input.target_pct, a));
       if (!last && !held_ && v.phase == ME_ALREADY_IN_BAND) page.text("Already within tolerance: nothing to add.");
       else {
-        me_format_fuel_volumes(v.result.flex, v.result.gas, p.units, a, b, c, sizeof a);
+        const bool fixed = held_ && fix_.on;
+        me_format_fuel_volumes(fixed ? fix_.flex : v.result.flex, fixed ? fix_.gas : v.result.gas, p.units, a, b, c, sizeof a);
         char pump[32];
         page.text("Flex fuel (%s): %s", blend(v.input.flex_pct, pump), a);
         page.text("Gasoline (%s): %s", blend(v.input.gas_pct, pump), b);
@@ -930,9 +989,10 @@ class FuelMenu {
       }
       if (last) page.text("%s", kLastPlan);
       if (held_ && !p.level_manual && current.has_level) {
-        const double planned = v.result.flex + v.result.gas, added = current.remaining - v.remaining;
+        const me_view all = plan_view();
+        const double planned = all.result.flex + all.result.gas, added = current.remaining - v.remaining;
         if (planned > 0 && added >= 0.1)
-          page.bar(added * 100. / planned, "Added so far: %s of %s", volume(added, a), volume(planned, b));
+          page.bar(added * 100. / planned, fix_.on ? "The car's gauge: %s of %s added" : "Added so far: %s of %s", volume(added, a), volume(planned, b));
       }
     }
     if (!held_ && !last && !awaiting && !conflict && current.has_ethanol && current.has_level) phone_blends(page, current);
@@ -968,6 +1028,7 @@ class FuelMenu {
   enum Id { None, Target, FillMode, FillAmount, Tolerance, Closest, Filled,
             EthanolValue, LevelSource, Remaining, Capacity, Units, Gas, Flex, EthanolSource,
             StartFill, CancelFill, MaxBlend, Station, UseSuggest, NoFuel, SplitYes, SplitNo, Button = 24,
+            Correct = 28, AddedFlex, AddedGas, FixFuels, FixReview, FixChange, FixTotal, FixReach, FixEnd, FixCancel,
             Accent = 40, RestoreAccent = Accent + theme::Count };
   enum { Rows = 16, Lines = 3, CarText = 201 };
   // The dashboard's target presets; the fueling button takes the fifth place.
@@ -1024,11 +1085,12 @@ class FuelMenu {
   double drawn_suggest_ = -1, painted_suggest_ = -1;  // the pump estimate a page showed
   unsigned drawn_suggest_station_ = 0, painted_suggest_station_ = 0;
   static bool fueling_row(unsigned id) {
-    return id == StartFill || id == Filled || id == NoFuel || id == SplitYes || id == SplitNo || id == CancelFill;
+    return id == StartFill || id == Filled || id == NoFuel || id == SplitYes || id == SplitNo || id == CancelFill ||
+           id == Correct || (id >= FixFuels && id <= FixCancel);
   }
   static bool opens_editor(unsigned id) {
     return id == Target || id == FillAmount || id == Tolerance || id == Capacity || id == Gas || id == Flex ||
-           id == MaxBlend || id == EthanolValue || id == Remaining || (id >= Button && id < Button + Workspace::Buttons);
+           id == MaxBlend || id == EthanolValue || id == Remaining || id == AddedFlex || id == AddedGas || (id >= Button && id < Button + Workspace::Buttons);
   }
   bool dash_drew_warning_ = false, page_drew_warning_ = false;  // the No fuel warning was drawn
   // A failed save is tried again a few times, kRetryMs apart.
@@ -1066,6 +1128,23 @@ class FuelMenu {
   // that stops answering with the ignition off) must not change it.
   bool held_ = false;
   me_view held_view_ = {};
+  // Mid-fill correction. held_view_ stays the plan as Start fill held it; the
+  // correction is what the driver said went in so far (totals, not steps) and
+  // what is still to add. A later one replaces both amounts. fix_unsure_: a
+  // restored correction that doesn't add up: no recipe until entered again.
+  struct Fix {
+    bool on = false;
+    double flex_in = 0, gas_in = 0, flex = 0, gas = 0;
+    correction::Kind kind = correction::Kind::Total;
+    correction::Fuels fuels = correction::Fuels::Both;
+  } fix_;
+  bool fix_unsure_ = false;
+  // The correction being entered; never saved, and dropped by leaving.
+  enum class FixStep { Off, Enter, Choose };
+  FixStep fix_step_ = FixStep::Off;
+  double fix_in_[2] = {-1, -1};  // flex, gas entered this time; -1 = not yet
+  correction::Fuels fix_fuels_ = correction::Fuels::Both;
+  char fix_text_[3][160] = {};
   const char* dash_notice_ = NULL;  // what the last dashboard press did, in the footer
   uint64_t drawn_key_ = 0;          // key_now() of the last frame drawn
   Screen shown_screen_ = Menu;      // the page the last render drew
@@ -1104,6 +1183,10 @@ class FuelMenu {
   static constexpr const char* kLevelArriving = "Fuel level just changed. Press again.";
   static constexpr const char* kHeldJustNow = "Plan held. Press Fill done after fueling.";
   static constexpr const char* kOverMaxDropped = "Saved plan is above Max blend: released.";
+  static constexpr const char* kFixAgain = "Enter the pumped amounts again: Plan page.";
+  static constexpr const char* kFixCancel = "Fuel entered: press Fill done, or correct to 0.";
+  static constexpr const char* kFixAdd = "Corrected: add these amounts, then Fill done";
+  static constexpr const char* kFixNothing = "Corrected: nothing more to add, press Fill done";
   static constexpr double kLevelMoved = 0.5;  // L: a real change in the car's level
   static constexpr double kSettleBand = 0.2;  // L: the most a settled level may wander
   static constexpr uint64_t kConfirmMs = 10000;  // a second press confirms within this
@@ -1360,6 +1443,7 @@ class FuelMenu {
   // Start fueling: keep the plan on screen as it is now.
   void hold_plan() {
     const me_view v = live_view();  // Max blend applies to what is held
+    if (!held_) fix_clear();
     if (level_arriving()) { notice_ = kLevelArriving; return; }
     if (resumable()) {
       // Set the unresolved Fill done aside: Cancel brings it back.
@@ -1392,7 +1476,91 @@ class FuelMenu {
   }
 
   // The plan on screen: the held one while fueling, else the live one.
-  me_view plan_view() const { return held_ ? held_view_ : live_view(); }
+  // One corrected mid-fill is the whole fill: what went in plus what is
+  // still to add, from the level and blend it started at.
+  me_view plan_view() const {
+    if (!held_) return live_view();
+    return fix_.on ? fixed_view(fix_.flex_in + fix_.flex, fix_.gas_in + fix_.gas) : held_view_;
+  }
+  me_view fixed_view(double flex, double gas) const {
+    me_view v = held_view_;
+    v.result.flex = flex; v.result.gas = gas;
+    v.input.final_volume = v.remaining + flex + gas;
+    v.input.target_pct = correction::blend_after(fix_plan(), flex, gas);
+    return as_saved(v);
+  }
+  correction::Plan fix_plan() const {
+    const me_view& h = held_view_;
+    const correction::Plan p = {h.remaining, h.ethanol, h.input.gas_pct, h.input.flex_pct, h.input.target_pct,
+                                h.input.final_volume, model_.prefs().capacity, double(x_.max_blend)};
+    return p;
+  }
+  void fix_clear() { fix_ = Fix(); fix_unsure_ = false; fix_step_ = FixStep::Off; }
+  // The driver entered fuel for this fill (or did, and the record is unclear).
+  bool entered_fuel() const { return held_ && (fix_unsure_ || (fix_.on && fix_.flex_in + fix_.gas_in > 0)); }
+  void fix_start() {
+    if (!held_) { notice_ = kNoPlanToHold; return; }
+    if (paused()) { notice_ = paused_for_level() ? kPausedNoLevel : kTooMuchFuel; return; }
+    if (!pumps_known(held_view_)) { notice_ = "This plan's pump blends are unknown."; return; }
+    fix_step_ = FixStep::Enter; fix_in_[0] = fix_in_[1] = -1;
+    fix_fuels_ = fix_.on ? fix_.fuels : correction::Fuels::Both;
+    focus_after_ = AddedFlex;
+  }
+  void fix_back() {
+    if (fix_step_ == FixStep::Choose) { fix_step_ = FixStep::Enter; focus_after_ = FixReview; return; }
+    fix_step_ = FixStep::Off; focus_after_ = Correct;
+    notice_ = "Correction cancelled. The plan is as it was.";
+  }
+  // The car's settled level shows clearly more fuel than was entered: a pump
+  // was left out. Less says nothing, since the gauge lags while fueling (Fill
+  // done still measures the fill). By how much is what amount_matches() allows.
+  bool gauge_shows_more(double* added) const {
+    const me_view r = me_get_readings(&model_.state, now_);
+    if (!level_usable(r) || !level_read_now() || !level_settled()) return false;
+    *added = r.remaining - held_view_.remaining;
+    const double in = fix_in_[0] + fix_in_[1];
+    return *added - in > (in * 0.1 > 2 ? in * 0.1 : 2);
+  }
+  // The ways to finish from the amounts entered, as they can be shown and pumped.
+  correction::Review fix_review() const {
+    correction::Review r = correction::review(fix_plan(), fix_in_[0], fix_in_[1], fix_fuels_);
+    double added;
+    if (r.problem != correction::Problem::None || gauge_shows_more(&added)) { r.count = 0; return r; }
+    unsigned n = 0;
+    for (unsigned i = 0; i < r.count; ++i) {
+      const correction::Finish f = r.finish[i];
+      if (f.kind == correction::Kind::End) {
+        if (fix_in_[0] + fix_in_[1] > 0) r.finish[n++] = f;  // nothing went in: that is Cancel held plan
+        continue;
+      }
+      me_view more = {};
+      more.result.flex = f.flex; more.result.gas = f.gas;
+      if (rounds_to_nothing(more) || !actionable(fixed_view(fix_in_[0] + f.flex, fix_in_[1] + f.gas))) continue;
+      r.finish[n++] = f;
+    }
+    r.count = n;
+    return r;
+  }
+  void fix_apply(correction::Kind kind) {
+    if (fix_step_ != FixStep::Choose || !held_) return;
+    if (paused()) { notice_ = paused_for_level() ? kPausedNoLevel : kTooMuchFuel; return; }
+    if (level_arriving()) { notice_ = kLevelArriving; return; }
+    const correction::Review r = fix_review();
+    for (unsigned i = 0; i < r.count; ++i) {
+      const correction::Finish& f = r.finish[i];
+      if (f.kind != kind) continue;
+      fix_clear();
+      fix_.on = true; fix_.kind = kind; fix_.fuels = fix_fuels_;
+      fix_.flex_in = correction::milli(fix_in_[0]); fix_.gas_in = correction::milli(fix_in_[1]);
+      fix_.flex = correction::milli(f.flex); fix_.gas = correction::milli(f.gas);
+      held_at_ = now_;  // Fill done waits for a look at the new amounts
+      focus_after_ = Filled;
+      notice_ = "Correction in use.";
+      return;
+    }
+    notice_ = kAmountsChanged;
+  }
+  static const char* tenth(double e, char (&out)[32]) { snprintf(out, sizeof out, "E%.1f", e); return out; }
   // The planner's view with Max blend applied to the blend a plan ends at,
   // including one moved by Tolerance: never a plan that ends above it.
   // A ready recipe is shown, checked and held as it is saved (to the
@@ -1543,7 +1711,7 @@ class FuelMenu {
   bool level_read_now() const { return !missing_since_ && !replay_since_ && !jump_since_; }
   // The car reported a level at least kLevelMoved above the one the plan was
   // held on, at any time since (while held, or after Fill done).
-  bool rose() const { return rose_; }
+  bool rose() const { return rose_ || entered_fuel(); }
   // Auto: the engine has held a blend at least 1 point from e for
   // kBlendSettleMs. One odd answer never does.
   bool blend_moved_from(double e) const {
@@ -1576,7 +1744,8 @@ class FuelMenu {
     if (held_ && !actionable(held_view_)) drop_reason_ = why_not_actionable(held_view_);
     else if (last_ok_ && !actionable(last_view_)) drop_reason_ = why_not_actionable(last_view_);
     if (held_ && !actionable(held_view_)) {
-      held_ = false; dropped = true;
+      rose_ = rose();
+      held_ = false; dropped = true; fix_clear();
       if (rose_ && !held_after_) {
         // Its recipe can't be trusted, but the fuel reported while it was
         // held stays: as after a Cancel with fuel in, the amount and the
@@ -1775,6 +1944,10 @@ class FuelMenu {
     m.plan_from = held_ || last_ok_ ? plan_from_ : unsigned(Workspace::Unknown);
     if (e_ok_ >= 0 && !model_.prefs().ethanol_manual) { m.settled = e_ok_; m.settled_from = e_ok_from_; }
     m.settled_low = saved_tank_low();
+    if (held_ && (fix_.on || fix_unsure_)) {
+      m.fix = fix_unsure_ ? unsigned(F::FixUnsure) : F::FixOn | unsigned(fix_.kind) << F::FixKindShift | unsigned(fix_.fuels) << F::FixFuelsShift;
+      if (fix_.on) { m.fix_flex_in = fix_.flex_in; m.fix_gas_in = fix_.gas_in; m.fix_flex = fix_.flex; m.fix_gas = fix_.gas; }
+    }
     return m;
   }
   // A plan as the settings file keeps it (thousandths, pump blends in
@@ -1805,6 +1978,23 @@ class FuelMenu {
     if (m.v13) x_.suggest_flex = x_.prev_suggest = -1;
     e_ref_from_ = model_.prefs().ethanol_manual ? unsigned(Workspace::ByHand) : from;
     owed_.from = plan_from_ = e_ref_from_;
+  }
+  // The correction saved with a held plan. One that no longer adds up with
+  // that plan and this tank is not used: the amounts are asked for again.
+  void restore_fix(const Workspace::FillMemo& m) {
+    typedef Workspace::FillMemo F;
+    fix_clear();
+    if (!m.fix) return;
+    const double sum = m.fix_flex_in + m.fix_gas_in + m.fix_flex + m.fix_gas;
+    const unsigned kind = (m.fix >> F::FixKindShift) & 3u;
+    fix_.on = true; fix_.kind = static_cast<correction::Kind>(kind);
+    fix_.fuels = static_cast<correction::Fuels>((m.fix >> F::FixFuelsShift) & 3u);
+    fix_.flex_in = m.fix_flex_in; fix_.gas_in = m.fix_gas_in; fix_.flex = m.fix_flex; fix_.gas = m.fix_gas;
+    const bool end = fix_.kind == correction::Kind::End;
+    if ((m.fix & F::FixUnsure) || !pumps_known(held_view_) || held_view_.remaining + sum > model_.prefs().capacity + 0.02 ||
+        (end ? m.fix_flex + m.fix_gas > 0 || !(sum > 0) : !(m.fix_flex + m.fix_gas > 0) || !within_max(plan_view()))) {
+      fix_clear(); fix_unsure_ = true;
+    }
   }
   void restore_fill(const Workspace::FillMemo& m) {
     typedef Workspace::FillMemo F;
@@ -1893,6 +2083,7 @@ class FuelMenu {
       // stays paused until the car reports a level within Tank size.
       hold_unconfirmed_ = !model_.prefs().level_manual;
       rose_ = (m.flags & F::Rose) != 0;
+      restore_fix(m);
       if (m.flags & F::AfterFill) {
         // Held again after a Fill done: that Fill done is still aside, with
         // an Ethanol in tank entered by hand after it.
@@ -2291,6 +2482,7 @@ class FuelMenu {
   // After fueling as planned the tank holds the planned blend (and, with a
   // manual level, the planned volume), so the next plan starts from there.
   void filled() {
+    if (held_ && fix_unsure_) { notice_ = kFixAgain; return; }
     const me_view v = plan_view();
     if (v.phase != ME_READY) { notice_ = "No plan to apply yet."; return; }
     // A second press straight after Start fill (two presses in one batch)
@@ -2344,17 +2536,22 @@ class FuelMenu {
     x_.check = 1; x_.suggest_flex = -1; check_new_ = false; x_.check_station = x_.station;
     x_.check_level = v.remaining; x_.check_e0 = v.ethanol; x_.check_target = v.input.target_pct;
     x_.check_from = plan_from_;
+    // A corrected fill's split isn't the plan's: History says so, and no
+    // station's pump is estimated from it.
+    const bool fixed = held_ && fix_.on;
+    x_.check_note = !fixed ? 0 : fix_.flex + fix_.gas > 0 ? Workspace::Adjusted : Workspace::Entered;
+    if (fixed) { x_.check_station = Workspace::Stations; rose_ = rose(); }
     x_.check_gas = v.input.flex_pct > 0 ? v.input.gas_pct : p.gas;
     x_.check_flex = v.input.flex_pct > 0 ? v.input.flex_pct : p.flex;
     x_.check_flex_l = v.result.flex; x_.check_gas_l = v.result.gas;
     const bool was_held = held_;
-    held_ = false;
+    held_ = false; fix_clear();
     mismatch_ = false; e_entered_ = false; cancelled_ = false;
     // An earlier fill's watches (after Yes, or a short fill) stay until this
     // fill is known to have added fuel: No fuel brings them back as they were.
     rise_seen_ = false; tiny_watch_ = false;
     painted_plan_ = false;
-    last_view_ = as_saved(v); last_ok_ = !contradicted;
+    last_view_ = as_saved(v); last_ok_ = !contradicted && !fixed;
     // Auto ethanol: the engine reports the old blend until the new fuel
     // reaches its sensor, so plan again only once its reading moves; after a
     // fill planned to keep the blend, once it has held steady.
@@ -2495,7 +2692,11 @@ class FuelMenu {
       // The car's gauge measured the total, not each pump: with Manual
       // ethanol the driver confirms the split before the blend carries on.
       if (model_.prefs().ethanol_manual && !e_entered_ && fill_observed_ >= 0 && !model_.prefs().level_manual)
+        {
         ask_split();
+        // Both amounts were entered as pumped: that is the answer.
+        if (x_.check_note == Workspace::Entered) answer_split(true);
+      }
       else if (model_.prefs().ethanol_manual && !e_entered_) { me_manual(&model_.state, 1, fill_blend_); manual_stale_ = false; }
     } else {
       // An interrupted or different fill: the blend in the tank is unknown,
@@ -3014,12 +3215,22 @@ class FuelMenu {
   void plan_page() {
     const me_prefs& p = model_.prefs();
     const me_view v = plan_view();
+    if (!held_ || paused()) fix_step_ = FixStep::Off;
+    if (fix_step_ == FixStep::Enter) { fix_enter_rows(); return; }
+    if (fix_step_ == FixStep::Choose) { fix_choose_rows(); return; }
     line(plan_status(v));
     if (held_) {
-      line("Fuel in tank still updates; the amounts do not.");
-      row("Held target", None, me_format_blend(v.input.target_pct, 0, value_, sizeof value_), true);
+      if (fix_.on) {
+        char e[32];
+        snprintf(fix_text_[0], sizeof *fix_text_, "Added %s (flex + gas). Ends at about %s.", pair_text(fix_.flex_in, fix_.gas_in),
+                 tenth(v.input.target_pct, e));
+        line(fix_text_[0]);
+      } else line("Fuel in tank still updates; the amounts do not.");
+      row("Held target", None, me_format_blend(held_view_.input.target_pct, 0, value_, sizeof value_), true);
+      if (fix_.on) row("Still to add", None, pair_text(fix_.flex, fix_.gas), true);
       row("Done fueling: update tank", Filled);
       row("Cancel held plan", CancelFill);
+      row("Correct pumped amount", Correct);
       return;
     }
     if ((v.phase == ME_READY || v.phase == ME_IMPOSSIBLE || v.phase == ME_ALREADY_IN_BAND) && !too_small(v)) {
@@ -3045,6 +3256,71 @@ class FuelMenu {
       if (split_known()) row(split_about() ? "Yes, pumped about this" : "Yes, pumped as shown", SplitYes, split_text(false));
       row("No / not sure", SplitNo);
     }
+  }
+
+  void fix_enter_rows() {
+    line("Totals added during this fill, not extra amounts.");
+    for (unsigned i = 0; i < 2; ++i) {
+      const unsigned id = i ? AddedGas : AddedFlex;
+      const char* const label = i ? "Gasoline added" : "Flex fuel added";
+      if (fix_in_[i] >= 0 || adjust_ == id) number_row(label, id, fix_in_[i]);
+      else if (fix_.on) {
+        char was[32];
+        snprintf(ethanol_text_, sizeof ethanol_text_, "Enter (was %.16s)", volume(i ? fix_.gas_in : fix_.flex_in, was));
+        row(label, id, ethanol_text_);
+      } else row(label, id, "Not entered");
+    }
+    row("Fuel still available", FixFuels, fix_fuels_ == correction::Fuels::Both ? "Both" :
+        fix_fuels_ == correction::Fuels::GasOnly ? "Only gasoline" : "Only flex fuel");
+    row("Review correction", FixReview);
+    row("Cancel correction", FixCancel);
+  }
+  void fix_choose_rows() {
+    using correction::Kind;
+    const correction::Review r = fix_review();
+    char e[32], v[32];
+    const me_view& h = held_view_;
+    snprintf(fix_text_[0], sizeof *fix_text_, "Planned %s (flex + gas): %s at %s.", amounts_text(h),
+             volume(h.input.final_volume, v), blend(h.input.target_pct, e));
+    line(fix_text_[0]);
+    const char* const in = pair_text(fix_in_[0], fix_in_[1]);
+    if (r.problem == correction::Problem::None)
+      snprintf(fix_text_[1], sizeof *fix_text_, "Added %s: now %s at about %s.", in, volume(r.volume, v), tenth(r.blend, e));
+    else snprintf(fix_text_[1], sizeof *fix_text_, "Added %s (flex + gas).", in);
+    line(fix_text_[1]);
+    const correction::Finish *total = NULL, *reach = NULL, *end = NULL;
+    for (unsigned i = 0; i < r.count; ++i)
+      (r.finish[i].kind == Kind::Total ? total : r.finish[i].kind == Kind::Reach ? reach : end) = &r.finish[i];
+    char* const why = fix_text_[2];
+    const size_t n = sizeof *fix_text_;
+    double added = 0;
+    blend(h.input.target_pct, e);
+    if (r.problem != correction::Problem::None) snprintf(why, n, "That is more than Tank size: check the amounts.");
+    else if (gauge_shows_more(&added)) snprintf(why, n, "The car shows %s added: check the amounts.", volume(added, v));
+    else if (r.both_met && total) snprintf(why, n, "The plan can still be met. Press it to use it.");
+    else if (r.both_met) snprintf(why, n, "The plan is met: nothing more to add.");
+    else if (total && reach) snprintf(why, n, "%s and %s can't both be met: choose one.", e, volume(h.input.final_volume, v));
+    else if (reach) snprintf(why, n, "%s needs another total than planned.", e);
+    else if (r.max_withheld) snprintf(why, n, "More fuel would end above Max blend E%u.", x_.max_blend);
+    else if (total) snprintf(why, n, "%s can't be reached with the fuel available.", e);
+    else if (r.blend == h.input.target_pct) snprintf(why, n, "Nothing more to add for %s.", e);
+    else snprintf(why, n, "%s can't be reached from here.", e);
+    line(why);
+    row("Change amounts", FixChange);
+    char label[64];
+    if (total) {
+      snprintf(label, sizeof label, "Fill to %s: %s", volume(total->volume, v), tenth(total->blend, e));
+      row(label, FixTotal, pair_text(total->flex, total->gas));
+    }
+    if (reach) {
+      snprintf(label, sizeof label, "Reach %s at %s", blend(h.input.target_pct, e), volume(reach->volume, v));
+      row(label, FixReach, pair_text(reach->flex, reach->gas));
+    }
+    if (end) {
+      snprintf(label, sizeof label, "Stop here: %s", tenth(end->blend, e));
+      row(label, FixEnd, end->over_max ? "Above Max blend" : "Nothing more");
+    }
+    row("Cancel correction", FixCancel);
   }
 
   void tank_page() {
@@ -3122,12 +3398,24 @@ class FuelMenu {
     const me_prefs& p = model_.prefs();
     if (!p.history_count) { line("No fills yet. Each Fill done is listed here."); return; }
     line("Newest first. After a drive the engine's reading is added.");
+    // A corrected fill's amounts are the driver's, not the plan's: all of
+    // them, or the last part as the corrected recipe had it.
+    unsigned notes = 0;
+    for (unsigned i = 0; i < p.history_count && i < ME_HISTORY_COUNT; ++i) notes |= x_.note[i];
+    if (notes) line(notes == Workspace::Adjusted ? "Adjusted: flex + gas, part entered, part estimated." :
+                    notes == Workspace::Entered ? "Entered: flex + gas as you entered them." :
+                                                  "Flex + gas. Entered: by you. Adjusted: part estimated.");
     const double unit = model_.gallons() ? Workspace::LitersPerUsGallon : 1;
     for (unsigned i = 0; i < p.history_count && i < ME_HISTORY_COUNT; ++i) {
       const me_fill_record& r = p.history[i];
       const double hf = r.flex_ml / 1000. / unit, hg = r.gas_ml / 1000. / unit;
+      const char* const unit_name = model_.gallons() ? "gal" : "L";
+      if (x_.note[i])
+        snprintf(hist_label_, sizeof hist_label_, "E%.0f %s:  %.*f + %.*f %s", r.predicted_mp / 1000.,
+                 x_.note[i] == Workspace::Entered ? "entered" : "adjusted", amount_decimals(hf), hf, amount_decimals(hg), hg, unit_name);
+      else
       snprintf(hist_label_, sizeof hist_label_, "E%.0f plan:  %.*f flex + %.*f gas %s", r.predicted_mp / 1000.,
-               amount_decimals(hf), hf, amount_decimals(hg), hg, model_.gallons() ? "gal" : "L");
+               amount_decimals(hf), hf, amount_decimals(hg), hg, unit_name);
       // The label is the plan; the value is what was measured, kept apart:
       // a fill not matched to its plan shows the total the car measured.
       const double got = x_.observed[i];
@@ -3174,6 +3462,8 @@ class FuelMenu {
     if (n >= ME_HISTORY_COUNT) n = ME_HISTORY_COUNT - 1;
     memmove(p.history + 1, p.history, n * sizeof *p.history);
     memmove(x_.observed + 1, x_.observed, (ME_HISTORY_COUNT - 1) * sizeof *x_.observed);
+    memmove(x_.note + 1, x_.note, (ME_HISTORY_COUNT - 1) * sizeof *x_.note);
+    x_.note[0] = x_.check_note;
     x_.observed[0] = fill_observed_ >= 0 && fill_observed_ <= 200 ? fill_observed_ : -1;
     me_fill_record r = {};
     r.flex_ml = uint32_t(x_.check_flex_l * 1000. + .5);
@@ -3352,6 +3642,7 @@ class FuelMenu {
   }
   // While fueling with the car's level: how much has gone in so far.
   const char* fill_progress(const me_view& current) {
+    if (fix_.on || fix_unsure_) return "Corrected fill";
     if (model_.prefs().level_manual || !current.has_level) return "Plan held while fueling";
     const double added = current.remaining - held_view_.remaining;
     if (added < 0.1) return "Plan held while fueling";
@@ -3447,6 +3738,8 @@ class FuelMenu {
     if (paused()) return paused_for_level() ? kPausedNoLevel : "Plan paused: more fuel than Tank size. Check Tank page.";
     if (resumable()) return "Last plan kept: Start fueling holds it again.";
     if (awaiting_level() && v.phase != ME_TANK_CAPACITY_CONFLICT) return awaiting_text();
+    if (held_ && fix_unsure_) return kFixAgain;
+    if (held_ && fix_.on) return fix_.flex + fix_.gas > 0 ? "Corrected: add what is shown below, then Done." : "Corrected: nothing more to add. Press Done.";
     if (held_) return "Fueling: plan held. Amounts stay as planned.";
     const me_view r = me_get_readings(&model_.state, now_);
     switch (v.phase) {
@@ -3521,6 +3814,8 @@ class FuelMenu {
     }
   }
   const char* hint_line(const me_view& v) const {
+    if (held_ && fix_unsure_) return kFixAgain;
+    if (held_ && fix_.on) return fix_.flex + fix_.gas > 0 ? kFixAdd : kFixNothing;
     if (held_) return "Plan held while fueling";
     if (v.phase != ME_READY) {
       const me_view r = me_get_readings(&model_.state, now_);
@@ -3557,7 +3852,7 @@ class FuelMenu {
   }
   const char* format(unsigned id, double value, char (&out)[32]) const {
     switch (id) {
-      case FillAmount: case Remaining: case Capacity: return volume(value, out);
+      case FillAmount: case Remaining: case Capacity: case AddedFlex: case AddedGas: return volume(value, out);
       case Tolerance: snprintf(out, sizeof out, "+/- %u pts", unsigned(value + .5)); return out;
       case MaxBlend:
         if (unsigned(value + .5) >= 100) { strcpy(out, "No limit"); return out; }
@@ -3598,6 +3893,13 @@ class FuelMenu {
       case Gas: draft_ = p.gas; break;
       case Flex: draft_ = p.flex; break;
       case MaxBlend: draft_ = x_.max_blend; break;
+      case AddedFlex: case AddedGas: {
+        // Pressing at once enters what is shown: none, or the last total.
+        const unsigned i = id == AddedGas ? 1 : 0;
+        draft_ = fix_in_[i] >= 0 ? fix_in_[i] : fix_.on ? (i ? fix_.gas_in : fix_.flex_in) : 0;
+        notice_ = draft_ > 0 ? "Turn to the total added so far, then press." : "None added? Press again. Or turn to the total.";
+        break;
+      }
       // Start from what is known: the last entry, else a sensible guess.
       case EthanolValue:
         if (model_.state.manual_ethanol_set) draft_ = model_.state.manual_ethanol;
@@ -3629,10 +3931,17 @@ class FuelMenu {
     const uint64_t t = clock_();
     streak_ = last_step_ && t - last_step_ < 150 ? streak_ + 1 : 0;
     last_step_ = t;
-    const int times = streak_ >= 4 ? 5 : 1;
+    int times = streak_ >= 4 ? 5 : 1;
     const me_prefs& p = model_.prefs();
     double lo = 0, hi = 100, unit = 1;
-    if (is_volume(adjust_)) {
+    if (adjust_ == AddedFlex || adjust_ == AddedGas) {
+      // Read off the pump: one click is 0.01, a quick turn 0.1, a long one
+      // 0.5, on round values so that slowing down lands where wanted.
+      unit = 0.01 * (model_.gallons() ? Workspace::LitersPerUsGallon : 1);
+      hi = p.capacity;
+      times = streak_ >= 12 ? 50 : streak_ >= 4 ? 10 : 1;
+      unit *= times; times = 1;
+    } else if (is_volume(adjust_)) {
       unit = model_.gallons() ? 0.1 * Workspace::LitersPerUsGallon : 0.5;
       hi = adjust_ == Capacity ? 200 : p.capacity;
       lo = adjust_ == Capacity ? 1 * Workspace::LitersPerUsGallon : adjust_ == FillAmount ? unit : 0;
@@ -3681,6 +3990,10 @@ class FuelMenu {
   bool apply_number(unsigned id, double value) {
     me_prefs p = model_.prefs();
     switch (id) {
+      case AddedFlex: case AddedGas:
+        if (!(value >= 0 && value <= p.capacity)) return false;
+        fix_in_[id == AddedGas ? 1 : 0] = correction::milli(value);
+        return true;
       case Remaining: {
         const bool ok = me_manual(&model_.state, 0, value) != 0;
         if (!ok) return false;

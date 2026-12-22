@@ -37,15 +37,22 @@ struct Workspace {
   // (MewEWords): whether Tank size and Max blend were confirmed, which source
   // each kept ethanol value came from, the engine's blend last accepted as
   // the tank's, and the fuel level since then. It too has its own file.
-  enum { FillMemoWords = 12, Mew5ExtraWords = 16, ExtraWords = 34, Mew9Words = 8, MewEWords = 4, Mew3Bytes = ME_PREF_BYTES + 20,
+  // MEWF is MEWE plus eight words before the checksum (MewFWords): a held
+  // plan's mid-fill correction (what the driver entered as pumped so far and
+  // what is still to add), and which History entries were corrected. The last
+  // two are reserved, zero. Its own file too.
+  enum { FillMemoWords = 12, Mew5ExtraWords = 16, ExtraWords = 34, Mew9Words = 8, MewEWords = 4, MewFWords = 8, Mew3Bytes = ME_PREF_BYTES + 20,
          Mew4Bytes = Mew3Bytes + FillMemoWords * 4, Mew5Bytes = Mew4Bytes + Mew5ExtraWords * 4,
          Mew8Bytes = Mew4Bytes + ExtraWords * 4, MewDBytes = Mew8Bytes + Mew9Words * 4,
-         PreferenceBytes = MewDBytes + MewEWords * 4,
+         MewEBytes = MewDBytes + MewEWords * 4, PreferenceBytes = MewEBytes + MewFWords * 4,
          LegacyPreferenceBytes = ME_PREF_BYTES + 12 };
   enum { Stations = 3, Buttons = 4 };
   // Where a kept ethanol value came from. Values from two sources can't be
   // compared: one engine value may be right where another isn't.
   enum Origin { Unknown = 0, FromMhd = 1, FromBmw = 2, FromObd = 3, ByHand = 4, Origins = 5 };
+  // How a History entry's amounts are known: the plan's (0), the driver's
+  // entry plus the corrected recipe's rest, or all entered by the driver.
+  enum Note { Planned = 0, Adjusted = 1, Entered = 2, Notes = 3 };
   struct Extras {
     unsigned buttons[Buttons] = {30, 40, 50, 60};  // the dashboard's target buttons (E%)
     unsigned max_blend = 100;                      // the tune's max blend; 100 = no limit
@@ -68,6 +75,9 @@ struct Workspace {
     double observed[ME_HISTORY_COUNT] = {-1, -1, -1, -1, -1, -1, -1, -1};
     // MEWE: where check_e0 and prev_e0 came from (Origin).
     unsigned check_from = Unknown, prev_from = Unknown;
+    // MEWF: Note for each History entry, and for the fill not in it yet.
+    unsigned note[ME_HISTORY_COUNT] = {};
+    unsigned check_note = 0;
   };
   const Extras& extras() const { return extras_; }
   void set_extras(const Extras& x) { extras_ = x; }
@@ -124,6 +134,11 @@ struct Workspace {
     unsigned e_ref_from = Unknown, owed_from = Unknown, plan_from = Unknown, settled_from = Unknown;
     double settled = -1;      // the engine's blend last accepted as the tank's; -1 none
     double settled_low = -1;  // the lowest settled level (L) since; -1 none
+    // MEWF. The held plan's correction: FixOn with its kind and the fuels
+    // available, or FixUnsure (entered, but to be entered again). Liters.
+    enum { FixOn = 1, FixUnsure = 2, FixKindShift = 2, FixFuelsShift = 4 };
+    unsigned fix = 0;
+    double fix_flex_in = 0, fix_gas_in = 0, fix_flex = 0, fix_gas = 0;
   };
   const FillMemo& fill_memo() const { return memo_; }
   void set_fill_memo(const FillMemo& m) { memo_ = m; }
@@ -201,7 +216,7 @@ struct Workspace {
   // before any vehicle or view context has been applied.
   bool encode(unsigned char* out, unsigned size) const {
     if (!out || size != PreferenceBytes || !me_encode_prefs(&prefs(), out + 16)) return false;
-    memcpy(out, "MEWE", 4);
+    memcpy(out, "MEWF", 4);
     if (!encode_extras(out + Mew4Bytes - 4)) return false;
     put32(out + Mew4Bytes - 4 + 132, pump_word(memo_.plan_gas_pct, memo_.plan_flex_pct));
     {
@@ -238,6 +253,19 @@ struct Workspace {
       put32(n + 8, memo_.settled_low >= 0 && memo_.settled_low <= kMemoMax ? uint32_t(memo_.settled_low * 1000. + .5) + 1 : 0);
       put32(n + 12, 0);
     }
+    {
+      if (!valid_fix(memo_.fix, extras_.check_note)) return false;
+      uint32_t notes = 0;
+      for (unsigned i = 0; i < ME_HISTORY_COUNT; ++i) {
+        if (extras_.note[i] >= Notes) return false;
+        notes |= uint32_t(extras_.note[i]) << (i * 2);
+      }
+      unsigned char* n = out + MewEBytes - 4;
+      const double in[4] = {memo_.fix_flex_in, memo_.fix_gas_in, memo_.fix_flex, memo_.fix_gas};
+      put32(n, memo_.fix | extras_.check_note << 8 | notes << 16);
+      for (unsigned i = 0; i < 4; ++i) put32(n + 4 + i * 4, milli(in[i]));
+      for (unsigned i = 5; i < MewFWords; ++i) put32(n + i * 4, 0);
+    }
     put32(out + 4, accent_);
     put32(out + 12, manager_accent_);
     const bool ethanol = state.prefs.ethanol_manual && state.manual_ethanol_set &&
@@ -256,8 +284,9 @@ struct Workspace {
     bool choice = false;
     FillMemo memo;
     Extras extras;
-    if (size == PreferenceBytes || size == MewDBytes || size == Mew8Bytes || size == Mew5Bytes || size == Mew4Bytes) {
-      const bool v14 = size == PreferenceBytes;
+    if (size == PreferenceBytes || size == MewEBytes || size == MewDBytes || size == Mew8Bytes || size == Mew5Bytes || size == Mew4Bytes) {
+      const bool v15 = size == PreferenceBytes;
+      const bool v14 = v15 || size == MewEBytes;
       const bool v9 = v14 || size == MewDBytes;
       const bool v8 = v9 || (size == Mew8Bytes && !memcmp(data, "MEW8", 4));
       const bool v7 = v8 || (size == Mew8Bytes && !memcmp(data, "MEW7", 4));
@@ -265,7 +294,7 @@ struct Workspace {
       const bool v12 = v13 || (v9 && !memcmp(data, "MEWC", 4));
       const bool v11 = v12 || (v9 && !memcmp(data, "MEWB", 4));
       const bool v10 = v11 || (v9 && !memcmp(data, "MEWA", 4));
-      const char* tag = v14 ? "MEWE" : v13 ? "MEWD" : v12 ? "MEWC" : v11 ? "MEWB" : v10 ? "MEWA" : v9 ? "MEW9" : size == Mew8Bytes ? (v8 ? "MEW8" : v7 ? "MEW7" : "MEW6") : size == Mew5Bytes ? "MEW5" : "MEW4";
+      const char* tag = v15 ? "MEWF" : v14 ? "MEWE" : v13 ? "MEWD" : v12 ? "MEWC" : v11 ? "MEWB" : v10 ? "MEWA" : v9 ? "MEW9" : size == Mew8Bytes ? (v8 ? "MEW8" : v7 ? "MEW7" : "MEW6") : size == Mew5Bytes ? "MEW5" : "MEW4";
       if (memcmp(data, tag, 4) || get32(data + size - 4) != checksum(data, size - 4)) return false;
       if (size != Mew4Bytes &&
           !decode_extras(data + Mew4Bytes - 4, size == Mew5Bytes ? 5 : v8 ? 8 : v7 ? 7 : 6, &extras)) return false;
@@ -302,6 +331,23 @@ struct Workspace {
         memo.v14 = true;
         memo.tank_confirmed = w & 1u; memo.max_confirmed = w & 2u; memo.unlogged = w & 4u;
         memo.settled_low = low ? (low - 1) / 1000. : -1;
+      }
+      if (v15) {
+        const unsigned char* n = data + MewEBytes - 4;
+        const uint32_t w = get32(n);
+        memo.fix = w & 0xff; extras.check_note = (w >> 8) & 0xff;
+        if (!valid_fix(memo.fix, extras.check_note)) return false;
+        for (unsigned i = 0; i < ME_HISTORY_COUNT; ++i) {
+          extras.note[i] = (w >> (16 + i * 2)) & 3u;
+          if (extras.note[i] >= Notes) return false;
+        }
+        double* const in[4] = {&memo.fix_flex_in, &memo.fix_gas_in, &memo.fix_flex, &memo.fix_gas};
+        for (unsigned i = 0; i < 4; ++i) {
+          const uint32_t v = get32(n + 4 + i * 4);
+          if (v > uint32_t(kMemoMax * 1000.)) return false;
+          *in[i] = v / 1000.;
+        }
+        for (unsigned i = 5; i < MewFWords; ++i) if (get32(n + i * 4)) return false;
       }
       if (v8 && !unpump_word(get32(data + Mew4Bytes - 4 + 132), &memo.plan_gas_pct, &memo.plan_flex_pct)) return false;
       const unsigned char* m = data + Mew3Bytes - 4;
@@ -345,6 +391,12 @@ private:
   FillMemo memo_;
   Extras extras_;
   static constexpr double kMemoMax = 1000.;  // liters or percent
+  // Nothing, FixUnsure alone, or FixOn with a known kind and choice of fuels.
+  static bool valid_fix(unsigned fix, unsigned note) {
+    const unsigned kind = (fix >> FillMemo::FixKindShift) & 3u, fuels = (fix >> FillMemo::FixFuelsShift) & 3u;
+    return note < Notes && (!fix || fix == FillMemo::FixUnsure ||
+                            (fix < 64 && (fix & 3u) == FillMemo::FixOn && kind < 3 && fuels < 3));
+  }
   static uint32_t milli(double v) { return v >= 0 && v <= kMemoMax ? uint32_t(v * 1000. + .5) : 0; }
   // A blend that may be absent: milli-percent + 1, 0 = none.
   static uint32_t plus_one(double e) { return e >= 0 && e <= 100 ? uint32_t(e * 1000. + .5) + 1 : 0; }

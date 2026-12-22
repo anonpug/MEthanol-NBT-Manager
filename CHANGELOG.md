@@ -4,6 +4,14 @@ Release history for MEthanol for iDrive 6, newest first. For package hashes, bui
 
 ## Unreleased
 
+New: **mid-fill correction.** Pumped a different amount than the recipe said? While a fill is held, open **Plan → Correct pumped amount**, enter the total flex and gasoline pumped so far, and the app works out what is still to add to reach the target. It offers up to three ways to finish: keep the planned total, use the least extra fuel, or stop there. Each shows the final blend and the total, and nothing changes until you choose one.
+
+- What you enter replaces the last entry; it is never added to it, and never to the car's own fuel level reading.
+- If one of the fuels has run out, say so and only the other one is used. When the target can't be reached, the closest result is shown with its real blend.
+- A finish that doesn't fit the tank or goes above Max blend isn't offered. **Stop here** always is once fuel was entered, marked when it is above Max blend.
+- If the car's level has risen clearly more than the amounts entered, no recipe is shown until they are checked.
+- The correction survives a restart. History marks such fills *adjusted* or *entered*, and no pump blend is suggested from them.
+
 Fixes from the review of 0.5.0-beta.2 (B2-01 to B2-09). Not yet tested on the car.
 
 What you'll notice after updating:
@@ -20,7 +28,7 @@ Fixes:
 - **Refused frames on the NBT Evo** (B2-06). The app now reads the display's answer to each frame, tries again for about 10 seconds instead of closing, and tries for about 2.5 seconds at the start before it reports ready. On the original NBT each frame is sent once instead of twice.
 - **A press acts only on what was lit on screen** (B2-08). Turning and pressing faster than the screen updates no longer picks a button or a setting you hadn't seen.
 - **Phone page** (B2-07): next to a recipe it says that it stops updating while the car shows another screen. NBT Manager pauses the app then and keeps showing the last page; marking that page as old needs a change in NBT Manager.
-- Settings move to `methanol-settings-v14.bin` (record `MEWE`). 0.5.0-beta.2's `methanol-settings-v13.bin` is read once and never written, so rolling back keeps its own settings.
+- Settings move to `methanol-settings-v15.bin` (record `MEWF`). 0.5.0-beta.2's `methanol-settings-v13.bin` is read once and never written, so rolling back keeps its own settings.
 
 ## [0.5.0-beta.2](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.5.0-beta.2)
 

@@ -7,7 +7,9 @@
 #endif
 
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <algorithm>
 #include <map>
@@ -1728,7 +1730,7 @@ void engine_ethanol_settings() {
     d.open(FuelMenu::Tank);
     d.press("Ethanol source");
     d.press("Ethanol in tank"); d.turn(5); d.key(kNavSelect);
-    assert(same(d.value("Ethanol in tank"), "E15") && !memcmp(store.bytes.data(), "MEWE", 4));
+    assert(same(d.value("Ethanol in tank"), "E15") && !memcmp(store.bytes.data(), "MEWF", 4));
   }
   {
     // MEW3: Manual was picked, and is kept.
@@ -1916,6 +1918,8 @@ void review_f8_messages_fit_each_screen() {
       "The car reported more fuel: enter Fuel in tank.", "No fuel added: planning from the tank as it is.",
       "Confirm Tank size (Tank page).", "Confirm Max blend (Tank page).", "Page changed: check and press again.",
       "Fill not checked: E% source changed.",
+      "Enter the pumped amounts again: Plan page.", "Corrected: add these amounts, then Fill done",
+      "Corrected: nothing more to add, press Fill done", "Fuel entered: press Fill done, or correct to 0.",
       "Button changed: check and press again.", "Plan held: press Fill done first.", "No plan to hold yet.",
       "E100 is above Max blend E99 (Tank page)", "Engine E100, planned E100: see Pump fuel",
       "Blend check: planned E100, engine E100",
@@ -2293,7 +2297,7 @@ void mew6_round_trip_and_mew5_load() {
     now += 1500; engine.set(37); d.dashboard();
     (d.dashboard(), d.ui.dashboard_event(kNavSelect)); assert(!d.ui.plan_held());        // a Fill done, unresolved
   }
-  assert(store.bytes.size() == methanol::Workspace::PreferenceBytes && !memcmp(store.bytes.data(), "MEWE", 4));
+  assert(store.bytes.size() == methanol::Workspace::PreferenceBytes && !memcmp(store.bytes.data(), "MEWF", 4));
   methanol::Workspace w; assert(w.decode(store.bytes.data(), unsigned(store.bytes.size())));
   const methanol::Workspace::Extras& x = w.extras();
   assert(x.check == 1 && x.check_station == 1 && x.station == 1);
@@ -2869,7 +2873,8 @@ void pump_estimate_needs_the_amounts() {
 }
 
 // Each test by name; --only=NAME runs one (to show a new test fails on an
-// older build), otherwise an argument is the folder for page captures.
+// older build), with a folder for its page captures after it; otherwise an
+// argument is that folder.
 static const char* only = NULL;
 static int ran = 0;  // with --only, a name that matches no test is an error, not a pass
 static bool run(const char* name) {
@@ -4535,7 +4540,7 @@ void b9_13_beta7_verified_not_reopened() {
 
 // ---- 0.4.0-beta.10 review: one test per finding ----
 // An older build's record (MEW9 to MEWD) made from this build's encoder: the
-// same layout without MEWE's four words, relabelled with that build's tag,
+// same layout without the words added since, relabelled with that build's tag,
 // flags2 trimmed to what it knew, resealed.
 static void relabel(MemoryStore& store, const char* tag, uint32_t flags2_mask) {
   std::vector<unsigned char>& b = store.bytes;
@@ -5513,7 +5518,7 @@ void b14_02_close_before_first_settle() {
       manual_ethanol_e10(d); partial(d, 30, 20); now += 1000; d.dashboard();   // closed within the settle
       methanol::Workspace saved; assert(!store.bytes.empty() && saved.decode(store.bytes.data(), unsigned(store.bytes.size())));
       // The earliest reading is kept as the level to compare with (beta.14 kept none).
-      assert(!memcmp(store.bytes.data(), "MEWE", 4) && saved.fill_memo().v13 && saved.fill_memo().low >= 0 &&
+      assert(!memcmp(store.bytes.data(), "MEWF", 4) && saved.fill_memo().v13 && saved.fill_memo().low >= 0 &&
              saved.fill_memo().low <= 20);
     }
     Dial r(&engine); attach(r, &store);
@@ -6561,10 +6566,286 @@ void message_from_a_reading_redraws() {
   assert(added);
 }
 
+namespace {
+// ---- Mid-fill correction --------------------------------------------------
+// The brief's example: 10.00 gal of E30 in a 15.00 gal tank, pumps E75 and
+// E10, a full tank of E40: 3.85 gal flex + 1.15 gal gasoline.
+static const double kGal = methanol::Workspace::LitersPerUsGallon;
+static const char kFix[] = "Correct pumped amount";
+static void fix_setup(Dial& d, FakeEngine& engine, unsigned max_blend = 100, unsigned e = 30) {
+  me_prefs p = d.ui.model().prefs(); p.capacity = 15 * kGal; p.target = 40;
+  assert(d.ui.model().update_prefs(p));
+  if (max_blend < 100) set_max_blend(d, int(max_blend) - 100);
+  d.feed.set_l(1, 10 * kGal); engine.set(e); now += 1000; d.dashboard();
+  settle(d, &engine);
+}
+static void fix_hold(Dial& d) {
+  const methanol::Dashboard dash = d.dashboard();
+  assert(same(dash.flex, "3.85 gal") && same(dash.gas, "1.15 gal"));
+  press_fuel(d); assert(d.ui.plan_held()); now += 1500; d.dashboard();
+}
+// Turns the open editor to `text` (its value as shown), one click at a time.
+static void turn_to(Dial& d, const char* label, const char* text) {
+  const double want = atof(text);
+  for (int i = 0; i < 4000 && !same(d.value(label), text); ++i) d.key(atof(d.value(label)) < want ? kNavNext : kNavPrev);
+  assert(same(d.value(label), text));
+}
+static void enter_added(Dial& d, const char* flex, const char* gas) {
+  d.press("Flex fuel added"); turn_to(d, "Flex fuel added", flex); d.key(kNavSelect);
+  d.press("Gasoline added"); turn_to(d, "Gasoline added", gas); d.key(kNavSelect);
+  assert(same(d.value("Flex fuel added"), flex) && same(d.value("Gasoline added"), gas));
+}
+static void fix_open(Dial& d) { d.open(FuelMenu::Plan); d.press(kFix); }
+static void review_fix(Dial& d, const char* flex, const char* gas, const char* fuels = "Both") {
+  fix_open(d); enter_added(d, flex, gas);
+  for (int i = 0; i < 3 && !same(d.value("Fuel still available"), fuels); ++i) d.press("Fuel still available");
+  assert(same(d.value("Fuel still available"), fuels));
+  d.press("Review correction");
+  assert(same(d.focused(), "Change amounts"));  // a double press never takes a recipe
+}
+static std::string page_labels(Dial& d) {
+  std::string all;
+  for (size_t i = 0; i < d.page.item_count(); ++i) { Item it = {}; d.page.items->get(i, it); all += it.text; all += '='; all += it.value ? it.value : ""; all += '\n'; }
+  return all;
+}
+
+void fix_finishes_the_brief_example() {
+  for (int way = 0; way < 3; ++way) {
+    FakeEngine engine; Dial d(&engine); MemoryStore store; attach(d, &store);
+    fix_setup(d, engine); fix_hold(d);
+    review_fix(d, "3.60 gal", "0.00 gal", way == 2 ? "Both" : "Only gasoline");
+    d.capture(way == 2 ? "fix-review-both" : "fix-review");
+    double level;
+    if (way == 0) {  // the blend
+      assert(same(d.value("Fill to 15.00 gal: E38.9"), "0.00 + 1.40 gal"));
+      d.press("Reach E40 at 14.47 gal"); level = 14.467;
+    } else if (way == 1) {  // the full tank
+      d.press("Fill to 15.00 gal: E38.9"); level = 15;
+    } else {  // both fuels: the plan as it was
+      assert(page_labels(d).find("Reach") == std::string::npos);
+      d.press("Fill to 15.00 gal: E40.0"); level = 15;
+    }
+    assert(d.ui.plan_corrected() && same(d.focused(), "Done fueling: update tank"));
+    d.capture("fix-held"); d.capture_dashboard("fix-dashboard");
+    methanol::Dashboard dash = d.dashboard();
+    assert(same(dash.flex, way == 2 ? "0.25 gal" : "0.00 gal") &&
+           same(dash.gas, way == 0 ? "0.87 gal" : way == 1 ? "1.40 gal" : "1.15 gal"));
+    assert(way == 1 ? same(dash.planned, "About E38.9") : dash.planned == NULL);
+    d.feed.set_l(2, level * kGal); now += 2000;
+    press_fuel(d); assert(!d.ui.plan_held());
+    settle(d, &engine); drive(d, engine, way == 1 ? 39 : 40, 200000); drive(d, engine, way == 1 ? 39 : 40, 200000);
+    const char* const label = way == 0 ? "E40 adjusted:  3.6 + 0.9 gal" :
+                              way == 1 ? "E39 adjusted:  3.6 + 1.4 gal" : "E40 adjusted:  3.8 + 1.2 gal";
+    assert(same(history_value(d, label), way == 1 ? "Engine E39" : "Engine E40"));
+    d.capture("fix-history");
+  }
+}
+
+void fix_replaces_never_adds() {
+  FakeEngine engine; Dial d(&engine); MemoryStore store; attach(d, &store);
+  fix_setup(d, engine); fix_hold(d);
+  review_fix(d, "2.00 gal", "0.00 gal"); d.press("Fill to 15.00 gal: E40.0");
+  assert(same(d.value("Still to add"), "1.85 + 1.15 gal"));
+  d.press(kFix);
+  assert(same(d.value("Flex fuel added"), "Enter (was 2.00 gal)"));  // asked again, not assumed
+  d.press("Review correction"); assert(d.ui.notice() && d.has("Flex fuel added"));  // not reviewed without them
+  enter_added(d, "3.60 gal", "0.50 gal"); d.press("Review correction");
+  d.press("Fill to 15.00 gal: E40.0");
+  assert(same(d.value("Still to add"), "0.25 + 0.65 gal"));  // from the totals, not 5.60 gal
+  // A total entered too high is corrected down the same way, also to none.
+  review_fix(d, "0.00 gal", "0.00 gal");
+  assert(page_labels(d).find("Stop here") == std::string::npos);
+  d.press("Fill to 15.00 gal: E40.0"); assert(same(d.value("Still to add"), "3.85 + 1.15 gal"));
+  d.press("Cancel held plan"); assert(!d.ui.plan_held());
+  now += 1000; engine.set(30); assert(same(d.dashboard().flex, "3.85 gal"));  // nothing went in: plans again
+}
+
+void fix_back_and_restarts() {
+  FakeEngine engine; MemoryStore store;
+  {
+    Dial d(&engine); attach(d, &store);
+    fix_setup(d, engine); fix_hold(d);
+    const std::vector<unsigned char> held = store.bytes;
+    review_fix(d, "3.60 gal", "0.00 gal");
+    d.key(kNavBack); assert(d.has("Flex fuel added") && same(d.value("Flex fuel added"), "3.60 gal"));
+    d.key(kNavBack); assert(d.has(kFix) && !d.ui.plan_corrected() && same(d.focused(), kFix));
+    review_fix(d, "3.60 gal", "0.00 gal"); d.press("Cancel correction");
+    assert(!d.ui.plan_corrected() && same(d.dashboard().flex, "3.85 gal"));
+    review_fix(d, "3.60 gal", "0.00 gal");
+    d.ui.open(FuelMenu::Plan); d.draw(); assert(d.has(kFix));  // left and came back: dropped
+    assert(store.bytes == held);  // none of it was saved
+  }
+  {  // Restarted before a recipe was taken: the plan as held.
+    engine.set(30); Dial d(&engine); d.ui.use_store(&store); d.feed.set_l(1, 10 * kGal); now += 1000;
+    assert(d.ui.plan_held() && !d.ui.plan_corrected() && same(d.dashboard().flex, "3.85 gal"));
+    review_fix(d, "3.60 gal", "0.00 gal", "Only gasoline"); 
+    // The save fails at this moment: said so, and the record is the one before.
+    const std::vector<unsigned char> before = store.bytes;
+    store.next = methanol::SettingsStore::Saved::Failed;
+    d.press("Reach E40 at 14.47 gal"); assert(d.ui.plan_corrected() && store.bytes == before);
+    assert(d.ui.notice() && strstr(d.ui.notice(), "not saved"));
+    store.next = methanol::SettingsStore::Saved::Ok;
+    for (int i = 0; i < 20; ++i) { now += 1000; engine.set(30); d.dashboard(); }
+    assert(store.bytes != before);  // tried again
+  }
+  {  // Restarted after: what went in and what is left are both there.
+    engine.set(30); Dial d(&engine); d.ui.use_store(&store);
+    assert(d.ui.plan_corrected());
+    d.feed.set_l(1, 10 * kGal); now += 1000;
+    assert(same(d.dashboard().flex, "0.00 gal") && same(d.dashboard().gas, "0.87 gal"));
+    fix_open(d); assert(same(d.value("Flex fuel added"), "Enter (was 3.60 gal)"));
+    assert(same(d.value("Fuel still available"), "Only gasoline"));
+  }
+  {  // A saved correction that doesn't fit its plan and tank is asked for again.
+    methanol::Workspace w; assert(w.decode(store.bytes.data(), unsigned(store.bytes.size())));
+    methanol::Workspace::FillMemo m = w.fill_memo(); m.fix_gas = 9; w.set_fill_memo(m);
+    assert(w.encode(store.bytes.data(), unsigned(store.bytes.size())));
+    engine.set(30); Dial d(&engine); d.ui.use_store(&store); d.feed.set_l(1, 10 * kGal); now += 1000;
+    d.dashboard(); now += 1000;
+    methanol::Dashboard dash = d.dashboard();
+    assert(d.ui.plan_held() && !d.ui.plan_corrected() && same(dash.flex, "--") && same(dash.reason, "Enter pumped fuel"));
+    d.capture_dashboard("fix-again");
+    press_fuel(d); assert(d.ui.plan_held());  // Fill done waits for it too
+    d.open(FuelMenu::Plan); d.capture("fix-again-plan");
+    review_fix(d, "3.60 gal", "0.00 gal"); d.press("Fill to 15.00 gal: E40.0");
+    assert(d.ui.plan_corrected() && same(d.dashboard().gas, "1.15 gal"));
+  }
+}
+
+void fix_limits() {
+  {  // Over-delivered flex with Max blend E40: no recipe above it, and the
+     // fill can still be ended for what it is.
+    FakeEngine engine; Dial d(&engine); fix_setup(d, engine, 40); fix_hold(d);
+    review_fix(d, "4.50 gal", "0.00 gal", "Only flex fuel");
+    assert(same(d.value("Stop here: E44.0"), "Above Max blend") && page_labels(d).find("Fill to") == std::string::npos);
+    d.capture("fix-over-max");
+    d.press("Cancel correction");
+    review_fix(d, "4.50 gal", "0.00 gal");  // 0.50 gal of gasoline still helps, but not enough
+    assert(page_labels(d).find("Fill to") == std::string::npos && page_labels(d).find("Reach") == std::string::npos);
+    d.press("Cancel correction");
+    review_fix(d, "3.60 gal", "0.00 gal"); d.press("Fill to 15.00 gal: E40.0");  // exactly at Max is fine
+    assert(d.ui.plan_corrected());
+  }
+  {  // Too much gasoline: E40 is out of reach, and said so.
+    FakeEngine engine; Dial d(&engine); fix_setup(d, engine); fix_hold(d);
+    review_fix(d, "0.00 gal", "2.00 gal");
+    assert(same(d.value("Fill to 15.00 gal: E36.3"), "3.00 + 0.00 gal") && page_labels(d).find("Reach") == std::string::npos);
+    d.press("Cancel correction");
+    // More than the tank holds: no recipe.
+    review_fix(d, "4.00 gal", "1.50 gal");
+    assert(d.page.item_count() == 2); d.capture("fix-over-tank");
+    d.press("Cancel correction");
+    // The gauge shows 4 gal in, 1.00 was entered: a pump was left out.
+    d.feed.set_l(2, 14 * kGal); settle(d, &engine);
+    review_fix(d, "1.00 gal", "0.00 gal");
+    assert(d.page.item_count() == 2); d.capture("fix-gauge-more");
+    d.press("Change amounts"); enter_added(d, "3.60 gal", "0.40 gal"); d.press("Review correction");
+    assert(d.has("Fill to 15.00 gal: E40.0"));
+    // More fuel than Tank size reported: everything waits.
+    d.feed.set_l(3, 17 * kGal); now += 1000; engine.set(30); d.draw(); present_page(d.ui, 0);
+    assert(!d.has("Fill to 15.00 gal: E40.0"));
+    d.press(kFix); assert(!d.has("Flex fuel added") && d.ui.notice());
+  }
+}
+
+// Stopped where it was, both amounts entered: that is the fill.
+void fix_stop_here_is_the_fill() {
+  FakeEngine engine; Dial d(&engine);
+  fix_setup(d, engine);
+  d.open(FuelMenu::Tank); d.press("Ethanol source");
+  d.press("Ethanol in tank"); while (!same(d.value("Ethanol in tank"), "E30")) d.key(kNavNext);
+  d.key(kNavSelect); now += 3000; d.dashboard(); fix_hold(d);
+  review_fix(d, "3.60 gal", "0.00 gal"); d.press("Stop here: E41.9");
+  assert(same(d.dashboard().flex, "0.00 gal") && same(d.dashboard().gas, "0.00 gal"));
+  d.feed.set_l(2, 13.6 * kGal); now += 2000; press_fuel(d); assert(!d.ui.plan_held());
+  settle(d);
+  assert(!same(d.dashboard().fuel_button, "Yes"));  // not asked what was just entered
+  assert(d.ui.model().state.manual_ethanol_set);
+  assert(fabs(d.ui.model().state.manual_ethanol - 41.91) < 0.02);
+  assert(same(history_value(d, "E42 entered:  3.6 + 0.0 gal"), "Added 3.6 gal"));
+  assert(d.ui.extras().note[0] == methanol::Workspace::Entered && d.ui.extras().suggest_flex < 0);
+  // The next fill is the plan's again, and the entry moves down with its label.
+  settle(d); d.dashboard(); press_fuel(d);
+  if (d.ui.plan_held()) {
+    now += 1500; d.feed.set_l(3, 15 * kGal); d.dashboard(); press_fuel(d); settle(d);
+    assert(d.ui.extras().note[0] == methanol::Workspace::Planned && d.ui.extras().note[1] == methanol::Workspace::Entered);
+  } else assert(false);
+}
+
+// Fuel the driver entered is in the tank, whatever the gauge says.
+void fix_cancel_knows_the_fuel() {
+  {
+    FakeEngine engine; Dial d(&engine); fix_setup(d, engine); fix_hold(d);
+    review_fix(d, "3.60 gal", "0.00 gal"); d.press("Fill to 15.00 gal: E40.0");
+    now += 1000; engine.set(30);
+    d.press("Cancel held plan"); assert(!d.ui.plan_held());
+    now += 1000; engine.set(30); assert(same(d.dashboard().flex, "--"));  // never a plan from the old E30
+  }
+  {
+    FakeEngine engine; Dial d(&engine); fix_setup(d, engine);
+    d.open(FuelMenu::Tank); d.press("Fuel level"); d.press("Fuel in tank"); d.key(kNavSelect);
+    assert(same(d.value("Fuel in tank"), "10.00 gal"));
+    now += 1000; engine.set(30); fix_hold(d);
+    review_fix(d, "3.60 gal", "0.00 gal"); d.press("Fill to 15.00 gal: E40.0");
+    d.press("Cancel held plan"); assert(d.ui.plan_held() && d.ui.plan_corrected());
+    now += 1500; d.press("Done fueling: update tank"); assert(!d.ui.plan_held());
+    d.open(FuelMenu::Tank); assert(same(d.value("Fuel in tank"), "15.00 gal"));
+  }
+}
+
+// Presses act on the page that was on screen, one at a time.
+void fix_presses_need_the_page() {
+  FakeEngine engine; Dial d(&engine); fix_setup(d, engine); fix_hold(d);
+  review_fix(d, "3.60 gal", "0.00 gal");
+  Page built;
+  d.ui.select(d.row("Change amounts")); d.ui.render(built);  // built, not shown
+  d.ui.select(3); d.ui.render(built);                        // "Review correction" there
+  assert(same(d.ui.notice(), "Page changed: check and press again."));
+  d.draw(); present_page(d.ui, 0); d.press("Review correction");
+  // Two presses in one batch: the second lands on a page never shown.
+  d.ui.select(d.row("Cancel correction")); built = Page(); d.ui.render(built);
+  d.ui.select(built.item_count() - 1); assert(d.ui.notice());
+  d.draw(); present_page(d.ui, 0); d.press(kFix);
+  enter_added(d, "3.60 gal", "0.00 gal"); d.press("Review correction");
+  d.press("Fill to 15.00 gal: E40.0"); assert(d.ui.plan_corrected());
+  d.ui.select(d.row("Done fueling: update tank")); assert(d.ui.plan_held());  // the new amounts come first
+}
+
+// Liters, and every focus position of the correction's pages at every size.
+void fix_pages_fit() {
+  for (int liters = 0; liters < 2; ++liters) {
+    FakeEngine engine; Dial d(&engine); fix_setup(d, engine);
+    if (liters) { d.open(FuelMenu::Tank); d.press("Units"); now += 1000; engine.set(30); d.dashboard(); press_fuel(d); now += 1500; }
+    else fix_hold(d);
+    assert(d.ui.plan_held());
+    fix_open(d);
+    for (size_t n = 0; n < d.page.item_count(); ++n) { d.capture("fix-enter"); d.key(kNavNext); }
+    d.press("Flex fuel added"); d.capture("fix-enter-edit"); d.key(kNavBack);
+    enter_added(d, liters ? "13.60 L" : "3.60 gal", liters ? "0.00 L" : "0.00 gal");
+    d.press("Fuel still available"); d.press("Review correction");
+    for (size_t n = 0; n < d.page.item_count(); ++n) { d.capture("fix-choose"); d.key(kNavNext); }
+    d.press(liters ? "Fill to 56.78 L: E38.9" : "Fill to 15.00 gal: E38.9");
+    for (size_t n = 0; n < d.page.item_count(); ++n) { d.capture("fix-corrected"); d.key(kNavNext); }
+    d.press(kFix); d.capture("fix-enter-again");
+    d.capture_dashboard("fix-corrected-dash");
+    methanol::PhonePage phone; d.ui.phone_page(phone);
+    assert(phone_row(phone, "Corrected fill: still add") && phone_row(phone, "Added so far, as entered: "));
+  }
+}
+}  // namespace
+
 int main(int argc, char** argv) {
-  if (argc > 1 && !strncmp(argv[1], "--only=", 7)) only = argv[1] + 7;
+  if (argc > 1 && !strncmp(argv[1], "--only=", 7)) { only = argv[1] + 7; if (argc > 2) out_dir = argv[2]; }
   else if (argc > 1) out_dir = argv[1];
   RUN(review_b2_01_one_answer_is_no_blend);
+  RUN(fix_finishes_the_brief_example);
+  RUN(fix_replaces_never_adds);
+  RUN(fix_back_and_restarts);
+  RUN(fix_limits);
+  RUN(fix_stop_here_is_the_fill);
+  RUN(fix_cancel_knows_the_fuel);
+  RUN(fix_presses_need_the_page);
+  RUN(fix_pages_fit);
   RUN(review_b2_01_accepted_blend_is_kept);
   RUN(accepted_blend_saves_rarely);
   RUN(review_b2_02_unlogged_refill_waits);
