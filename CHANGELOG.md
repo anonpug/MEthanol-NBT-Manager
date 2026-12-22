@@ -2,7 +2,9 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
-## Unreleased
+## [0.5.0-beta.3](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.5.0-beta.3)
+
+Package sequence: **39**. NBT Evo package SHA-256 `35658263824fe5f1a24633101bb26e02bbcd77ec4fe77d79117f9c9b65ca77ee`; original NBT package SHA-256 `a21ea7aea3c9887ea4c3096597baabcb496062aa1c5dcd5966bc32699f6c66ca`. Not yet tested on the car.
 
 New: **mid-fill correction.** Pumped a different amount than the recipe said? While a fill is held, open **Plan → Correct pumped amount**, enter the total flex and gasoline pumped so far, and the app works out what is still to add to reach the target. It offers up to three ways to finish: keep the planned total, use the least extra fuel, or stop there. Each shows the final blend and the total, and nothing changes until you choose one.
 

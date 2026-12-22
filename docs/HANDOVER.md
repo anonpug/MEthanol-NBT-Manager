@@ -1,6 +1,6 @@
 # Handover: 0.5.0-beta.1 review fixes, then 0.5.0-beta.2
 
-> **Newer than the rest of this page:** 0.5.0-beta.2 (sequence 38) is released. The review of that release found B2-01 to B2-09; the table below is their status. The sections after it describe the earlier round and are kept for the build, test and release steps. The next package needs sequence 39 or higher.
+> **Newer than the rest of this page:** 0.5.0-beta.3 (sequence 39) is the current release, built from `5d89f64`; its [build record](ON-CAR-VALIDATION.md#all-head-units-050-beta3-sequence-39) lists what was checked. It holds the fixes from the review of 0.5.0-beta.2 (B2-01 to B2-09, status in the table below), the mid-fill correction and the optional blend uncertainty. The sections after it describe the earlier round and are kept for the build, test and release steps. The next package needs sequence 40 or higher.
 
 ## The review of 0.5.0-beta.2
 
