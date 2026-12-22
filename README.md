@@ -6,6 +6,8 @@
 
 <img src="docs/assets/vehicle/dashboard-engine.png" alt="MEthanol on iDrive 6 showing the current ethanol percentage, target blend, and amounts of gasoline and flex fuel to add" width="960">
 
+> **Not fully tested yet.** Recent versions have not had a full test in a car, and MEthanol has never been run on an original NBT. Check every recipe yourself before adding fuel, and please [open an issue](https://github.com/anonpug/MEthanol-NBT-Manager/issues) if anything goes wrong.
+
 *Preview of the iDrive interface with example readings, not an in-car photo.*
 
 **Plan** · Choose a target and how much of the tank you want to fill.

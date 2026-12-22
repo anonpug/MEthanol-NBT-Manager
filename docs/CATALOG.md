@@ -14,8 +14,9 @@ A submission is a pull request to community-apps that adds `apps/methanol.json`:
   "sdk": "c3399906da518ff4d2f926921561b990761aa5e0",
   "build": "make -j\"$(nproc)\" check-native BUILD_DIR=build",
   "payload": "build/methanol",
+  "x86": true,
   "name": "MEthanol",
-  "summary": "Plans ethanol blends: how much gasoline and flex fuel to add for a target like E40, from the car's fuel level and the engine's ethanol reading.",
+  "summary": "Plans ethanol blends: how much gasoline and flex fuel to add for a target like E40. Not fully tested yet; please report problems on GitHub.",
   "license": "MPL-2.0 AND MIT",
   "category": "tool"
 }
@@ -24,13 +25,13 @@ A submission is a pull request to community-apps that adds `apps/methanol.json`:
 - `sdk` must be the commit in `tools/check_build.py`.
 - `version` is `X.Y.Z` with no suffix. The catalog makes the package sequence from it (1.0.0 is 1000000).
 - `release/notes/X.Y.Z.md` tops the release page, and `release/icon.png` is the catalog's icon.
-- `BUILD_DIR=build` matters once the original NBT is included: the catalog reruns the same command with `QNX_CPU=x86` and takes the program from the same path, while the Makefile's default there is `build-x86`.
+- `"x86": true` also publishes the original NBT package. `BUILD_DIR=build` is for that build: the catalog reruns the same command with `QNX_CPU=x86` and takes the program from the same path, while the Makefile's default there is `build-x86`.
 
-**Original NBT:** adding `"x86": true` also publishes that package. It builds and packages correctly this way, but MEthanol has never run on an original NBT, so it is left out until someone has tried it on one. Adding it later needs a new version number.
+**Not fully tested:** 1.0.0 is submitted before a full test in a car, and MEthanol has never run on an original NBT. The owner chose to include both head units with a notice saying so, in the release notes and the catalog summary. Remove it from both once each unit has been tested.
 
 ## Before each submission
 
-1. The version has been tried on a car.
+1. The version has been tried on a car, or its notes and summary say it hasn't.
 2. `release/notes/X.Y.Z.md` and the changelog are on `main`, and the Tests workflow passed for the app code.
 3. In a community-apps checkout with the entry added, their own checks pass:
 
