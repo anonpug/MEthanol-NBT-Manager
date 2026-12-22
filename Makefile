@@ -29,7 +29,7 @@ test_c = $(CPPFLAGS) -O2 $(C_WARN) $(CFLAGS) -UNDEBUG -Isrc
 test_cxx = $(CPPFLAGS) -O2 $(CXX_WARN) $(CXXFLAGS) -UNDEBUG -Isrc
 test_link = $(LDFLAGS) $(LDLIBS) -lm
 test_objs := $(BUILD_DIR)/mix-test.o $(BUILD_DIR)/state-test.o
-test_bins := $(addprefix $(BUILD_DIR)/,test-workspace test-math-regressions test-state-regressions test-fill-correction)
+test_bins := $(addprefix $(BUILD_DIR)/,test-workspace test-math-regressions test-state-regressions test-fill-correction test-blend-range)
 test_stamp := $(BUILD_DIR)/.test-config
 dep = -MMD -MP -MF "$@.d" -MT "$@"
 
@@ -65,6 +65,9 @@ $(BUILD_DIR)/test-workspace: tests/test_workspace.cpp $(test_objs) $(test_stamp)
 
 $(BUILD_DIR)/test-fill-correction: tests/test_fill_correction.cpp $(BUILD_DIR)/mix-test.o $(test_stamp)
 	$(CXX) $(test_cxx) $(dep) $< $(BUILD_DIR)/mix-test.o $(test_link) -o $@
+
+$(BUILD_DIR)/test-blend-range: tests/test_blend_range.cpp $(test_stamp)
+	$(CXX) $(test_cxx) $(dep) $< $(test_link) -o $@
 
 $(BUILD_DIR)/test-math-regressions: tests/test_math_regressions.c $(BUILD_DIR)/mix-test.o $(test_stamp)
 	$(CC) $(test_c) $(dep) $< $(BUILD_DIR)/mix-test.o $(test_link) -o $@

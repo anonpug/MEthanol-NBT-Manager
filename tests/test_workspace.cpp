@@ -121,6 +121,10 @@ int main() {
     F m = a.fill_memo();
     m.fix = F::FixOn | 2u << F::FixKindShift | 1u << F::FixFuelsShift;
     m.fix_flex_in = 13.627; m.fix_gas_in = 0.5; m.fix_flex = 0; m.fix_gas = 3.283;
+    assert(!a.extras().uncertainty && a.extras().range[1] == methanol::PumpRange());  // off unless turned on
+    x.uncertainty = true; x.range[1].flex_lo = 70; x.range[1].flex_hi = 100; x.range[2].gas_lo = 0;
+    a.set_extras(x);
+    m.plan_range.gas_lo = 0; m.plan_range.gas_hi = 10; m.plan_range.flex_lo = m.plan_range.flex_hi = 85;
     a.set_fill_memo(m);
     unsigned char rec[Workspace::PreferenceBytes], again[Workspace::PreferenceBytes];
     assert(a.encode(rec, sizeof rec));
@@ -130,7 +134,9 @@ int main() {
     assert(n.fix == m.fix && n.fix_flex_in == 13.627 && n.fix_gas_in == 0.5 && n.fix_flex == 0 && n.fix_gas == 3.283);
     assert(b.extras().note[0] == Workspace::Entered && b.extras().note[1] == Workspace::Planned &&
            b.extras().note[7] == Workspace::Adjusted && b.extras().check_note == Workspace::Adjusted);
-    const struct { unsigned at; unsigned char value; } bad[] = {{0, 4}, {0, 3}, {0, 0x0d}, {0, 0x31}, {0, 0x41}, {1, 3}, {2, 3}, {7, 0x7f}, {20, 1}, {28, 1}};
+    assert(b.extras().uncertainty && b.extras().range[0] == methanol::PumpRange() && b.extras().range[1] == x.range[1] &&
+           b.extras().range[2] == x.range[2] && n.plan_range == m.plan_range);
+    const struct { unsigned at; unsigned char value; } bad[] = {{0, 4}, {0, 3}, {0, 0x0d}, {0, 0x31}, {0, 0x41}, {1, 3}, {2, 3}, {7, 0x7f}, {20, 102}, {35, 200}, {36, 2}, {39, 1}};
     for (const auto& c : bad) {
       memcpy(again, rec, sizeof rec);
       again[Workspace::MewEBytes - 4 + c.at] = c.value;

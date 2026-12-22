@@ -6832,6 +6832,167 @@ void fix_pages_fit() {
     assert(phone_row(phone, "Corrected fill: still add") && phone_row(phone, "Added so far, as entered: "));
   }
 }
+// ---- Blend uncertainty ----------------------------------------------------
+static const char* const kRangeRows[] = {"Gasoline, lowest", "Gasoline, highest", "Flex fuel, lowest", "Flex fuel, highest"};
+static void range_on(Dial& d) {
+  d.open(FuelMenu::Pumps); d.press("Blend uncertainty"); assert(same(d.value("Blend uncertainty"), "On"));
+}
+static void set_range(Dial& d, unsigned i, int value) {
+  char want[8]; snprintf(want, sizeof want, "E%d", value);
+  if (!d.has(kRangeRows[i])) d.open(FuelMenu::Pumps);
+  d.press(kRangeRows[i]);
+  for (int n = 0; n < 200 && !same(d.value(kRangeRows[i]), want); ++n) d.key(atoi(d.value(kRangeRows[i]) + 1) < value ? kNavNext : kNavPrev);
+  assert(same(d.value(kRangeRows[i]), want)); d.key(kNavSelect);
+  assert(same(d.value(kRangeRows[i]), want));
+}
+static void set_ranges(Dial& d, int gl, int gh, int fl, int fh) {
+  d.open(FuelMenu::Pumps);
+  const int v[] = {gl, gh, fl, fh};
+  for (unsigned i = 0; i < 4; ++i) set_range(d, i, v[i]);
+}
+// Turning takes a while: the engine has answered again since.
+static methanol::Dashboard shown(Dial& d, FakeEngine& engine) { now += 1000; engine.set(30); return d.dashboard(); }
+static const char* phone_range(Dial& d, methanol::PhonePage& phone) { d.ui.phone_page(phone); return phone_row(phone, "Possible"); }
+
+void range_off_by_default() {
+  FakeEngine engine; Dial d(&engine); MemoryStore store; attach(d, &store);
+  fix_setup(d, engine);
+  methanol::PhonePage phone;
+  assert(!d.ui.extras().uncertainty && !shown(d, engine).range && !phone_range(d, phone));
+  d.open(FuelMenu::Plan); assert(!d.has("Blend uncertainty"));
+  d.open(FuelMenu::Pumps); assert(same(d.value("Blend uncertainty"), "Off")); for (const char* r : kRangeRows) assert(!d.has(r));
+  // On without ranges: says what is missing, and the recipe is as it was.
+  range_on(d); assert(d.ui.notice() && strstr(d.ui.notice(), "ranges below"));
+  methanol::Dashboard dash = shown(d, engine);
+  assert(same(dash.range, "Set pump ranges") && same(dash.flex, "3.85 gal") && same(dash.gas, "1.15 gal"));
+  d.open(FuelMenu::Pumps); for (const char* r : kRangeRows) assert(same(d.value(r), "Not set"));
+  // One pump's range isn't enough: both are used.
+  set_range(d, 2, 70); set_range(d, 3, 80); assert(same(shown(d, engine).range, "Set pump ranges"));
+  set_range(d, 0, 10); set_range(d, 1, 10);
+  dash = shown(d, engine);
+  assert(same(dash.range, "Possible E38 to E42") && same(dash.flex, "3.85 gal") && same(dash.gas, "1.15 gal"));
+  assert(same(phone_range(d, phone), "Possible E38 to E42: estimate from your pump ranges."));
+  // Off again: gone everywhere, but the ranges are kept, also over a restart.
+  d.open(FuelMenu::Pumps); d.press("Blend uncertainty");
+  assert(!shown(d, engine).range && !phone_range(d, phone));
+  Dial again(&engine); again.ui.use_store(&store);
+  assert(!again.ui.extras().uncertainty && again.ui.extras().range[0].flex_lo == 70 && again.ui.extras().range[0].gas_hi == 10);
+}
+
+void range_entries() {
+  FakeEngine engine; Dial d(&engine); MemoryStore store; attach(d, &store);
+  fix_setup(d, engine); range_on(d);
+  // A press without a turn: the posted value, known exactly.
+  d.open(FuelMenu::Pumps);
+  for (const char* r : kRangeRows) { d.press(r); d.key(kNavSelect); }
+  assert(same(d.value(kRangeRows[1]), "E10") && same(d.value(kRangeRows[2]), "E75") && same(shown(d, engine).range, "Possible E40"));
+  // The knob never reaches a reversed range, or one without the posted value.
+  d.open(FuelMenu::Pumps);
+  d.press(kRangeRows[2]); d.turn(5); assert(same(d.value(kRangeRows[2]), "E75")); d.key(kNavBack);
+  d.press(kRangeRows[3]); d.turn(-5); assert(same(d.value(kRangeRows[3]), "E75")); d.turn(200); assert(same(d.value(kRangeRows[3]), "E100")); d.key(kNavBack);
+  assert(same(d.value(kRangeRows[3]), "E75"));
+  // A posted value moved out of its range: no estimate until one is changed.
+  d.press("Flex fuel pump"); d.turn(3); d.key(kNavSelect);
+  assert(same(d.value(kRangeRows[3]), "E75: check") && same(d.value(kRangeRows[2]), "E75"));
+  assert(same(shown(d, engine).range, "Check pump ranges"));
+  set_range(d, 3, 80); assert(shown(d, engine).range && strstr(shown(d, engine).range, "Possible"));
+  // Each station has its own.
+  d.open(FuelMenu::Pumps); d.press("Pump station");
+  assert(same(d.value(kRangeRows[3]), "Not set") && same(shown(d, engine).range, "Set pump ranges"));
+  d.open(FuelMenu::Pumps); d.press("Pump station"); d.press("Pump station");
+  assert(same(d.value(kRangeRows[3]), "E80"));
+  // Units, accent and a restart change none of it.
+  d.open(FuelMenu::Tank); d.press("Units"); d.press("Units");
+  d.open(FuelMenu::Display); d.key(kNavNext); d.key(kNavSelect);
+  Dial again(&engine); again.ui.use_store(&store);
+  assert(again.ui.extras().uncertainty && again.ui.extras().range[0] == d.ui.extras().range[0]);
+}
+
+void range_max_blend() {
+  FakeEngine engine; Dial d(&engine); fix_setup(d, engine, 41); range_on(d);
+  set_ranges(d, 10, 10, 70, 78);  // up to E40.8, shown as E41: within Max
+  assert(same(shown(d, engine).range, "Possible E38 to E41"));
+  set_range(d, 3, 80);            // up to E41.3
+  methanol::Dashboard dash = shown(d, engine);
+  assert(!dash.range && same(dash.flex, "--") && same(dash.reason, "Could pass Max"));
+  d.capture_dashboard("range-over");
+  assert(d.ui.model().prefs().target == 40 && d.ui.extras().max_blend == 41 && d.ui.model().prefs().flex == 75);  // nothing changed for the driver
+  press_fuel(d); assert(!d.ui.plan_held());
+  methanol::PhonePage phone; d.ui.phone_page(phone); assert(phone_row(phone, "Could pass Max"));
+  now += 1000; engine.set(30); d.open(FuelMenu::Plan); d.capture("range-over-plan"); assert(!d.has("Start fueling: hold plan"));
+  // The driver can ask for the nearest target that fits.
+  now += 1000; engine.set(30); d.press("Use closest reachable blend");
+  assert(d.ui.model().prefs().target == 39);
+  dash = shown(d, engine); assert(dash.range && !dash.reason && !same(dash.flex, "--"));
+  press_fuel(d); assert(d.ui.plan_held());
+  // While held, neither the switch nor the ranges change.
+  d.open(FuelMenu::Pumps); d.press(kRangeRows[3]);
+  assert(same(d.ui.notice(), "Cancel the held plan to change this."));
+  assert(!d.ui.editing());
+}
+
+// Every way of planning, and nothing to say when there is nothing to add.
+void range_fill_types() {
+  FakeEngine engine; Dial d(&engine); fix_setup(d, engine); range_on(d); set_ranges(d, 8, 10, 70, 80);
+  for (int mode = 0; mode < 3; ++mode) {
+    const methanol::Dashboard dash = shown(d, engine);
+    assert(same(dash.flex, "--") == (dash.range == NULL));
+    if (dash.range) assert(strstr(dash.range, "Possible"));
+    d.open(FuelMenu::Plan); d.press("Fill");
+  }
+  // At the target already: no fuel, so no range.
+  me_prefs p = d.ui.model().prefs(); p.minimum = 1; p.target = 30; p.tolerance = 1; assert(d.ui.model().update_prefs(p));
+  assert(!shown(d, engine).range);
+  // Readings gone: hidden with the recipe.
+  p.minimum = 0; p.target = 40; assert(d.ui.model().update_prefs(p));
+  assert(shown(d, engine).range);
+  now += 60000; assert(!d.dashboard().range);
+  methanol::PhonePage phone; assert(!phone_range(d, phone));
+}
+
+void range_with_correction() {
+  FakeEngine engine; MemoryStore store;
+  {
+    Dial d(&engine); attach(d, &store);
+    fix_setup(d, engine, 43); range_on(d); set_ranges(d, 10, 10, 70, 80); fix_hold(d);
+    assert(same(shown(d, engine).range, "Possible E38 to E42"));
+    d.open(FuelMenu::Plan); d.capture("range-held");
+    // Held: its own snapshot, over a restart too.
+  }
+  {
+    engine.set(30); Dial d(&engine); d.ui.use_store(&store); d.feed.set_l(1, 10 * kGal); now += 1000; shown(d, engine); now += 1000;
+    engine.set(30);
+    assert(d.ui.plan_held() && same(shown(d, engine).range, "Possible E38 to E42"));
+    // 3.60 gal in, only gasoline left: 38.93 nominal, (300 + 3.6 x 70..80 + 14) / 15.
+    review_fix(d, "3.60 gal", "0.00 gal", "Only gasoline"); d.press("Fill to 15.00 gal: E38.9");
+    methanol::Dashboard dash = shown(d, engine);
+    assert(same(dash.range, "Possible E37 to E41") && same(dash.planned, "About E38.9"));
+    d.capture_dashboard("range-corrected"); d.capture("range-corrected-plan");
+    methanol::PhonePage phone; assert(same(phone_range(d, phone), "Possible E37 to E41: estimate from your pump ranges."));
+    // Stopping at 3.60 gal: E41.9, but up to E43.2 with these ranges.
+    d.open(FuelMenu::Plan); review_fix(d, "3.60 gal", "0.00 gal");
+    assert(same(d.value("Stop here: E41.9"), "Could pass Max blend"));
+    d.press("Stop here: E41.9"); assert(same(shown(d, engine).range, "Could pass Max: E44"));
+    d.capture_dashboard("range-stop-over");
+    // More flex than planned: finishes that could pass Max are left out.
+    d.open(FuelMenu::Plan); review_fix(d, "4.50 gal", "0.00 gal", "Only gasoline");
+    for (size_t i = 0; i < d.page.item_count(); ++i) { Item it = {}; d.page.items->get(i, it); assert(!strstr(it.text, "E43")); }
+    d.capture("range-left-out");
+  }
+}
+
+void range_pages_fit() {
+  FakeEngine engine; Dial d(&engine); fix_setup(d, engine);
+  range_on(d); d.capture("range-plan-unset"); d.capture_dashboard("range-dash-unset");
+  d.open(FuelMenu::Pumps); d.capture("range-pumps-unset");
+  set_ranges(d, 0, 100, 0, 100); d.open(FuelMenu::Pumps);
+  for (size_t n = 0; n < d.page.item_count(); ++n) { d.capture("range-pumps"); d.key(kNavNext); }
+  now += 1000; engine.set(30); d.capture_dashboard("range-dash-wide");
+  now += 1000; engine.set(30); d.open(FuelMenu::Plan);
+  for (size_t n = 0; n < d.page.item_count(); ++n) { d.capture("range-plan"); d.key(kNavNext); }
+  me_prefs p = d.ui.model().prefs(); p.minimum = 1; p.tolerance = 3; assert(d.ui.model().update_prefs(p));  // both lines under the target
+  assert(shown(d, engine).planned && shown(d, engine).range); d.capture_dashboard("range-dash-both");
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -6846,6 +7007,12 @@ int main(int argc, char** argv) {
   RUN(fix_cancel_knows_the_fuel);
   RUN(fix_presses_need_the_page);
   RUN(fix_pages_fit);
+  RUN(range_off_by_default);
+  RUN(range_entries);
+  RUN(range_max_blend);
+  RUN(range_fill_types);
+  RUN(range_with_correction);
+  RUN(range_pages_fit);
   RUN(review_b2_01_accepted_blend_is_kept);
   RUN(accepted_blend_saves_rarely);
   RUN(review_b2_02_unlogged_refill_waits);
