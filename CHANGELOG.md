@@ -4,7 +4,7 @@ Release history for MEthanol for iDrive 6, newest first. For package hashes, bui
 
 ## Unreleased
 
-New: **mid-fill correction.** Pumped a different amount than the recipe said? While a fill is held, open **Plan → Correct amounts**, enter the total flex and gasoline pumped so far, and the app works out what is still to add to reach the target. It offers up to three ways to finish: keep the planned total, use the least extra fuel, or stop there. Each shows the final blend and the total, and nothing changes until you choose one.
+New: **mid-fill correction.** Pumped a different amount than the recipe said? While a fill is held, open **Plan → Correct pumped amount**, enter the total flex and gasoline pumped so far, and the app works out what is still to add to reach the target. It offers up to three ways to finish: keep the planned total, use the least extra fuel, or stop there. Each shows the final blend and the total, and nothing changes until you choose one.
 
 - What you enter replaces the last entry; it is never added to it, and never to the car's own fuel level reading.
 - If one of the fuels has run out, say so and only the other one is used. When the target can't be reached, the closest result is shown with its real blend.
