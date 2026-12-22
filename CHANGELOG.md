@@ -2,6 +2,15 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## Unreleased
+
+Not yet tested on the car.
+
+- **Auto E% no longer waits forever after a fill that didn't change the blend.** If less fuel went in than planned, or the pump's fuel wasn't what its label said, the engine's E% may never move, and the dashboard kept saying *Drive, or set Manual*. Once about 4 L (1 gal) of the fill has been used, a reading that has held steady for 5 minutes now counts.
+- **A corrected full tank can always be finished.** With the fuel level set to Manual, amounts rounded by the pump could add up to a few hundredths over Tank size, and **Fill done** answered *Tank not updated*.
+- **Tank size can be raised while a held plan is paused for it.** When the car's level read higher than Tank size, the app said to check Tank size but wouldn't let it be changed. The held amounts stay as they are.
+- The dashboard's waiting message updates when more fuel is added during a wait.
+
 ## [0.5.0-beta.4](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.5.0-beta.4)
 
 Package sequence: **40**. NBT Evo package SHA-256 `710d81a573f6c1fa061b9b70bfe4d440474147c054cc1caca95f92fceb1ae341`; original NBT package SHA-256 `c26a940823f526b125bc7f6b76a0ce01aeff0c27bfa0bdd6b7c580634198cadb`. Not yet tested on the car.
