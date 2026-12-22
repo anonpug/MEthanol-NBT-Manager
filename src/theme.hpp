@@ -26,7 +26,7 @@ inline uint32_t from_id(const char* id) {
   }
   return DefaultAccent;
 }
-// The settings file keeps colors, not IDs. Up to 1.0.0 the palette was paler:
+// The settings file keeps colors, not IDs. Before 1.0.0 the palette was paler:
 // a color picked from it becomes the one that took its place.
 inline uint32_t from_saved(uint32_t rgb) {
   switch (rgb) {
