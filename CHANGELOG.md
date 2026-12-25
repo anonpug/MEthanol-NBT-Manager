@@ -2,6 +2,13 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## 1.0.1
+
+- **One press of BACK is enough.** It closes the app from the dashboard and goes one step back in the fuel settings, however firmly it is pressed. A press longer than 0.4 seconds used to do nothing until it was held for 1.4.
+- **The number keys keep running iDrive's favorites while the app is open.** Needs NBT Manager 0.57; on older versions they do nothing, as before.
+
+Not tried in a car yet.
+
 ## 1.0.0
 
 The first official release, for NBTFoundry's community catalog, for NBT Evo and the original NBT. **Not fully tested yet:** it has not had a full test in a car, and MEthanol has never been run on an original NBT. Please [open an issue](https://github.com/anonpug/MEthanol-NBT-Manager/issues) for any problem.

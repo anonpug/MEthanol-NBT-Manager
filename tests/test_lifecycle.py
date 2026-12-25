@@ -116,7 +116,7 @@ def source_description():
     fields = list(zip(lines[::2], lines[1::2]))
     for name, expected in (("--app", "methanol"), ("--compat", "nbt_6.5_armv7"),
                            ("--bridge", "1.24"), ("--bridge-uses", "show,controller"),
-                           ("--bridge-optional", "status,live-settings,car-data,diag,companion"),
+                           ("--bridge-optional", "status,live-settings,car-data,diag,companion,number-keys"),
                            ("--bridge-cds", "sensors.fuel"), ("--bridge-diag", "12:read+mhd-monitor")):
         require([v for k, v in fields if k == name] == [expected], f"unexpected {name}")
     require(all(k in {"--app", "--compat", "--bridge", "--bridge-uses", "--bridge-optional",
@@ -208,7 +208,9 @@ def x11_pixel():
 def controller_cases(binary, display=None):
     # Real SDK-decoded controller datagrams; no vehicle data or network here.
     back, option = 1 << 2, 1 << 3  # pinned SDK include/nbt/controller_wire.h
-    for hold in (False, True):
+    # Held for: a tap, a firm press (longer than the SDK's tap), until it closes.
+    for held in (.08, .7, None):
+        hold = held is None
         sender, receiver = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
         options = {"NBT_SURFACE": "1291", "NBT_BRIDGE_CAPS": "show,controller"}
         with (sender, receiver,
@@ -227,7 +229,7 @@ def controller_cases(binary, display=None):
             start = time.monotonic()
             send(7, back, rotation=1)
             if not hold:
-                time.sleep(.08)
+                time.sleep(held)
                 require(app.child.poll() is None, "BACK exited before release")
                 send(8, rotation=1)
             require(app.child.wait(timeout=5) == 0, "BACK did not cleanly return to iDrive")
@@ -236,7 +238,7 @@ def controller_cases(binary, display=None):
             if hold:
                 require(time.monotonic() - start >= 1, "BACK hold was treated as an immediate exit")
             fcntl.lockf(app.lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    print("PASS: isolated real SDK controller BACK tap and hold; clean exit and lease release", flush=True)
+    print("PASS: isolated real SDK controller BACK tap, firm press and hold; clean exit and lease release", flush=True)
 
 
 def loop_passes(child):

@@ -3,6 +3,7 @@
  * dashboard as user launches without opening a screen or accepting input. */
 #include <string.h>
 
+#include "back_press.hpp"
 #include "repaint.hpp"
 #include "core/methanol_mix.h"
 #include "dashboard.hpp"
@@ -52,9 +53,9 @@ bool repaint(nbt::ui::Window& window, nbt::ui::Page& page, uint64_t now) {
 #if !defined(__arm__) && !defined(__QNXNTO__)
 // The host window can be resized, even back to exactly the same size within
 // one poll. Its SDK framebuffer was replaced; dimensions alone cannot tell.
-struct ResizeObserver : nbt::ui::InputObserver {
+struct ResizeObserver : methanol::BackPress {
   bool resized;
-  ResizeObserver() : resized(false) {}
+  explicit ResizeObserver(nbt::ui::Window& window) : methanol::BackPress(window), resized(false) {}
   void on_host_event(const nbt::app::HostEvent& event) override {
     if (event.type == nbt::app::HostEvent::kResize) resized = true;
   }
@@ -169,9 +170,11 @@ int main(int argc, char** argv) {
   // and the Manager's heartbeat. Only a real user launch needs a window.
   if (check) window.close();
 #if !defined(__arm__) && !defined(__QNXNTO__)
-  ResizeObserver resize;
-  if (!check) window.observe(&resize);
+  ResizeObserver back(window);
+#else
+  methanol::BackPress back(window);
 #endif
+  if (!check) window.observe(&back);
 
 #if !defined(ME_HOST_PREVIEW)
   // The car's fuel level can change with no input (while fueling).
@@ -211,10 +214,10 @@ int main(int argc, char** argv) {
       }
     }
 #endif
-    window.poll(now);
+    back.poll(now);
 #if !defined(__arm__) && !defined(__QNXNTO__)
-    needs_frame = needs_frame || resize.resized;
-    resize.resized = false;
+    needs_frame = needs_frame || back.resized;
+    back.resized = false;
 #endif
     bool input = false;
     for (nbt::ui::NavEvent event; window.next(now, &event);) {
@@ -271,8 +274,8 @@ int main(int argc, char** argv) {
 #if defined(ME_HOST_PREVIEW)
       const bool leave = event.key == nbt::ui::kNavQuit;
 #else
-      // Settings handle their own BACK above. On the dashboard, a short BACK
-      // returns to iDrive; the SDK's long hold remains available as a fallback.
+      // Settings handle their own BACK above. On the dashboard, a press of
+      // BACK closes the app (back_press.hpp); a long hold closes it from anywhere.
       const bool leave = event.key == nbt::ui::kNavBack || event.key == nbt::ui::kNavQuit;
 #endif
       if (leave) {
