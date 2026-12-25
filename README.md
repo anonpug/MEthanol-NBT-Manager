@@ -52,6 +52,8 @@ MEthanol opens in **NBT Manager → App Manager**, not in BMW’s **My Vehicle**
 - **NBT Evo (iDrive 6):** needs NBT Manager 0.45.0 or newer. Package `MEthanol-<version>.nbt`. The fuel settings open with **OPTION**.
 - **Original NBT (Intel x86), beta:** needs NBT Manager **0.50.3** or newer (its release notes fix app startup and App Manager navigation on that unit). Package `MEthanol-<version>-x86.nbt`. Not yet tested on such a car. **OPTION** goes to iDrive there, so open the fuel settings by choosing **Custom** on the dashboard, and leave them with **BACK**.
 
+**BACK** goes one step back, and on the dashboard one press closes the app. From NBT Manager 0.57, the number keys keep running your iDrive favorites while MEthanol is open.
+
 1. Download the `.nbt` package for your head unit (`MEthanol-<version>.nbt` for NBT Evo, `MEthanol-<version>-x86.nbt` for the original NBT) from the [current release](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.5.0-beta.5), not the source ZIP. The published package is signed with the maintainer’s key and only installs on cars that already trust that key. For a car that doesn’t, [build and sign your own package](docs/DEVELOPMENT.md#package-for-your-car).
 2. With the car parked, open **More → Downloads** in the [paired NBT Manager phone app](https://github.com/NBTFoundry/mobile-app), select the `.nbt` file, and approve the install on iDrive.
 3. Open **MEthanol** from **App Manager**. Enable car data and engine data if you want automatic readings. You can enter either value by hand instead.

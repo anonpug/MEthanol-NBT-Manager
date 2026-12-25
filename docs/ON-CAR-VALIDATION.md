@@ -11,6 +11,7 @@ One car: the owner's 2017 BMW 340i xDrive, NBT Evo ID6, Gen 1 B58 with an MHD fl
 | A real fill: **Start fill**, pumping, **Fill done** and the waits after it | Not yet |
 | Mid-fill correction, blend uncertainty, pump estimate from a fill | Not yet |
 | The changes made for 1.0.0: pump blend confirmation, no recipe from a reading that isn't MHD's, an older version's held plan kept as a record, the new mark | Not yet; tests and simulated renders only |
+| 1.0.1: a firm press of BACK, and the number keys left to iDrive (NBT Manager 0.57) | Not yet; the BACK press is tested off the car with the SDK's controller input |
 | Any engine without MHD, or another engine than the B58 | Not yet |
 | Original NBT (x86) | Never run on a car. NBTFoundry's simulator sweep passed at `276d39b` with Manager 0.52.0: install, launch, 15 s running, BACK, no crash; no vehicle data |
 
