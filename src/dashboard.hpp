@@ -47,7 +47,7 @@ struct Dashboard {
 // The original NBT (x86) hands OPTION and MENU to iDrive, so there the Custom
 // button opens the fuel settings and BACK leaves them; the NBT Evo keeps OPTION.
 #if defined(__QNXNTO__) && defined(__X86__)
-#define ME_SETTINGS_KEY "CUSTOM"
+#define ME_SETTINGS_KEY "Custom"
 #define ME_DASHBOARD_KEY "BACK"
 #else
 #define ME_SETTINGS_KEY "OPTION"
@@ -217,19 +217,20 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
   text(475, 192, 315, d.target, ff.title, white, LV_TEXT_ALIGN_CENTER);
   if (d.range) text(475, 240, 315, d.range, ff.line, muted, LV_TEXT_ALIGN_CENTER);
   if (d.planned) text(475, d.range ? 143 : 240, 315, d.planned, ff.line, muted, LV_TEXT_ALIGN_CENTER);
-  text(435, 308, 395, "TANK CAPACITY", ff.line, muted, LV_TEXT_ALIGN_CENTER);
-  text(435, 337, 395, d.capacity, ff.line, white, LV_TEXT_ALIGN_CENTER);
+  text(435, 293, 395, "TANK CAPACITY", ff.line, muted, LV_TEXT_ALIGN_CENTER);
+  text(435, 327, 395, d.capacity, ff.item, white, LV_TEXT_ALIGN_CENTER);
   if (d.reason) {
     text(compact ? 850 : 860, 190, compact ? 389 : 369, d.reason, ff.item, white, LV_TEXT_ALIGN_CENTER);
     if (d.reason_detail) text(860, 236, 369, d.reason_detail, ff.line, muted, LV_TEXT_ALIGN_CENTER);
   } else {
-    text(870, 118, 347, d.flex_label, ff.line, muted, LV_TEXT_ALIGN_LEFT);
-    text(870, 163, 347, d.flex, ff.title, cyan, LV_TEXT_ALIGN_RIGHT);
-    rect(870, 204, 348, 2, border, 0);
-    text(870, 226, 347, d.gas_label, ff.line, muted, LV_TEXT_ALIGN_LEFT);
-    text(870, 264, 347, d.gas, ff.title, white, LV_TEXT_ALIGN_RIGHT);
-    text(870, 333, 200, "TOTAL ADD", ff.line, muted, LV_TEXT_ALIGN_LEFT);
-    text(1070, 333, 147, d.total, ff.line, white, LV_TEXT_ALIGN_RIGHT);
+    text(870, 120, 347, d.flex_label, ff.line, muted, LV_TEXT_ALIGN_LEFT);
+    text(870, 162, 347, d.flex, ff.title, cyan, LV_TEXT_ALIGN_RIGHT);
+    rect(870, 197, 348, 2, border, 0);
+    text(870, 219, 347, d.gas_label, ff.line, muted, LV_TEXT_ALIGN_LEFT);
+    text(870, 261, 347, d.gas, ff.title, white, LV_TEXT_ALIGN_RIGHT);
+    rect(870, 296, 348, 2, border, 0);
+    text(870, 327, 200, "TOTAL ADD", ff.line, muted, LV_TEXT_ALIGN_LEFT);
+    text(1070, 327, 147, d.total, ff.line, white, LV_TEXT_ALIGN_RIGHT);
   }
   static const char* const presets[] = {"E30","E40","E50","E60","E85","Custom"};
   for (int i = 0; i < 6; ++i) {
@@ -237,13 +238,13 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
     const bool disabled = d.locked || d.plan_locked;
     const bool fuel = i == 4 && d.fuel_button;
     const bool lit = fuel ? d.fuel_active : i == d.selected;
-    outlined(x, 374, 192, 47, 0x23292e, !disabled && lit ? d.accent : border, 2);
+    outlined(x, 369, 192, 55, 0x23292e, !disabled && lit ? d.accent : border, 2);
     if (!disabled && i == d.focus) {
-      rect(x + 4, 378, 184, 39, cyan, 4);
-      rect(x + 7, 381, 178, 33, 0x23292e, 3);
+      rect(x + 4, 373, 184, 47, cyan, 4);
+      rect(x + 7, 376, 178, 41, 0x23292e, 3);
     }
     const char* label = fuel ? d.fuel_button : i < 4 && d.buttons[i] ? d.buttons[i] : presets[i];
-    text(x, 398, 192, label, ff.item, disabled ? muted : (lit ? d.accent : white),
+    text(x, 396, 192, label, ff.item, disabled ? muted : (lit ? d.accent : white),
          LV_TEXT_ALIGN_CENTER);
   }
   rect(0, 433, 1280, 2, border, 0);
@@ -255,7 +256,7 @@ inline int draw_dashboard(void* context, const nbt::ui::DrawContext& where) {
 #else
   text(36, 457, 690, d.plan_locked ? "Manual fuel inputs  |  Plan locked" : d.footer ? d.footer : "Manual fuel inputs",
        ff.line, d.plan_locked ? d.accent : muted, LV_TEXT_ALIGN_LEFT);
-  text(740, 457, 504, d.plan_locked ? ME_SETTINGS_KEY ": VERIFY OR RESET" : ME_SETTINGS_KEY ": FUEL SETTINGS",
+  text(740, 457, 504, d.plan_locked ? ME_SETTINGS_KEY ": verify or reset" : "BACK: close  |  " ME_SETTINGS_KEY ": settings",
        ff.line, muted, LV_TEXT_ALIGN_RIGHT);
 #endif
   return ok ? 0 : -1;

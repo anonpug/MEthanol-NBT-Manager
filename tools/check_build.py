@@ -13,8 +13,8 @@ import subprocess
 import sys
 import tempfile
 
-SDK_COMMIT = "c3399906da518ff4d2f926921561b990761aa5e0"
-TOOLCHAIN_VERSION = "nbt-toolchain 1.4.0"
+SDK_COMMIT = "eacb0088501d7a9792f8f5a72b4c65ac287cda1c"
+TOOLCHAIN_VERSION = "nbt-toolchain 1.6.0"
 LLVM_VERSION = "17.0.6"
 
 

@@ -52,12 +52,12 @@ jobs:
         run: sh tests/run_preference_store.sh
 
   sdk:
-    name: UI tests and native builds (SDK v0.22.0, toolchain 1.4.0)
+    name: UI tests and native builds (SDK v0.29.2, toolchain 1.6.0)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      NBT_SDK_REF: c3399906da518ff4d2f926921561b990761aa5e0
-      NBT_MANAGER_REF: 9407108545656f9f26b2f560cba42b0e5738f604  # 0.50.3
+      NBT_SDK_REF: eacb0088501d7a9792f8f5a72b4c65ac287cda1c
+      NBT_MANAGER_REF: 5e62e8502514dbb1575e657245d2748d13b0014a  # 0.60.5
     steps:
       - uses: actions/checkout@v4
         with:
@@ -130,7 +130,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      NBT_SDK_REF: c3399906da518ff4d2f926921561b990761aa5e0
+      NBT_SDK_REF: eacb0088501d7a9792f8f5a72b4c65ac287cda1c
     steps:
       - uses: actions/checkout@v4
         with:

@@ -6,7 +6,7 @@
 namespace methanol {
 
 // What the display answered to the last frame the GPU path swapped. The SDK's
-// Window::show ignores eglSwapBuffers' answer (v0.22.0 src/video_egl.cpp), so
+// Window::show ignores eglSwapBuffers' answer (v0.29.2 src/video_egl.cpp), so
 // the NBT Evo program keeps it at the link (src/swap_result.c). Builds without
 // that count every swap as taken, as before.
 struct AnySwap {

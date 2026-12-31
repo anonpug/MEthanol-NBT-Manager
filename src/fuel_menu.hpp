@@ -4424,9 +4424,13 @@ class FuelMenu {
     const auto text = [&](int x, int y, int tw, const char* s, uint32_t color, const lv_font_t* font,
                           lv_text_align_t align) { text_px(px(x), y, px(tw), s, color, font, align); };
 
-    text(36, 30, 580, "MEthanol   |   FUEL SETTINGS", white, ff.item, LV_TEXT_ALIGN_LEFT);
-    box(36, 53, 1208, 2, stroke);
-    box(36, 53, 128, 2, accent);
+    // The dashboard's mark and name, at the same place, so opening a page moves neither.
+    const dash_art::Bounds& mark = dash_art::logo;
+    ok = dash_art::add(w.screen, ox + px(mark.x), oy + (compact ? py(mark.y + mark.h * 0.5) - px(mark.h * 0.5) : px(mark.y)),
+                       px(mark.x + mark.w) - px(mark.x), px(mark.y + mark.h) - px(mark.y), -1) && ok;
+    text(74, 27, 620, "MEthanol   |   Fuel settings", white, ff.item, LV_TEXT_ALIGN_LEFT);
+    box(36, 51, 1208, 2, stroke);
+    box(36, 51, 128, 2, accent);
     box(36, 64, 300, 366, stroke); box(38, 66, 296, 362, panel);
     box(350, 64, 894, 366, stroke); box(352, 66, 890, 362, panel);
     // Five large page tabs on the left.

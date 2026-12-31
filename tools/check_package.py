@@ -49,7 +49,7 @@ QNX_LOADER = b"/usr/lib/ldqnx.so.2"
 NATIVE_LIBRARIES = {"libscreen.so.1", "libEGL.so.1", "libGLESv2.so.1", "libsocket.so.3", "libm.so.2", "libc.so.3"}
 # The original NBT (x86) has no libscreen.so.1 or libGLESv2.so.1 on its
 # loader's path and opens its own graphics libraries at run time: its program
-# imports only the C library, maths and sockets (src/x86_no_gles.c).
+# imports only the C library, maths and sockets (the SDK's libnbt-gl-none answers the OpenGL calls).
 X86_LIBRARIES = {"libsocket.so.3", "libm.so.2", "libc.so.3"}
 # Per QNX_CPU: ELF machine (EM_ARM, EM_386) and what each build's program may import.
 CPUS = {"armle-v7": (40, NATIVE_LIBRARIES), "x86": (3, X86_LIBRARIES)}

@@ -241,6 +241,34 @@ def controller_cases(binary, display=None):
     print("PASS: isolated real SDK controller BACK tap, firm press and hold; clean exit and lease release", flush=True)
 
 
+def lost_back_case(binary, display):
+    # The controller's link drops while BACK is down, after a tap's or a firm
+    # press's time: the keys are released, but nobody let go. The app stays,
+    # and the next real press still closes it.
+    back = 1 << 2
+    for held in (.08, .7):
+        sender, receiver = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+        options = {"NBT_SURFACE": "1291", "NBT_BRIDGE_CAPS": "show,controller"}
+        with (sender, receiver,
+              launch(binary, mode="user", options=options, display=display, controller=receiver) as app):
+            def send(seq, keys=0, connected=1):
+                sender.sendall(struct.pack("<BBBBIIi", 0x43, 1, connected, 0, seq, keys, 0))
+            app.ready()
+            send(1)
+            send(2, back)
+            time.sleep(held)
+            send(3, connected=0)
+            time.sleep(.5)
+            require(app.child.poll() is None and "closing" not in app.output(), "a lost controller link closed the app")
+            send(4)
+            send(5, back)
+            time.sleep(.1)
+            send(6)
+            require(app.child.wait(timeout=5) == 0 and "BACK tapped: closing" in app.output(),
+                    "BACK did nothing after the link came back")
+    print("PASS: a controller link lost while BACK is down is not a press; the next press closes", flush=True)
+
+
 def loop_passes(child):
     # Each rest of the main loop gives up the CPU once.
     status = Path(f"/proc/{child.pid}/status").read_text()
@@ -443,6 +471,7 @@ def visible_case(binary):
     input_wait_case(binary, os.environ["DISPLAY"])
     pause_case(binary, os.environ["DISPLAY"])
     controller_cases(binary, os.environ["DISPLAY"])
+    lost_back_case(binary, os.environ["DISPLAY"])
 
 
 def private_x11_available():

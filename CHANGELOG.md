@@ -2,6 +2,14 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## 1.0.2
+
+- **Newer app kit:** NBTFoundry SDK 0.29.2 and toolchain 1.6.0, from 0.22.0 and 1.4.0. On the original NBT it brings NBTFoundry's fixes for an app that closed when a call or the camera interrupted it, and for units whose display showed no picture.
+- **A lost controller connection no longer counts as BACK.** If the link dropped while BACK was down, the app closed or went a page back. A press of any length still works as in 1.0.1.
+- **A clearer dashboard:** the amounts under **ADD FUEL** and the tank capacity have more room, the buttons are taller, and the bottom line says that **BACK** closes the app. The fuel settings carry the same mark and name in the same place.
+
+Recipes, readings and saved settings are unchanged. Not tried in a car yet.
+
 ## 1.0.1
 
 - **One press of BACK is enough.** It closes the app from the dashboard and goes one step back in the fuel settings, however firmly it is pressed. A press longer than 0.4 seconds used to do nothing until it was held for 1.4.
