@@ -83,7 +83,7 @@ Gates 1, 2, 4, 5, 6 and findings F1 to F10 and F12, History small amounts, and t
 
 Paths must not contain spaces.
 
-1. NBTFoundry SDK **v0.22.0** (`c3399906da518ff4d2f926921561b990761aa5e0`) with all submodules, and toolchain **1.4.0** (`make toolchain` in the SDK).
+1. NBTFoundry SDK **v0.29.2** (`eacb0088501d7a9792f8f5a72b4c65ac287cda1c`) with all submodules, and toolchain **1.6.0** (`make toolchain` in the SDK).
 2. Host tests (Linux, macOS, or Cygwin on Windows):
    ```sh
    make test

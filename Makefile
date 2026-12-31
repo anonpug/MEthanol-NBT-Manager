@@ -86,7 +86,7 @@ $(BUILD_DIR)/state-test.o: src/core/methanol_state.c $(test_stamp)
 mod_goals := $(filter module check-package native check-native $(addprefix $(BUILD_DIR)/,methanol.so methanol.so.map main-mod.o mix-mod.o methanol main-qnx.o),$(MAKECMDGOALS))
 host_goals := $(filter host test-ui check-lifecycle $(addprefix $(BUILD_DIR)/,methanol-host main-host.o test-ui test-fuel-menu lifecycle-fixture),$(MAKECMDGOALS))
 ifneq ($(strip $(mod_goals) $(host_goals)),)
-NBT_TOOLCHAIN ?= $(abspath $(NBT_SDK_DIR))/toolchain/nbt-toolchain-1.4.0
+NBT_TOOLCHAIN ?= $(abspath $(NBT_SDK_DIR))/toolchain/nbt-toolchain-1.6.0
 # The same for the SDK's own paths, for the goals that use them.
 spaced_paths := $(strip $(foreach v,NBT_SDK_DIR NBT_TOOLCHAIN,$(if $(word 2,$($(v))),$(v))))
 ifneq ($(spaced_paths),)
@@ -101,21 +101,6 @@ endif
 # One SDK build per CPU, even in one BUILD_DIR.
 override NBT_SDK_BUILD_DIR := $(abspath $(BUILD_DIR))/sdk/$(sdk_key)$(if $(filter x86,$(QNX_CPU)),-x86)
 include $(NBT_SDK_DIR)/nbt-sdk.mk
-ifeq ($(QNX_CPU),x86)
-# The original NBT: the toolchain's i686 QNX target. SDK v0.22.0 points
-# ordinary programs at the ARM target and gives its UI objects ARM NEON
-# flags, so its sub-make gets the x86 target and its own QNX_CFLAGS and
-# QNX_CXXFLAGS without them. Stop if the SDK's lines are not those any more.
-NBT_QNX := $(NBT_TOOLCHAIN)/i686-nbt/qnx
--include $(NBT_QNX)/target.mk
-sdk_qnx_cflags := QNX_CFLAGS = $$(NBT_QNX_CFLAGS) -O2 -std=gnu99 $$(WARN) $$(INC) $$(NBT_QNX_SDK_INC)
-sdk_qnx_cxxflags := QNX_CXXFLAGS = $$(NBT_QNX_CXXFLAGS) -O2 -std=c++11 $$(WARN) -fno-exceptions -fno-rtti $$(INC) $$(NBT_QNX_SDK_INC)
-ifneq ($(shell grep -cFx -e $(call q,$(sdk_qnx_cflags)) -e $(call q,$(sdk_qnx_cxxflags)) $(NBT_SDK_DIR)/Makefile),2)
-$(error The SDK's QNX_CFLAGS or QNX_CXXFLAGS changed: check the x86 build's copy of them in this Makefile)
-endif
-NBT_SDK_MAKE += NBT_QNX=$(NBT_QNX) $(call q,$(subst QNX_CFLAGS = ,QNX_CFLAGS=,$(sdk_qnx_cflags))) \
-	$(call q,$(subst QNX_CXXFLAGS = ,QNX_CXXFLAGS=,$(sdk_qnx_cxxflags)))
-endif
 # The SDK's own build steps write inside BUILD_DIR: never before it is checked
 # and marked as this project's (also for a native build run on its own).
 nbt-sdk-mod nbt-sdk-host nbt-sdk-qnx: | prepare-build
@@ -242,13 +227,10 @@ $(module_image) $(module_image).map &: $(module_objs) $(NBT_SDK_MOD_DEPS) $(modu
 native_c = $(NBT_QNX_CFLAGS) $(APP_INC) $(CPPFLAGS) -O2 $(C_WARN) $(CFLAGS)
 native_cxx = $(NBT_QNX_CXXFLAGS) $(NBT_QNX_SDK_INC) $(APP_INC) -DME_ENGINE_DIAG=1 -DME_NATIVE_QNX=1 $(CPPFLAGS) -O2 $(CXX_WARN) $(CXXFLAGS)
 native_objs := $(addprefix $(BUILD_DIR)/,main-qnx.o mix-qnx.o state-qnx.o prefs-qnx.o)
-# The original NBT opens its graphics libraries at run time (src/x86_no_gles.c):
-# its program links none of them, so the loader finds all it needs.
+# On the original NBT these name no graphics library: the SDK opens them at
+# run time (its libnbt-gl-none answers the OpenGL calls it still links).
 native_libs := $(NBT_SDK_QNX_LDLIBS)
-ifeq ($(QNX_CPU),x86)
-native_objs += $(BUILD_DIR)/no-gles-qnx.o
-native_libs := $(filter-out -lscreen -lEGL -lGLESv2,$(NBT_SDK_QNX_LDLIBS))
-else
+ifneq ($(QNX_CPU),x86)
 # The NBT Evo's display answers each frame through eglSwapBuffers; the SDK
 # ignores that answer, so it is kept at the link (src/swap_result.c).
 native_cxx += -DME_SWAP_RESULT=1
@@ -282,8 +264,6 @@ $(BUILD_DIR)/mix-qnx.o: src/core/methanol_mix.c $(native_stamp)
 	$(NBT_QNX_CC) $(native_c) $(dep) -c $< -o $@
 $(BUILD_DIR)/state-qnx.o: src/core/methanol_state.c $(native_stamp)
 	$(NBT_QNX_CC) $(native_c) $(dep) -c $< -o $@
-$(BUILD_DIR)/no-gles-qnx.o: src/x86_no_gles.c $(native_stamp)
-	$(NBT_QNX_CC) $(native_c) $(NBT_QNX_SDK_INC) $(dep) -c $< -o $@
 $(BUILD_DIR)/swap-qnx.o: src/swap_result.c $(native_stamp)
 	$(NBT_QNX_CC) $(native_c) $(dep) -c $< -o $@
 $(BUILD_DIR)/prefs-qnx.o: src/preference_store.cpp $(native_stamp)

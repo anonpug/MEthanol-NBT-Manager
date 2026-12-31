@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 /* The NBT Evo's display answers each frame with eglSwapBuffers' result, and
- * SDK v0.22.0 ignores it (VideoEgl::swap returns nothing). The program is
+ * SDK v0.29.2 ignores it (VideoEgl::swap returns nothing). The program is
  * linked with --wrap=eglSwapBuffers: the SDK's calls come here, and the
  * answer is kept for src/repaint.hpp. Drawing happens on one thread. */
 unsigned int __real_eglSwapBuffers(void *display, void *surface);

@@ -1,6 +1,6 @@
 # Compatibility
 
-Which cars NBT Manager supports, what MEthanol was checked against for them, and what only a car can show. Reviewed 2026-12-21 against NBT Manager 0.51.0 and NBTFoundry's compatibility page. The app is built with SDK v0.22.0.
+Which cars NBT Manager supports, what MEthanol was checked against for them, and what only a car can show. Reviewed 2026-12-21 against NBT Manager 0.51.0 and NBTFoundry's compatibility page. The app is built with SDK v0.29.2.
 
 ## Cars
 
@@ -18,7 +18,7 @@ NBT Manager doesn't support NBT Evo on the older ID4 menu, CIC, iDrive 7 or late
 - **Controllers:** NBT Manager turns both controller generations into the same key events. On the original NBT, OPTION goes to iDrive, so the settings open from **Custom**.
 - **Tank sizes:** 1 US gal to 200 L, and the car's level is accepted up to 150 L.
 - **Fuel level message:** only `tanklevel` is required. `range` and `reserve` may be missing, and a number the app doesn't know is ignored. A repeated field, text, a nested object or damaged JSON still makes the reading unusable.
-- **Refused frames:** on both units, if the display refuses a frame, the app tries again every 250 ms and stops only after 40 refusals in a row (about 10 seconds). Before it reports ready it tries for about 2.5 seconds, inside NBT Manager's 5-second limit. SDK v0.22.0 ignores the display's answer, so the NBT Evo program reads `eglSwapBuffers`' result through the linker (`src/swap_result.c`), and the original NBT's posts each frame itself (`src/repaint.hpp`). Tested on a desktop window that refuses frames, not on a car.
+- **Refused frames:** on both units, if the display refuses a frame, the app tries again every 250 ms and stops only after 40 refusals in a row (about 10 seconds). Before it reports ready it tries for about 2.5 seconds, inside NBT Manager's 5-second limit. SDK v0.29.2 ignores the display's answer, so the NBT Evo program reads `eglSwapBuffers`' result through the linker (`src/swap_result.c`), and the original NBT's posts each frame itself (`src/repaint.hpp`). Tested on a desktop window that refuses frames, not on a car.
 - **Original NBT display:** the program exports `kdMain`, in case the unit's display library asks for it, and the package check requires it.
 
 ## Only a car can show

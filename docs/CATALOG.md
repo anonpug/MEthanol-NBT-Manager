@@ -10,8 +10,8 @@ A submission is a pull request to community-apps that adds `apps/methanol.json`:
 {
   "repository": "anonpug/MEthanol-NBT-Manager",
   "commit": "<the 40-digit commit to build>",
-  "version": "1.0.0",
-  "sdk": "c3399906da518ff4d2f926921561b990761aa5e0",
+  "version": "1.0.2",
+  "sdk": "eacb0088501d7a9792f8f5a72b4c65ac287cda1c",
   "build": "make -j\"$(nproc)\" check-native BUILD_DIR=build",
   "payload": "build/methanol",
   "x86": true,

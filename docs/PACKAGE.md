@@ -5,7 +5,7 @@ Since 0.3.0 the vehicle build is a native QNX 6.5 program that NBT Manager start
 | Item | MEthanol |
 | --- | --- |
 | Application identity | `methanol`; keep it stable across updates, each with a higher sequence |
-| Target | `nbt_6.5_armv7`; platform `qnx6.5-armv7le` (NBT Evo) or `qnx6.5-x86` (original NBT); pinned SDK `c3399906` (v0.22.0) and toolchain 1.4.0 |
+| Target | `nbt_6.5_armv7`; platform `qnx6.5-armv7le` (NBT Evo) or `qnx6.5-x86` (original NBT); pinned SDK `eacb0088` (v0.29.2) and toolchain 1.6.0 |
 | Payload | A native QNX program (`make native`), with no NBT module note, so no `runner` |
 | Bridge | 1.24, for the `mhd-monitor` diagnostics class: NBT Manager 0.45.0 or later |
 | Required | `show`, `controller` |

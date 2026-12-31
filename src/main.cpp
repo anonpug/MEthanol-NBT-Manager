@@ -2,8 +2,9 @@
 /* MEthanol's NBT Manager entry point. Check launches render the same first
  * dashboard as user launches without opening a screen or accepting input. */
 #include <string.h>
+#include <time.h>
 
-#include "back_press.hpp"
+#include "back_link.hpp"
 #include "repaint.hpp"
 #include "core/methanol_mix.h"
 #include "dashboard.hpp"
@@ -17,7 +18,6 @@
 typedef methanol::Preview PlannerView;  // desktop QA harness with synthetic data
 #else
 #include <errno.h>
-#include <time.h>
 #include "app_ui.hpp"
 #include "input_wait.hpp"
 typedef methanol::LiveUi PlannerView;  // fuel planner for the head unit
@@ -53,9 +53,9 @@ bool repaint(nbt::ui::Window& window, nbt::ui::Page& page, uint64_t now) {
 #if !defined(__arm__) && !defined(__QNXNTO__)
 // The host window can be resized, even back to exactly the same size within
 // one poll. Its SDK framebuffer was replaced; dimensions alone cannot tell.
-struct ResizeObserver : methanol::BackPress {
+struct ResizeObserver : methanol::BackLink {
   bool resized;
-  explicit ResizeObserver(nbt::ui::Window& window) : methanol::BackPress(window), resized(false) {}
+  explicit ResizeObserver(nbt::ui::Window& window) : methanol::BackLink(window), resized(false) {}
   void on_host_event(const nbt::app::HostEvent& event) override {
     if (event.type == nbt::app::HostEvent::kResize) resized = true;
   }
@@ -172,7 +172,7 @@ int main(int argc, char** argv) {
 #if !defined(__arm__) && !defined(__QNXNTO__)
   ResizeObserver back(window);
 #else
-  methanol::BackPress back(window);
+  methanol::BackLink back(window);
 #endif
   if (!check) window.observe(&back);
 
@@ -214,7 +214,7 @@ int main(int argc, char** argv) {
       }
     }
 #endif
-    back.poll(now);
+    window.poll(now);
 #if !defined(__arm__) && !defined(__QNXNTO__)
     needs_frame = needs_frame || back.resized;
     back.resized = false;
@@ -275,7 +275,7 @@ int main(int argc, char** argv) {
       const bool leave = event.key == nbt::ui::kNavQuit;
 #else
       // Settings handle their own BACK above. On the dashboard, a press of
-      // BACK closes the app (back_press.hpp); a long hold closes it from anywhere.
+      // BACK closes the app, whatever its length; a long hold closes it from anywhere.
       const bool leave = event.key == nbt::ui::kNavBack || event.key == nbt::ui::kNavQuit;
 #endif
       if (leave) {
