@@ -5619,7 +5619,7 @@ void b14_03_dashboard_hides_amounts_during_rise() {
   assert(shows(d.dashboard(), "3.25"));
   d.open(FuelMenu::Tank); assert(same(d.value("Ethanol in tank"), "E10"));
 }
-// B14-04: slow use alone doesn't save every sample; a 1 L refill after a
+// B14-04: slow use alone doesn't save every sample; a refill after a
 // restart is still caught.
 void b14_04_slow_use_saves_rarely() {
   MemoryStore store; FakeEngine engine;
@@ -5640,7 +5640,7 @@ void b14_04_slow_use_saves_rarely() {
     press_fuel(r); assert(r.ui.plan_held());
   }
   Dial r(&engine); attach(r, &store);
-  now += 1000; r.feed.set_l(1, level + 1.5); r.dashboard(); quiet(r, 30);
+  now += 1000; r.feed.set_l(1, level + 2.5); r.dashboard(); quiet(r, 30);
   partial(r, 30, 20); now += 1000; r.dashboard();
   press_fuel(r); assert(!r.ui.plan_held());
 }
@@ -5752,7 +5752,7 @@ void b15_06_restart_band_is_said() {
     manual_ethanol_e10(d); quiet(d, 30);
   }
   Dial r(&engine); attach(r, &store);
-  now += 1000; r.feed.set_l(1, 31.2); r.dashboard(); quiet(r, 30);
+  now += 1000; r.feed.set_l(1, 32.2); r.dashboard(); quiet(r, 30);
   assert(std::string(r.dashboard().footer).find("level rose while off") != std::string::npos);
 }
 // B15-07: Manual -> Auto -> Manual after a refill doesn't bring the old E10 back.
@@ -5766,7 +5766,8 @@ void b15_07_source_round_trip() {
   partial(d, 30, 20); now += 1000; d.dashboard();
   press_fuel(d); assert(!d.ui.plan_held());
 }
-// B15-08: a 1 L refill after a fall that never settled is caught after a restart.
+// B15-08: a 2 L refill after a fall that never settled is caught after a
+// restart, to the milliliter (1 L until 1.0.3, see s1_a_liter_up_asks_nothing).
 void b15_08_exact_liter_after_unsettled_fall() {
   MemoryStore store; FakeEngine engine;
   double level = 30;
@@ -5777,7 +5778,7 @@ void b15_08_exact_liter_after_unsettled_fall() {
     for (uint64_t s = 2; s <= 61; ++s) { level -= .005; now += 1000; d.feed.set_l(s, level); d.dashboard(); }
   }
   Dial r(&engine); attach(r, &store);
-  now += 1000; r.feed.set_l(1, level + 1.0); r.dashboard(); quiet(r, 30);
+  now += 1000; r.feed.set_l(1, level + 2.0); r.dashboard(); quiet(r, 30);
   partial(r, 30, 20); now += 1000; r.dashboard();
   press_fuel(r); assert(!r.ui.plan_held());
 }
@@ -5860,13 +5861,13 @@ void b16_03_downward_blip() {
     d.open(FuelMenu::Tank); assert(same(d.value("Ethanol in tank"), "E10"));
     press_fuel(d); assert(d.ui.plan_held());
   }
-  {  // control: a fall over 200 readings, then 1.5 L added
+  {  // control: a fall over 200 readings, then 2.5 L added
     FakeEngine engine; Dial d(&engine);
     d.feed.set(1, 20); engine.set(10); now += 1000;
     manual_ethanol_e10(d); quiet(d, 30); partial(d, 30, 20);
     double l = 20; uint64_t s = 2;
     for (int i = 0; i < 200; ++i) { l -= .01; now += 1000; d.feed.set_l(s++, l); d.dashboard(); }
-    now += 1000; d.feed.set_l(s++, l + 1.5); quiet(d, 30);
+    now += 1000; d.feed.set_l(s++, l + 2.5); quiet(d, 30);
     press_fuel(d); assert(!d.ui.plan_held());
   }
 }
@@ -6435,7 +6436,7 @@ void review_f10_cancel_before_level_settles() {
 }
 
 // F4: a lower level not yet confirmed when the app closes is kept: a refill
-// of 1 L or more from it is seen at the next launch. Reopening a little
+// of 2 L or more from it is seen at the next launch. Reopening a little
 // above the low is the control (Manual E10 stays in use).
 void review_f4_provisional_low_kept_through_restart() {
   for (int refill = 0; refill < 2; ++refill) {
@@ -6449,7 +6450,7 @@ void review_f4_provisional_low_kept_through_restart() {
       now += 1000; d.feed.set_l(4, 29.7); d.dashboard();
     }
     Dial r(&engine); attach(r, &store);
-    now += 1000; r.feed.set_l(1, refill ? 30.7 : 29.9); r.dashboard();
+    now += 1000; r.feed.set_l(1, refill ? 31.7 : 29.9); r.dashboard();
     for (int i = 0; i < 10; ++i) { now += 3000; r.dashboard(); }      // 30 s there
     partial(r, 30, 20); now += 1000; r.dashboard();
     press_fuel(r); assert(r.ui.plan_held() == !refill);
@@ -7681,6 +7682,25 @@ void s1_a_liter_up_is_no_fuel() {
     }
   }
 }
+// The same with Manual ethanol: a gauge that went up by one liter for 20
+// seconds, or while the app was closed, asked for Ethanol in tank again. With
+// whole liters that is nearly every drive. 2 L up is fuel, as with Auto.
+void s1_a_liter_up_asks_nothing() {
+  for (int kind = 0; kind < 4; ++kind) {
+    const unsigned up = kind & 1 ? 2 : 1; const bool closed = kind & 2;
+    MemoryStore store; FakeEngine engine;
+    Dial* d = new Dial(&engine); attach(*d, &store);
+    d->feed.set(1, 30); engine.set(10); now += 1000; partial(*d, 30, 15); manual_ethanol_e10(*d); settle(*d, &engine);
+    assert(recipe(*d));
+    for (unsigned s = 2; s < 8; ++s) { used_to(*d, engine, s, s % 2 ? 29 : 30, 10); assert(recipe(*d)); }
+    if (closed) { delete d; d = new Dial(&engine); attach(*d, &store); }
+    used_to(*d, engine, closed ? 1 : 8, 29 + up, 10);
+    assert(recipe(*d) == (up == 1));
+    if (up == 1) { press_fuel(*d); assert(d->ui.plan_held()); }
+    else assert(same(d->dashboard().reason, "Enter ethanol"));
+    delete d;
+  }
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -8007,6 +8027,7 @@ int main(int argc, char** argv) {
   RUN(s1_fill_after_fuel_was_used);
   RUN(s1_messages_end_with_what_they_say);
   RUN(s1_a_liter_up_is_no_fuel);
+  RUN(s1_a_liter_up_asks_nothing);
   printf("Fit check: %ld labels in %ld renders\n", fit_labels, fit_renders);
   if (fit_failures) { fprintf(stderr, "%d labels do not fit their boxes\n", fit_failures); return 1; }
   if (only) {

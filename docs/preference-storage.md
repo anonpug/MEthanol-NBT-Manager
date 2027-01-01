@@ -48,7 +48,7 @@ low, and a restored held plan takes it as its own low. With Manual ethanol
 only confirmed readings count toward it (one that bounced straight back up
 doesn't). After a restart it is a lower bound (up to 0.25 L below
 the real low), so a refill caught through it may be slightly smaller than
-1 L (Manual ethanol) or 0.5 L (History). A `MEWD` record
+2 L (before 1.0.3: 1 L with Manual ethanol, 0.5 L for History). A `MEWD` record
 with Manual ethanol, the car's level and no level at all (none read before
 closing, and no plan held or fill being checked) makes its Manual value need
 entering. A `MEWC` record loads with that word unknown, so a

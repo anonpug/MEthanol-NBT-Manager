@@ -1404,7 +1404,7 @@ class FuelMenu {
   static constexpr uint64_t kSwingSettleMs = 300000;  // a reading far past the expected blend: 5 min within 1 point
   static constexpr uint64_t kBriefMs = 4000;         // a reading off the accepted blend: at least three answers
   static constexpr double kSensorL = 4.0;            // L: used since a fill, the engine has long been running on it
-  static constexpr double kRefillL = 2.0;            // L: Auto: a settled rise this big is a refill, not slosh or a slope
+  static constexpr double kRefillL = 2.0;            // L: a settled rise this big is a refill, not slosh, a slope or a step of the gauge
   static constexpr double kSwing = 4;                // points: that far off is a swing (or another blend), not noise
   static constexpr double kBlendChange = 2;          // points: a planned change the engine's reading must show
   static constexpr uint64_t kSampleGapMs = 5000;     // a longer gap between answers starts a run again
@@ -1550,7 +1550,7 @@ class FuelMenu {
       return;
     }
     if (awaiting_level() && v.phase != ME_TANK_CAPACITY_CONFLICT) { notice_ = awaiting_text(); return; }
-    // Manual ethanol: a rise of 1 L or more above the lowest level since it
+    // Manual ethanol: a rise of kRefillL or more above the lowest level since it
     // was entered, not settled yet, may be a refill of its own. Its value
     // isn't used until the level settles (and then needs entering again).
     // A sub-liter Fill done whose level is still watched: a rise now could be
@@ -2121,8 +2121,9 @@ class FuelMenu {
   // The fueling state as saved, and restored at launch: the held plan or
   // the last plan, and the waits after a fill.
   // The level saved for a restart moves in steps of kLowStep, kept at or
-  // below the tracked low (never above it, so a refill of 1 L or more is
-  // never hidden), so slow use alone saves once per kLowStep, not per sample.
+  // below the tracked low (never above it, so a refill of kRefillL or more
+  // is never hidden), so slow use alone saves once per kLowStep, not per
+  // sample.
   double saved_low() const {
     const me_prefs& p = model_.prefs();
     // After Fill done: the lowest level once fuel was used before the fill
@@ -2610,9 +2611,11 @@ class FuelMenu {
     } else if (level < base) closed_low_ = level;
     else closed_low_ = base;
   }
-  // Manual ethanol with the car's level: a settled rise of 1 L or more that
-  // no Start/Done accounts for is a refill of its own. The entered value is
-  // kept as the editor's start, but needs entering again before planning.
+  // Manual ethanol with the car's level: a settled rise of kRefillL or more
+  // that no Start/Done accounts for is a refill of its own. The entered value
+  // is kept as the editor's start, but needs entering again before planning.
+  // (1 L until 1.0.3: the car sends whole liters, so that was one step of its
+  // gauge, and most drives asked for the value again.)
   static constexpr const char* kUnloggedRise = "Fuel level rose: wait for it to settle.";
   static constexpr const char* kReviewing = "Level unconfirmed: wait 5 min or set Manual.";
   bool unlogged_blocked() const {
@@ -2625,7 +2628,7 @@ class FuelMenu {
     if (!p.ethanol_manual) return refill_showing();
     if (p.level_manual || !model_.state.manual_ethanol_set || unlogged_low_ < 0) return false;
     const me_view r = me_get_readings(&model_.state, now_);
-    return r.has_level && gauge_sized(r.remaining - unlogged_low_);
+    return r.has_level && refill_sized(r.remaining - unlogged_low_);
   }
   // The car's level is kRefillL or more above the lowest settled one since the
   // engine's blend was accepted, with no fill of the app's to explain it.
@@ -2694,7 +2697,7 @@ class FuelMenu {
       else if (v < prov_low_) { confirm_low(prov_low_); prov_low_ = v; prov_since_ = now_; }
       else if (now_ - prov_since_ >= kLevelSettleMs) { confirm_low(prov_low_); prov_low_ = -1; }
     } else if (v < unlogged_low_) { prov_low_ = v; prov_since_ = now_; }
-    if (!level_settled() || !gauge_sized(v - unlogged_low_)) return;
+    if (!level_settled() || !refill_sized(v - unlogged_low_)) return;
     const bool restored = low_restored_;
     unlogged_low_ = -1; low_restored_ = false; prov_low_ = -1;
     make_manual_stale();
