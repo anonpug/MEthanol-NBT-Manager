@@ -24,7 +24,7 @@ NBT Manager doesn't support NBT Evo on the older ID4 menu, CIC, iDrive 7 or late
 ## Only a car can show
 
 - **Refused frames:** whether a display ever refuses one (the reversing camera, for example), and that the app recovers.
-- **Fuel level on a slope or while cornering:** that it doesn't settle 2 L or more above a lower settled level with no fuel added. That would make Auto E% wait 5 minutes for nothing.
+- **Fuel level on a slope or while cornering:** that it doesn't settle 2 L or more above a lower settled level with no fuel added. That would make Auto E% wait 5 minutes for nothing, and Manual E% ask for Ethanol in tank again. The car's fuel message has whole liters, so 1 L up is its smallest step and is ignored.
 - **Original NBT:** that the screen appears, the controller works, and fuel level and engine ethanol arrive. MEthanol has not been run on one.
 - **Engine ethanol:** the MHD reading is confirmed on a Gen 1 B58 only. Compare other engines (N55, S55, N20, B48 and so on) with MHD's own display before relying on it. Without MHD, the app tries the engine's own ethanol value (BMW's, then OBD's) and says that it isn't MHD's. No car has been seen giving one yet, and an engine without an ethanol sensor could report a fixed, wrong number. The app shows it but makes no recipe from it: the driver sets Ethanol source to Manual and enters the tank's blend.
 - **Fuel level:** that `tanklevel` is in liters and agrees with the gauge on each model, and that a car ever sends the shorter message above.

@@ -13,8 +13,19 @@ One car: the owner's 2017 BMW 340i xDrive, NBT Evo ID6, Gen 1 B58 with an MHD fl
 | The changes made for 1.0.0: pump blend confirmation, no recipe from a reading that isn't MHD's, an older version's held plan kept as a record, the new mark | Not yet; tests and simulated renders only |
 | 1.0.1: a firm press of BACK, and the number keys left to iDrive (NBT Manager 0.57) | Not yet; the BACK press is tested off the car with the SDK's controller input |
 | 1.0.2: SDK 0.29.2, a lost controller link while BACK is down, the roomier dashboard | Not yet; tests and simulated renders only |
+| 1.0.3: a second push on the app's entry, a gauge that flickers by 1 L with Manual ethanol, the fuel level after the car's data started over, a fill seen while the app opens, waits and messages that end | Not yet; tests and simulated drives only. [What to try](#what-to-try-for-103) |
 | Any engine without MHD, or another engine than the B58 | Not yet |
 | Original NBT (x86) | Never run on a car. NBTFoundry's simulator sweep passed at `276d39b` with Manager 0.52.0: install, launch, 15 s running, BACK, no crash; no vehicle data |
+
+### What to try for 1.0.3
+
+With the car stopped:
+
+1. Note the target, close MEthanol and open it with two quick pushes on its entry. The dashboard shows with the same target.
+2. At the pump, open MEthanol while the fuel is already going in, without **Start fill**. Once the gauge has settled, the dashboard waits for ethanol instead of showing a recipe.
+3. Plan a fill, press **Start fill**, pump it, press **Fill done**, then drive until the next recipe shows. The bottom line no longer says that it waits for ethanol.
+4. Set **Ethanol source** to **Manual** and enter the tank's blend. After a day or two of driving without a fill, the recipe still shows: the app hasn't asked for Ethanol in tank again.
+5. Leave MEthanol open over a few drives with calls and the reversing camera. If *Level unconfirmed: wait 5 min or set Manual* ever shows, it is gone after about 5 minutes. Please note when it showed.
 
 ## Confirmed on 2026-12-18
 
