@@ -1957,7 +1957,7 @@ void review_f8_messages_fit_each_screen() {
       "Fill done. Waiting for the new fuel level.", "Last plan: waiting for new fuel level",
       "Fuel level just changed. Press again.", "Plan held. Press Fill done after fueling.",
       "Saved plan is above Max blend: released.", "Fuel level rose: wait for it to settle.",
-      "Set Fuel level to Manual: level unconfirmed.", "Saved plan released: can't pump as shown.",
+      "Level unconfirmed: wait 5 min or set Manual.", "Saved plan released: can't pump as shown.",
       "Saved plan released: pump blends unknown.", "Tank set to the plan (too small to gauge).",
       "Tank updated to the planned blend.", "Fill done = pumped as shown: estimated E85.",
       "Enter Ethanol in tank: used before the fill.", "Fuel used before the fill: wait for ethanol.",
@@ -7469,6 +7469,218 @@ void r1_wait_reason_is_redrawn() {
   }
   assert(rise);
 }
+
+// ---- 1.0.3: found with random drives, each fails on 1.0.2 ------------------
+static bool checking(Dial& d) { return same(d.dashboard().reason, "Checking fuel level"); }
+static bool recipe(Dial& d) { const methanol::Dashboard x = d.dashboard(); return !x.reason && !same(x.flex, "--"); }
+static std::string tank(Dial& d) { d.open(FuelMenu::Tank); return d.value("Fuel in tank"); }
+
+// NBT Manager's fuel feed starts over (counting from 1) when its app host was
+// held up. A level that had moved meanwhile never counted: "Checking fuel
+// level" stayed until MEthanol was opened again. Now it counts once the feed
+// has been read for 5 minutes (this changes B16-01).
+void s1_restarted_feed_counts_in_the_end() {
+  for (int kind = 0; kind < 4; ++kind) {
+    // 0: a level 1 L lower that stays. 1: going down while driving. 2: the
+    // number the last message had, with another level. 3: as 0, looked at for
+    // 2 minutes at a time, with 10 minutes between.
+    FakeEngine engine; Dial d(&engine);
+    d.feed.set(kind == 2 ? 1 : 30, 40); engine.set(10); now += 1000; partial(d, 15, 10); settle(d, &engine);
+    assert(recipe(d) && tank(d) == "10.57 gal");
+    unsigned seq = 1, l = kind == 2 ? 50 : 39;
+    now += 1000; d.feed.set(seq, l); engine.set(10); d.dashboard();
+    for (int t = 1; t < 290; ++t) {
+      if (kind == 1 && t % 60 == 0) d.feed.set(++seq, --l);
+      if (kind == 3 && t % 120 == 0) now += 600000;
+      now += 1000; engine.set(10); d.dashboard();
+      if (t > 11) assert(checking(d) && !shows(d.dashboard(), "gal"));
+    }
+    press_fuel(d); assert(!d.ui.plan_held());
+    drive(d, engine, 10, 20000);
+    assert(!checking(d));
+    if (kind != 2) assert(recipe(d));  // 10 L more in the tank: a refill, whose blend it waits for
+    assert(tank(d) == (kind == 2 ? "13.21 gal" : l == 39 ? "10.30 gal" : "9.25 gal"));
+    // From here on each new level counts at once.
+    now += 1000; d.feed.set(++seq, l - 1); engine.set(10); d.dashboard();
+    assert(!checking(d) && tank(d) == (kind == 2 ? "12.94 gal" : l == 39 ? "10.04 gal" : "8.98 gal"));
+  }
+  {  // Control: older and newer messages taking turns never count, however long.
+    FakeEngine engine; Dial d(&engine);
+    d.feed.set(5000, 40); engine.set(10); now += 1000; d.dashboard(); settle(d, &engine);
+    for (int t = 0; t < 900; ++t) {
+      if (t % 12 == 0) d.feed.set(1 + t / 12, 20);
+      if (t % 12 == 6) d.feed.set(5000, 40);
+      now += 1000; engine.set(10); d.dashboard();
+      if (t % 30 == 0) assert(tank(d) == "10.57 gal");
+    }
+  }
+  {  // A fill done before the feed started over is measured then (B12-06).
+    FakeEngine engine; Dial d(&engine);
+    d.feed.set(60000, 20); engine.set(10); now += 1000;
+    partial(d, 30, 20);
+    now += 1000; engine.set(10); d.dashboard();
+    press_fuel(d); now += 2000; engine.set(10); d.dashboard(); press_fuel(d);
+    for (unsigned s = 1; s < 290; ++s) { now += 1000; d.feed.set_range(s, 40, 400 - s); engine.set(30); d.dashboard(); }
+    assert(d.ui.model().prefs().history_count == 0 && checking(d));
+    for (unsigned s = 290; s < 340; ++s) { now += 1000; d.feed.set_range(s, 40, 400 - s); engine.set(30); d.dashboard(); }
+    assert(d.ui.model().prefs().history_count == 1 && near(observed0(d), 20) && !checking(d));
+  }
+}
+
+// The gauge climbs a liter every 2 s, as at the pump.
+static void climb(Dial& d, FakeEngine& engine, uint64_t* seq, unsigned from, unsigned to, unsigned e) {
+  for (unsigned l = from; l <= to; ++l) { now += 2000; d.feed.set(++*seq, l); engine.set(e); d.dashboard(); }
+}
+static void used_to(Dial& d, FakeEngine& engine, uint64_t seq, unsigned l, unsigned e) {
+  now += 1000; d.feed.set(seq, l); engine.set(e); d.dashboard(); drive(d, engine, e, 40000);
+}
+// MEthanol opened while fuel goes in: no level settles before the fill is
+// over, and the lowest one saved can be from before much of the tank was
+// used. The fill was missed, and plans used the blend from before it.
+void s1_opened_while_pumping() {
+  for (int kind = 0; kind < 4; ++kind) {
+    // 0: Auto ethanol. 1: Manual ethanol. 2: Auto, the level set to Manual
+    // while it climbs. 3: Auto, an earlier fill still being checked.
+    MemoryStore store; FakeEngine engine; uint64_t seq = 0;
+    {
+      Dial d(&engine); attach(d, &store);
+      if (kind == 3) { auto_partial_done(d, engine); used_to(d, engine, 2, 40, 10); assert(near(observed0(d), 20)); }
+      else {
+        d.feed.set(1, 50); engine.set(10); now += 1000; partial(d, 15, 10); settle(d, &engine);
+        if (kind == 1) manual_ethanol_e10(d);
+        drive(d, engine, 10, 60000); assert(recipe(d));
+      }
+    }
+    Dial r(&engine); attach(r, &store);      // opened at the pump, nearly empty
+    climb(r, engine, &seq, 12, 30, 10);
+    assert(!recipe(r));
+    if (kind == 2) { r.open(FuelMenu::Tank); r.press("Fuel level"); enter_level(r, 35); }
+    else { climb(r, engine, &seq, 31, 35, 10); settle(r, &engine); }
+    if (kind == 1) {
+      assert(same(r.dashboard().reason, "Enter ethanol"));
+      press_fuel(r); assert(!r.ui.plan_held());
+      r.open(FuelMenu::Tank); r.press("Ethanol in tank"); r.turn(20); r.key(kNavSelect);
+      partial(r, 30, 10); assert(recipe(r) && same(r.dashboard().ethanol, "E30"));
+      continue;
+    }
+    assert(same(r.dashboard().reason, "Waiting for ethanol"));
+    press_fuel(r); assert(!r.ui.plan_held());
+    drive(r, engine, 10, 60000); assert(same(r.dashboard().reason, "Waiting for ethanol"));  // still the old fuel
+    drive(r, engine, 17, 330000);
+    partial(r, 20, 10); assert(recipe(r) && same(r.dashboard().ethanol, "E17"));
+    // The mix in the tank says nothing about the earlier fill.
+    assert(!verified(r) && r.ui.extras().suggest_flex < 0);
+  }
+  {  // Control: a gauge that flickers by one liter at the launch isn't a fill.
+    MemoryStore store; FakeEngine engine;
+    { Dial d(&engine); attach(d, &store); d.feed.set(1, 50); engine.set(10); now += 1000; partial(d, 15, 10); settle(d, &engine); drive(d, engine, 10, 60000); }
+    Dial r(&engine); attach(r, &store);
+    for (int t = 0; t < 120; ++t) { now += 1000; r.feed.set(1 + t / 7, 12 + t / 7 % 2); engine.set(10); assert(t < 2 || recipe(r)); }
+  }
+  {  // Control: Ethanol in tank entered before the level has settled is kept.
+    MemoryStore store; FakeEngine engine; uint64_t seq = 0;
+    { Dial d(&engine); attach(d, &store); d.feed.set(1, 50); engine.set(10); now += 1000; partial(d, 15, 10); manual_ethanol_e10(d); settle(d, &engine); }
+    Dial r(&engine); attach(r, &store);
+    climb(r, engine, &seq, 12, 35, 10);
+    r.open(FuelMenu::Tank); r.press("Ethanol in tank"); r.turn(5); r.key(kNavSelect);
+    settle(r, &engine);
+    assert(recipe(r) && same(r.dashboard().ethanol, "E15"));
+  }
+}
+// Start fill and Fill done without any fuel, 8 L used, then a fill that ends
+// below the level the plan was made at. No fuel was accepted while it went
+// in, and a blend that stayed the same was waited for without end.
+void s1_fill_after_fuel_was_used() {
+  for (int kind = 0; kind < 4; ++kind) {
+    const bool reopened = kind & 1, cancelled = kind & 2;  // used with the app closed, opened at the pump; Cancel, not Fill done
+    MemoryStore store; FakeEngine engine; uint64_t seq = 1;
+    Dial* d = new Dial(&engine); attach(*d, &store);
+    d->feed.set(1, 20); engine.set(10); now += 1000; partial(*d, 20, 20);
+    now += 1000; engine.set(10); d->dashboard();
+    press_fuel(*d); assert(d->ui.plan_held());
+    if (cancelled) {  // the level rose for a moment: how much went in is in doubt
+      climb(*d, engine, &seq, 21, 22, 10); now += 1000; d->feed.set(++seq, 20); engine.set(10); d->dashboard();
+      d->open(FuelMenu::Plan); d->press("Cancel held plan");
+    } else { now += 2000; engine.set(10); d->dashboard(); press_fuel(*d); }
+    assert(!d->ui.plan_held());
+    if (reopened) { delete d; d = new Dial(&engine); attach(*d, &store); seq = 0; }
+    else used_to(*d, engine, ++seq, 12, 10);
+    climb(*d, engine, &seq, 12, 17, 10);
+    d->open(FuelMenu::Plan); d->press("No fuel added: plan again");
+    assert(same(d->ui.notice(), "The car reports more fuel: wait for it to settle."));
+    assert(same(d->dashboard().fuel_button, "No fuel"));  // not taken: the fill is still waited for
+    settle(*d, &engine);
+    // Not the plan's fill: no amount is taken for it, and its blend is unknown
+    // until the engine's reading has been steady (2 minutes after a Cancel).
+    assert(same(d->dashboard().reason, "Waiting for ethanol") && !(observed0(*d) >= 0));
+    drive(*d, engine, 10, cancelled ? 90000 : 250000); assert(same(d->dashboard().reason, "Waiting for ethanol"));
+    drive(*d, engine, 10, 60000); assert(recipe(*d) && same(d->dashboard().ethanol, "E10"));
+    delete d;
+  }
+}
+// The dashboard's bottom line said "waiting for ethanol" or "wait for it to
+// settle" beside the next recipe, until the knob was turned.
+void s1_messages_end_with_what_they_say() {
+  for (int kind = 0; kind < 5; ++kind) {
+    const auto footer = [](Dial& d) { const methanol::Dashboard x = d.dashboard(); return std::string(x.footer ? x.footer : ""); };
+    FakeEngine engine; Dial d(&engine); MemoryStore store; attach(d, &store);
+    if (kind == 4) {  // asked for Ethanol in tank, which is then entered
+      d.feed.set(1, 20); engine.set(10); now += 1000; partial(d, 15, 10); manual_ethanol_e10(d); settle(d, &engine);
+      used_to(d, engine, 2, 40, 10);
+      assert(same(d.ui.notice(), "Enter Ethanol in tank: fuel level rose."));
+      d.press("Ethanol in tank"); d.turn(5); d.key(kNavSelect);
+      assert(recipe(d) && footer(d).find("Enter") == std::string::npos);
+      continue;
+    }
+    d.feed.set(1, 20); engine.set(10); now += 1000; partial(d, 30, 20);
+    now += 1000; engine.set(10); d.dashboard(); press_fuel(d); assert(d.ui.plan_held());
+    if (kind == 0) used_to(d, engine, 2, 40, 10);  // measured at Fill done
+    now += 2000; engine.set(10); d.dashboard(); press_fuel(d); assert(!d.ui.plan_held());
+    std::string said = footer(d);
+    if (kind == 1) { used_to(d, engine, 2, 12, 10); used_to(d, engine, 3, 40, 10); said = footer(d); }
+    if (kind == 2) { used_to(d, engine, 2, 40, 10); used_to(d, engine, 3, 45, 10); said = footer(d); }
+    if (kind == 3) {
+      now += 1000; d.feed.set(2, 40); engine.set(10); d.dashboard(); press_fuel(d); said = footer(d);
+      drive(d, engine, 10, 30000);
+      assert(near(observed0(d), 20) && footer(d).find("settle") == std::string::npos);
+    }
+    assert(said == (kind == 0 ? "Fill measured: waiting for new ethanol." :
+                    kind == 1 ? "Fuel used before the fill: wait for ethanol." :
+                    kind == 2 ? "More fuel than the plan: waiting for ethanol." :
+                                "The car reports more fuel: wait for it to settle."));
+    assert(same(d.dashboard().reason, "Waiting for ethanol"));
+    used_to(d, engine, 9, 36, 10);
+    me_prefs p = d.ui.model().prefs(); p.fill = 10; assert(d.ui.model().update_prefs(p));  // a plan there is room for
+    for (int i = 0; i < 400 && !recipe(d); ++i) drive(d, engine, 30, 1000);
+    assert(recipe(d) && footer(d).find("ait") == std::string::npos);
+  }
+}
+// The car gives its level in whole liters. One that goes up by a liter while
+// driving (slosh, a slope) isn't fuel that went in: it started the wait for
+// ethanol again each time, and ended History's check of a fill.
+void s1_a_liter_up_is_no_fuel() {
+  for (int kind = 0; kind < 4; ++kind) {
+    FakeEngine engine; Dial d(&engine);
+    if (kind < 2) {  // the wait after a fill without Start fill; control: 2 L up is fuel
+      d.feed.set(1, 20); engine.set(10); now += 1000; partial(d, 30, 15); settle(d, &engine);
+      now += 1000; d.feed.set(2, 40); engine.set(10); settle(d, &engine);
+      assert(same(d.dashboard().reason, "Waiting for ethanol"));
+      for (int t = 0; t < 330; ++t) {
+        if (t % 50 == 0) d.feed.set(3 + t / 50, t % 100 ? 40 : 39 - (kind == 1 && t == 200));
+        now += 1000; engine.set(25); d.dashboard();
+      }
+      assert(recipe(d) == (kind == 0));
+    } else {         // History's check, once some of the fill was used; the same control
+      auto_partial_done(d, engine);
+      used_to(d, engine, 2, 40, 10); used_to(d, engine, 3, 35, 20);
+      assert(near(observed0(d), 20));
+      drive(d, engine, 30, 60000);
+      used_to(d, engine, 4, kind == 2 ? 36 : 37, 30); used_to(d, engine, 5, 35, 30);
+      drive(d, engine, 30, 200000);
+      assert(verified(d) == (kind == 2));
+    }
+  }
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -7790,6 +8002,11 @@ int main(int argc, char** argv) {
   RUN(r1_paused_plan_takes_a_larger_tank);
   RUN(r1_unchanged_blend_ends_the_wait);
   RUN(r1_wait_reason_is_redrawn);
+  RUN(s1_restarted_feed_counts_in_the_end);
+  RUN(s1_opened_while_pumping);
+  RUN(s1_fill_after_fuel_was_used);
+  RUN(s1_messages_end_with_what_they_say);
+  RUN(s1_a_liter_up_is_no_fuel);
   printf("Fit check: %ld labels in %ld renders\n", fit_labels, fit_renders);
   if (fit_failures) { fprintf(stderr, "%d labels do not fit their boxes\n", fit_failures); return 1; }
   if (only) {
