@@ -2,7 +2,7 @@
 
 **Plan your next ethanol blend on your BMW’s screen.** Pick a target like E40 (40% ethanol) and see how much gasoline and flex fuel to add.
 
-[Download the current beta](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.5.0-beta.5) · [Install](#install) · [Changelog](CHANGELOG.md)
+[Install from the NBT Manager phone app](#install) · [Releases](https://github.com/NBTFoundry/community-apps/releases) · [Changelog](CHANGELOG.md)
 
 <img src="docs/assets/vehicle/dashboard-engine.png" alt="MEthanol on iDrive 6 showing the current ethanol percentage, target blend, and amounts of gasoline and flex fuel to add" width="960">
 
@@ -49,16 +49,22 @@ MEthanol opens in **NBT Manager → App Manager**, not in BMW’s **My Vehicle**
 
 **Recommended: [NBT Manager 0.51.1](https://github.com/NBTFoundry/manager/releases/tag/v0.51.1) or newer.** In older versions, a first press on **Install** can be ignored. On the original NBT, 0.51.0 also shows a false *shim not loaded* message each time it opens. The minimum versions are below.
 
-- **NBT Evo (iDrive 6):** needs NBT Manager 0.45.0 or newer. Package `MEthanol-<version>.nbt`. The fuel settings open with **OPTION**.
-- **Original NBT (Intel x86), beta:** needs NBT Manager **0.50.3** or newer (its release notes fix app startup and App Manager navigation on that unit). Package `MEthanol-<version>-x86.nbt`. Not yet tested on such a car. **OPTION** goes to iDrive there, so open the fuel settings by choosing **Custom** on the dashboard, and leave them with **BACK**.
+- **NBT Evo (iDrive 6):** needs NBT Manager 0.45.0 or newer. The fuel settings open with **OPTION**.
+- **Original NBT (Intel x86), beta:** needs NBT Manager **0.50.3** or newer (its release notes fix app startup and App Manager navigation on that unit). Not yet tested on such a car. **OPTION** goes to iDrive there, so open the fuel settings by choosing **Custom** on the dashboard, and leave them with **BACK**.
 
 **BACK** goes one step back, and on the dashboard one press closes the app. From NBT Manager 0.57, the number keys keep running your iDrive favorites while MEthanol is open.
 
-1. Download the `.nbt` package for your head unit (`MEthanol-<version>.nbt` for NBT Evo, `MEthanol-<version>-x86.nbt` for the original NBT) from the [current release](https://github.com/anonpug/MEthanol-NBT-Manager/releases/tag/v0.5.0-beta.5), not the source ZIP. The published package is signed with the maintainer’s key and only installs on cars that already trust that key. For a car that doesn’t, [build and sign your own package](docs/DEVELOPMENT.md#package-for-your-car).
-2. With the car parked, open **More → Downloads** in the [paired NBT Manager phone app](https://github.com/NBTFoundry/mobile-app), select the `.nbt` file, and approve the install on iDrive.
+MEthanol is in [NBTFoundry's community catalog](https://nbtfoundry.github.io/#app-methanol), which builds and signs it. You don't need a developer key or a downloaded file.
+
+1. In the [NBT Manager phone app](https://github.com/NBTFoundry/mobile-app), turn on **More → Settings → Beta releases**. NBTFoundry still lists every MEthanol version as a beta.
+2. With the car parked and paired, choose **MEthanol** on the **Apps** tab, install it, and approve it on iDrive.
 3. Open **MEthanol** from **App Manager**. Enable car data and engine data if you want automatic readings. You can enter either value by hand instead.
 
-**Beta: use while parked.** Check your tank size, pump labels, and planned blend before adding fuel. Settings are saved in a file of their own for each settings format, so going back to an older build and changing settings there no longer erases them ([details](docs/preference-storage.md#going-back-from-100)). [Vehicle testing for this release](docs/ON-CAR-VALIDATION.md#all-head-units-050-beta5-sequence-41) is still open.
+**Have a 0.x beta installed?** Those were signed with another key, so the catalog version can't install over one. Write down your settings first, then uninstall the beta: that erases its settings and History. [How to move](docs/CATALOG.md#moving-from-a-developer-signed-beta).
+
+To install a build of your own instead, [build and sign it with your developer key](docs/DEVELOPMENT.md#package-for-your-car). The [0.x betas](https://github.com/anonpug/MEthanol-NBT-Manager/releases) only install on cars that trust the key they were signed with.
+
+**Use while parked.** Check your tank size, pump labels, and planned blend before adding fuel. Settings are saved in a file of their own for each settings format, so going back to an older build and changing settings there no longer erases them ([details](docs/preference-storage.md#going-back-from-100)). [Vehicle testing](docs/ON-CAR-VALIDATION.md#what-has-been-verified-on-a-car-2026-12-22) is still open.
 
 ## Plan a fill
 
