@@ -2,6 +2,20 @@
 
 Release history for MEthanol for iDrive 6, newest first. For package hashes, build details, and what was tested on the car, see the [vehicle validation record](docs/ON-CAR-VALIDATION.md).
 
+## 1.0.3
+
+Seven bugs, found by reading the code again and by running thousands of simulated drives: fills with and without **Start fill**, restarts, and car data that stops and starts over. Each has a test that fails on 1.0.2. Recipes are worked out as before, and the settings format is unchanged.
+
+- **Pushing MEthanol's entry in iDrive twice no longer changes the target.** The second push reached the app once its page was up and pressed the first target button (E30). The same happened to a push made just as iDrive took the screen. A push now counts once the page has been there for half a second.
+- **The fuel level counts again after the car's data starts over.** When NBT Manager is held up for a few seconds, it subscribes to the fuel level again and counts its messages from 1. If the level had changed meanwhile, it stayed *not confirmed*, with no recipe, until the app was closed and opened. It now counts once the new data has run for 5 minutes without starting over again, and the bottom line says so. This changes B16-01 (0.4.0-beta.17), which kept such a level out for good because an old message might be read again. NBT Manager deletes the old value before it subscribes again, so that can't happen.
+- **A fill is noticed when the app is opened while pumping.** Without a settled level from before the fill, the fuel already in was taken as the tank's level, and a recipe could come from the old blend. A level that rises 2 L or more before it first settles now counts as a fill.
+- **No fuel** is refused while the car shows 2 L or more above the lowest level since the plan, or above the first one since the app was opened.
+- **The wait for a new ethanol reading ends after fuel was used and then added.** After a **Fill done** pressed by mistake, a drive and a real fill, a fill that didn't change the blend left *Waiting for ethanol* on for good. The reading now counts after 5 steady minutes, as after any fill nobody logged.
+- **A fuel gauge that goes up by 1 L no longer starts that 5-minute wait again**, or ends History's check of the last fill. It takes 2 L now, as everywhere else with Auto.
+- **The bottom line no longer says what is already over,** such as *Fill measured: waiting for new ethanol* beside the next recipe. It used to stay until the knob was turned.
+
+Not tried in a car yet.
+
 ## 1.0.2
 
 - **Newer app kit:** NBTFoundry SDK 0.29.2 and toolchain 1.6.0, from 0.22.0 and 1.4.0. On the original NBT it brings NBTFoundry's fixes for an app that closed when a call or the camera interrupted it, and for units whose display showed no picture.
