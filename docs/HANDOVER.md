@@ -1,6 +1,6 @@
 # Handover: 0.5.0-beta.1 review fixes, then 0.5.0-beta.2
 
-> **Current release:** 1.0.1, in [NBTFoundry's community catalog](CATALOG.md), which builds and signs it; 1.0.0 was the first there. Both are listed as betas.
+> **Current release:** 1.0.2, in [NBTFoundry's community catalog](CATALOG.md), which builds and signs it; 1.0.0 was the first there. All are listed as betas. 1.0.3 is merged and waits for review there ([pull request 50](https://github.com/NBTFoundry/community-apps/pull/50)).
 >
 > **Newer than the rest of this page:** 0.5.0-beta.5 (sequence 41) is the last release signed with the owner's key, built by GitHub from `05ad349`; its [build record](ON-CAR-VALIDATION.md#all-head-units-050-beta5-sequence-41) lists what was checked and what to try in the car before the official release. It fixes fuel planning and screen bugs (PRs #93 and #94) and answers the knob faster (PR #92). 0.5.0-beta.4 is 0.5.0-beta.3 without the 30-second wait before the first recipe. 0.5.0-beta.3 holds the fixes from the review of 0.5.0-beta.2 (B2-01 to B2-09, status in the table below), the mid-fill correction and the optional blend uncertainty. The sections after it describe the earlier round and are kept for the build, test and release steps. The next package needs sequence 42 or higher.
 
