@@ -20,6 +20,7 @@ typedef methanol::Preview PlannerView;  // desktop QA harness with synthetic dat
 #include <errno.h>
 #include "app_ui.hpp"
 #include "input_wait.hpp"
+#include "second_push.hpp"
 typedef methanol::LiveUi PlannerView;  // fuel planner for the head unit
 #endif
 
@@ -180,6 +181,8 @@ int main(int argc, char** argv) {
   // The car's fuel level can change with no input (while fueling).
   uint64_t live_checked = 0;
   methanol::InputWait idle;
+  methanol::SecondPush push;
+  push.shown(nbt::app::monotonic_ms());
 #endif
   methanol::RefusedFrames refused;
   for (;;) {
@@ -214,6 +217,10 @@ int main(int argc, char** argv) {
       }
     }
 #endif
+#if !defined(ME_HOST_PREVIEW)
+    push.pass(now);
+    if (show_requested) push.shown(now);
+#endif
     window.poll(now);
 #if !defined(__arm__) && !defined(__QNXNTO__)
     needs_frame = needs_frame || back.resized;
@@ -223,6 +230,9 @@ int main(int argc, char** argv) {
     for (nbt::ui::NavEvent event; window.next(now, &event);) {
       using namespace nbt::ui;
       input = true;
+#if !defined(ME_HOST_PREVIEW)
+      if (event.key == kNavSelect && push.early(now)) continue;
+#endif
       if (settings_visible && preview.edit(event)) {
         draw_settings();
         continue;

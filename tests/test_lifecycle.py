@@ -269,6 +269,57 @@ def lost_back_case(binary, display):
     print("PASS: a controller link lost while BACK is down is not a press; the next press closes", flush=True)
 
 
+def second_push_case(binary, display):
+    # An entry in iDrive pushed twice: the second push, read once the page is
+    # up or back, must not press the button the knob is on (the first target
+    # button: it would change the target). Half a second later a push counts.
+    push = 1
+    with x11_pixel() as pixel:
+        grid = [(x, y) for x in range(40, 1280, 40) for y in range(60, 440, 20)]
+        for kind in ("start", "show", "pause"):
+            sender, receiver = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+            options = {"NBT_SURFACE": "1291", "NBT_BRIDGE_CAPS": "show,controller"}
+            with (sender, receiver,
+                  launch(binary, mode="user", options=options, display=display, controller=receiver) as app):
+                seq = 0
+                def send(keys=0):
+                    nonlocal seq
+                    seq += 1
+                    sender.sendall(struct.pack("<BBBBIIi", 0x43, 1, 1, 0, seq, keys, 0))
+                def press():
+                    send(push)
+                    send()
+                seen = lambda: [pixel(*at) for at in grid]
+                if kind == "start":
+                    send(push)  # the first push, still down as the app starts
+                    press()
+                app.ready()
+                send()
+                if kind == "start":
+                    before = seen()
+                    press()
+                elif kind == "show":
+                    time.sleep(.8)
+                    before = seen()
+                    app.child.send_signal(signal.SIGUSR1)
+                    until(lambda: "SHOW: dashboard repainted" in app.output(), "no SHOW")
+                    press()
+                else:
+                    time.sleep(.8)
+                    before = seen()
+                    app.child.send_signal(signal.SIGSTOP)
+                    press()  # as iDrive took the screen
+                    time.sleep(3.2)
+                    app.child.send_signal(signal.SIGCONT)
+                time.sleep(.3)
+                require(seen() == before, f"a second push on the app's entry pressed a button ({kind})")
+                time.sleep(.5)
+                press()
+                until(lambda: seen() != before, f"a push did nothing once the page was up ({kind})")
+                app.stop()
+    print("PASS: a push from before the page is up or back presses nothing; later ones count", flush=True)
+
+
 def loop_passes(child):
     # Each rest of the main loop gives up the CPU once.
     status = Path(f"/proc/{child.pid}/status").read_text()
@@ -472,6 +523,7 @@ def visible_case(binary):
     pause_case(binary, os.environ["DISPLAY"])
     controller_cases(binary, os.environ["DISPLAY"])
     lost_back_case(binary, os.environ["DISPLAY"])
+    second_push_case(binary, os.environ["DISPLAY"])
 
 
 def private_x11_available():
@@ -500,7 +552,7 @@ def main():
     headless_cases(binary)
     if private_x11_available():
         subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 1280x480x24 -nolisten tcp",
-                        sys.executable, __file__, str(binary), "--private-x11"], check=True, timeout=60)
+                        sys.executable, __file__, str(binary), "--private-x11"], check=True, timeout=90)
     else:
         print("SKIP: real user-surface SHOW/live settings/BACK need Xvfb, xauth and local Unix sockets")
 
