@@ -5,7 +5,7 @@ Updated 2027-01-01. Keep this short and current: replace old lines, do not add a
 ## Version
 
 - 1.0.3, merged to main.
-- The NBTFoundry community catalog has 1.0.2. 1.0.3 is not submitted.
+- NBTFoundry's community catalog has 1.0.2. 1.0.3 was submitted on 2027-01-01 and waits for their review: [pull request 50](https://github.com/NBTFoundry/community-apps/pull/50).
 - Pull request 103 (README install text) is open.
 
 ## Decisions
@@ -32,5 +32,5 @@ Updated 2027-01-01. Keep this short and current: replace old lines, do not add a
 
 ## Next steps
 
-- Submit 1.0.3 to the catalog, if the owner approves.
+- Answer the maintainer's comments on pull request 50, if any. Nothing announces them here, so look there.
 - In a car: docs/ON-CAR-VALIDATION.md, "What to try for 1.0.3".
