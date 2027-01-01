@@ -6,7 +6,6 @@ Updated 2027-01-01. Keep this short and current: replace old lines, do not add a
 
 - 1.0.3, merged to main.
 - NBTFoundry's community catalog has 1.0.2. 1.0.3 was submitted on 2027-01-01 and waits for their review: [pull request 50](https://github.com/NBTFoundry/community-apps/pull/50).
-- Pull request 103 (README install text) is open.
 
 ## Decisions
 
